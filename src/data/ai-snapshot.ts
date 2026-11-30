@@ -1,4 +1,4 @@
-// Everything the free AI Assistant looks at, gathered from data the app has
+// The business data the "Roster staff" pick-list uses, gathered from data the app has
 // already loaded for the signed-in owner (so it's only ever their own
 // business). Job reports and qualifications aren't kept in the app, so they're
 // read here with the owner's login (and kept for a minute). Bank transactions
@@ -225,5 +225,7 @@ export async function appSnapshot(): Promise<BusinessSnapshot> {
     transactions: transactions.transactions,
     transactionsConnected: transactions.connected,
     purchases: purchasesFromReceipts(receiptsStore.get()),
+    // Only the server's AI searches the whole bank account; the roster list doesn't need it.
+    bank: { connected: transactions.connected, accounts: [], items: [] },
   };
 }

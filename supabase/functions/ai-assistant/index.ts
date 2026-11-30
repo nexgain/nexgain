@@ -1,18 +1,20 @@
-// Supabase Edge Function: the AI Assistant chat. The app never talks to the AI
-// provider directly; the API key stays here on the server.
+// Supabase Edge Function: the AI Assistant chat (the harder questions the free
+// on-phone answers don't understand). The app never talks to the AI provider
+// directly; the API key stays here on the server.
 //
-// POST { history: MessageParam[], message: string }
+// AI provider: Groq (console.groq.com), which has a free plan. It uses the
+// OpenAI-style "chat completions" format.
+//
+// POST { history: Message[], message: string }
 //   history = everything this function returned as `newMessages` earlier in the
-//             same chat, sent back unchanged (the Claude API needs the chat
-//             to grow only by adding to the end).
+//             same chat, sent back unchanged so follow-up questions work.
 //   -> 200 { reply, cards, newMessages }
 //   -> 401 { error: "not_owner" }        only business owners can use it
-//   -> 503 { error: "not_configured" }   ANTHROPIC_API_KEY isn't set yet
+//   -> 503 { error: "not_configured" }   GROQ_API_KEY isn't set yet
 //   -> 4xx/5xx { error, message }
 //
 // Setup: deploy as "ai-assistant" with "Verify JWT" ON, and set the secret
-// ANTHROPIC_API_KEY (your key from console.anthropic.com).
-import Anthropic from 'npm:@anthropic-ai/sdk';
+// GROQ_API_KEY (your key from console.groq.com, starts with gsk_).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { CORS, env, reply } from '../_shared/connections.ts';
@@ -24,25 +26,100 @@ import { loadSnapshot } from '../_shared/ai/snapshot.ts';
 import { runTool, TOOL_DEFINITIONS } from '../_shared/ai/tools.ts';
 import type { ResultCard } from '../_shared/ai/types.ts';
 
-const MODEL = 'claude-opus-5-5';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+/** Groq model. Supports looking things up (tool calling). */
+const MODEL = 'openai/gpt-oss-120b';
 /** Tool rounds per question (each round can look several things up at once). */
-const MAX_ROUNDS = 8;
+const MAX_ROUNDS = 6;
 /** A very long chat: ask the owner to start a new one. */
-const MAX_HISTORY_CHARS = 1_500_000;
+const MAX_HISTORY_CHARS = 200_000;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** Lookups a retail shop doesn't have (no jobs, quotes, customer invoices or clients; its revenue is its sales). */
 const NOT_FOR_RETAIL = new Set(['search_jobs', 'search_invoices', 'search_clients', 'get_revenue_and_profit']);
 
-type Block = { type: string; [key: string]: unknown };
-type MessageParam = { role: 'user' | 'assistant'; content: string | Block[] };
+type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+type Message =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+type ToolDefinition = { name: string; description: string; input_schema: unknown };
+
+/** Our tool list is written in Anthropic's format; Groq wants the OpenAI one. */
+const toGroqTools = (defs: readonly ToolDefinition[]) =>
+  defs.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+
+/** Keeps only well-formed chat messages from the app (drops anything else, e.g. old formats). */
+function cleanHistory(raw: unknown): Message[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((m): m is Message => {
+    if (!m || typeof m !== 'object') return false;
+    const role = (m as { role?: unknown }).role;
+    const content = (m as { content?: unknown }).content;
+    if (role === 'user') return typeof content === 'string';
+    if (role === 'assistant') return typeof content === 'string' || content === null;
+    if (role === 'tool') return typeof content === 'string' && typeof (m as { tool_call_id?: unknown }).tool_call_id === 'string';
+    return false;
+  });
+}
+
+class GroqError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+/** How long one question may spend waiting out Groq's per-minute limit (free plan). */
+const MAX_WAIT_MS = 45_000;
+/** A single wait longer than this isn't worth it: tell the owner to try again instead. */
+const MAX_SINGLE_WAIT_MS = 30_000;
+
+/** Seconds Groq asks us to wait: the retry-after header, or "try again in 12.5s" in its message. */
+function retryAfterMs(res: Response, message: string) {
+  const header = Number(res.headers.get('retry-after'));
+  if (Number.isFinite(header) && header > 0) return header * 1000;
+  const match = /try again in (?:(\d+)m)?([\d.]+)s/i.exec(message);
+  if (!match) return null;
+  return (Number(match[1] ?? 0) * 60 + Number(match[2])) * 1000;
+}
+
+/**
+ * One request to Groq. On the free plan a question can go over the tokens-per-minute
+ * limit halfway through; Groq then says how long to wait, so we wait and try again
+ * (within the question's waiting budget) instead of failing.
+ */
+async function askGroq(apiKey: string, body: Record<string, unknown>, budget: { waitedMs: number }) {
+  for (;;) {
+    const res = await fetch(GROQ_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      return json as {
+        choices: { finish_reason: string; message: { content: string | null; tool_calls?: ToolCall[] } }[];
+      };
+    }
+    const message: string = json?.error?.message ?? `Groq error ${res.status}`;
+    const waitMs = res.status === 429 || res.status === 413 ? retryAfterMs(res, message) : null;
+    if (waitMs !== null && waitMs <= MAX_SINGLE_WAIT_MS && budget.waitedMs + waitMs <= MAX_WAIT_MS) {
+      console.warn(`Groq limit reached, waiting ${Math.ceil(waitMs / 1000)}s:`, message);
+      await new Promise((resolve) => setTimeout(resolve, waitMs + 250));
+      budget.waitedMs += waitMs;
+      continue;
+    }
+    throw new GroqError(res.status, message);
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'Method not allowed.' });
 
-  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  const apiKey = Deno.env.get('GROQ_API_KEY')?.trim();
   if (!apiKey) {
     return reply(503, { error: 'not_configured', message: "The AI Assistant isn't set up yet (no AI key on the server)." });
   }
@@ -63,7 +140,7 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   const message = typeof body.message === 'string' ? body.message.trim().slice(0, 4000) : '';
   if (!message) return reply(400, { error: 'bad_request', message: 'Type a question first.' });
-  const history: MessageParam[] = Array.isArray(body.history) ? body.history : [];
+  const history = cleanHistory(body.history);
   if (JSON.stringify(history).length > MAX_HISTORY_CHARS) {
     return reply(413, { error: 'too_long', message: 'This chat is getting long. Tap "New chat" to start a fresh one.' });
   }
@@ -72,88 +149,90 @@ Deno.serve(async (req) => {
   if (!snapshot) return reply(500, { error: 'no_data', message: "Couldn't load your business data. Please try again." });
   // NexGain Retail shops: their stock and sales, and the retail lookups (null for anyone else).
   const retail = await loadRetailData(db, business.id as string);
-  const tools = retail ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS] : TOOL_DEFINITIONS;
-  const system = retail
-    ? [
-        { type: 'text', text: SYSTEM_PROMPT },
-        { type: 'text', text: RETAIL_PROMPT, cache_control: { type: 'ephemeral' } },
-      ]
-    : [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }];
+  const toolDefs = (
+    retail ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS] : TOOL_DEFINITIONS
+  ) as readonly ToolDefinition[];
+  const tools = toGroqTools(toolDefs);
+  const system = retail ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}` : SYSTEM_PROMPT;
 
   const now = new Date();
-  const messages: MessageParam[] = [
-    ...history,
-    { role: 'user', content: withToday(message, todayKey(now), WEEKDAYS[new Date(now.getTime() + 10 * 3600_000).getUTCDay()]) },
-  ];
+  const question: Message = {
+    role: 'user',
+    content: withToday(message, todayKey(now), WEEKDAYS[new Date(now.getTime() + 10 * 3600_000).getUTCDay()]),
+  };
+  // The chat as saved in the app (no system message; that's added fresh each time).
+  const chat: Message[] = [...history, question];
   const cards: ResultCard[] = [];
-  const client = new Anthropic({ apiKey });
   let text = '';
+
+  const waiting = { waitedMs: 0 };
 
   try {
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      // Request fields that newer API features use are passed as-is.
-      const params = {
+      const response = await askGroq(apiKey, {
         model: MODEL,
-        max_tokens: 16000,
-        // A declined request is retried on a suitable fallback model automatically.
-        betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
-        fallbacks: 'default',
-        thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
-        output_config: { effort: 'medium' },
-        // The instructions and tools never change, so they're cached between messages.
-        system,
+        messages: [{ role: 'system', content: system }, ...chat],
         tools,
-        messages,
-      };
-      const response = await client.beta.messages.create(params as unknown as Parameters<typeof client.beta.messages.create>[0]);
-      const content = response.content as unknown as Block[];
-      // Keep the whole reply (including thinking blocks) exactly as it came.
-      messages.push({ role: 'assistant', content });
-
-      if (response.stop_reason === 'refusal') {
-        text = "Sorry, I can't help with that one. Try asking about your jobs, invoices, team or spending.";
-        break;
-      }
-      if (response.stop_reason === 'pause_turn') continue;
-
-      const toolUses = content.filter((b) => b.type === 'tool_use');
-      if (response.stop_reason !== 'tool_use' || toolUses.length === 0) {
-        text = content
-          .filter((b) => b.type === 'text')
-          .map((b) => String(b.text ?? ''))
-          .join('\n')
-          .trim();
-        if (response.stop_reason === 'max_tokens' && !text) text = 'Sorry, that answer got cut off. Please ask again a bit more specifically.';
-        break;
-      }
-
-      // Run every lookup Claude asked for, then send all the results back together.
-      const results = toolUses.map((use) => {
-        const name = String(use.name);
-        const input = (use.input ?? {}) as Record<string, unknown>;
-        const outcome = retail && name.startsWith('retail_') ? runRetailTool(retail, name, input, now) : runTool(snapshot, name, input, now);
-        if ('cards' in outcome && outcome.cards) cards.push(...outcome.cards);
-        return { type: 'tool_result', tool_use_id: String(use.id), content: JSON.stringify(outcome.result) };
+        tool_choice: 'auto',
+        reasoning_effort: 'low',
+        max_completion_tokens: 4000,
+      }, waiting);
+      const choice = response.choices?.[0];
+      // No answer at all: don't save an empty message (it would break the next question).
+      if (!choice?.message) throw new GroqError(502, 'Groq returned no answer.');
+      const toolCalls = choice?.message?.tool_calls ?? [];
+      // Only the parts needed to continue the chat are kept.
+      chat.push({
+        role: 'assistant',
+        content: choice?.message?.content ?? null,
+        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
       });
-      messages.push({ role: 'user', content: results });
+
+      if (toolCalls.length === 0) {
+        text = (choice?.message?.content ?? '').trim();
+        if (choice?.finish_reason === 'length' && !text) text = 'Sorry, that answer got cut off. Please ask again a bit more specifically.';
+        break;
+      }
+
+      // Run every lookup the AI asked for, then send all the results back together.
+      for (const call of toolCalls) {
+        const name = call.function?.name ?? '';
+        let input: Record<string, unknown> = {};
+        try {
+          input = JSON.parse(call.function?.arguments || '{}');
+        } catch {
+          input = {};
+        }
+        let result: unknown;
+        try {
+          const outcome =
+            retail && name.startsWith('retail_') ? runRetailTool(retail, name, input, now) : runTool(snapshot, name, input, now);
+          if ('cards' in outcome && outcome.cards) cards.push(...outcome.cards);
+          result = outcome.result;
+        } catch (e) {
+          result = { error: `Lookup failed: ${e instanceof Error ? e.message : 'unknown error'}` };
+        }
+        chat.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+      }
     }
-    // Ran out of lookups before answering. Every tool call has its result, so the chat can carry on.
-    if (!text && messages[messages.length - 1].role === 'user') {
+    // Ran out of lookups before answering.
+    if (!text && chat[chat.length - 1].role === 'tool') {
       text = 'That needed a lot of looking up and I ran out of steps. Could you ask about one thing at a time?';
+      chat.push({ role: 'assistant', content: text });
     }
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) {
-      return reply(503, { error: 'not_configured', message: 'The AI key on the server is not valid. Check ANTHROPIC_API_KEY.' });
-    }
-    if (error instanceof Anthropic.RateLimitError) {
-      return reply(429, { error: 'busy', message: 'The AI is busy right now. Please try again in a minute.' });
-    }
-    if (error instanceof Anthropic.BadRequestError) {
-      console.warn('AI request rejected:', error.message);
-      return reply(400, { error: 'bad_request', message: 'Something went wrong with this chat. Tap "New chat" and try again.' });
-    }
-    if (error instanceof Anthropic.APIError) {
-      console.warn(`AI error ${error.status}:`, error.message);
+    if (error instanceof GroqError) {
+      console.warn(`Groq error ${error.status}:`, error.message);
+      if (error.status === 401 || error.status === 403) {
+        return reply(503, { error: 'not_configured', message: 'The AI key on the server is not valid. Check GROQ_API_KEY.' });
+      }
+      // 413 on Groq's free plan usually means "too much this minute", not a broken chat.
+      if (error.status === 429 || error.status === 413) {
+        return reply(429, { error: 'busy', message: 'The AI is busy right now. Please try again in a minute.' });
+      }
+      if (error.status === 400) {
+        return reply(400, { error: 'bad_request', message: 'Something went wrong with this chat. Tap "New chat" and try again.' });
+      }
       return reply(502, { error: 'ai_error', message: "The AI couldn't answer right now. Please try again." });
     }
     console.warn('AI Assistant failed:', error instanceof Error ? error.message : error);
@@ -172,6 +251,6 @@ Deno.serve(async (req) => {
   return reply(200, {
     reply: text || "I couldn't find an answer to that. Could you ask it another way?",
     cards: uniqueCards,
-    newMessages: messages.slice(history.length),
+    newMessages: chat.slice(history.length),
   });
 });

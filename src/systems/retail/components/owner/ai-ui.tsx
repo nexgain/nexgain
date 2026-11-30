@@ -7,12 +7,12 @@ import { Badge, Button, EmptyState, Icon, OwnerIcons, type IconName } from '@/sy
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { cardFor, type ResultCard } from '@/data/ai-cards';
 import { confirmRoster, rosterStaffOn } from '@/data/ai-chat';
-import { dismissAiInsight, insightsFor, useAiInsights, useSampleSnapshot, type AiInsight, type Placement } from '@/data/ai-insights';
+import { dismissAiInsight, insightsFor, useAiInsights, type AiInsight, type Placement } from '@/data/ai-insights';
 import { formatShortDate } from '@/data/employee-roster';
 import { JOB_STATUS_LABEL, type JobStatus } from '@/data/jobs';
 import { formatMoney } from '@/data/payroll';
 
-import type { RosterProposal } from '../../../../../supabase/functions/_shared/ai/answer';
+import type { RosterProposal } from '../../../../../supabase/functions/_shared/ai/roster';
 import { fromDateKey } from '@/data/shifts';
 
 /** The app's accent colour, and its soft background (the same as an "info" badge). */
@@ -45,14 +45,12 @@ export function AiInsightsList({
   limit?: number;
 }) {
   const insights = insightsFor(useAiInsights(), placement);
-  const sample = useSampleSnapshot() !== null;
   const [showAll, setShowAll] = useState(false);
 
   if (insights.length === 0) return <EmptyState icon={emptyIcon} message={empty} />;
   const shown = showAll ? insights : insights.slice(0, limit);
   return (
     <View style={styles.list}>
-      {sample && <SampleNote />}
       {shown.map((i, n) => (
         <InsightRow key={i.id} insight={i} divider={n > 0} />
       ))}
@@ -63,15 +61,6 @@ export function AiInsightsList({
           onPress={() => setShowAll(!showAll)}
         />
       )}
-    </View>
-  );
-}
-
-export function SampleNote() {
-  return (
-    <View style={styles.sampleNote}>
-      <Icon name={OwnerIcons.info} color={AI_ACCENT} size={14} />
-      <Text style={styles.sampleText}>Sample data preview. Not your real business, and nothing is saved.</Text>
     </View>
   );
 }
@@ -151,9 +140,7 @@ function whenText(iso: string) {
 
 /** One card with real details and buttons that open the real screens. */
 export function ResultCardView({ card }: { card: ResultCard }) {
-  // Sample cards point at made-up records, so their buttons don't open anything.
-  const sample = useSampleSnapshot() !== null || card.id.startsWith('sample');
-  const go = (href: Href) => (sample ? undefined : () => router.navigate(href));
+  const go = (href: Href) => () => router.navigate(href);
 
   let title = '';
   let lines: string[] = [];
@@ -169,7 +156,7 @@ export function ResultCardView({ card }: { card: ResultCard }) {
         tone: card.status === 'completed' ? 'success' : card.status === 'cancelled' ? 'neutral' : card.staffNames.length ? 'info' : 'warning',
       };
       buttons = [
-        // Asks the AI who to roster (works in the sample preview too: nothing is saved there).
+        // Shows who can be rostered on the job, to tick and confirm.
         ...(card.status !== 'completed' && card.status !== 'cancelled'
           ? [
               {
@@ -194,8 +181,8 @@ export function ResultCardView({ card }: { card: ResultCard }) {
       title = card.name;
       lines = [card.address, [card.phone, card.email].filter(Boolean).join(' · '), card.unpaidTotal > 0 ? `${formatMoney(card.unpaidTotal)} unpaid` : ''].filter(Boolean);
       buttons = [
-        ...(card.phone ? [{ label: 'Call', onPress: sample ? undefined : () => Linking.openURL(`tel:${card.phone.replace(/[^\d+]/g, '')}`) }] : []),
-        ...(card.email ? [{ label: 'Email', onPress: sample ? undefined : () => Linking.openURL(`mailto:${card.email}`) }] : []),
+        ...(card.phone ? [{ label: 'Call', onPress: () => Linking.openURL(`tel:${card.phone.replace(/[^\d+]/g, '')}`) }] : []),
+        ...(card.email ? [{ label: 'Email', onPress: () => Linking.openURL(`mailto:${card.email}`) }] : []),
       ];
       break;
     case 'team_member':
@@ -204,8 +191,8 @@ export function ResultCardView({ card }: { card: ResultCard }) {
       buttons = [{ label: 'View Profile', onPress: go({ pathname: '/retail/employee/[id]', params: { id: card.id } }) }];
       break;
     case 'transaction':
-      title = `${card.merchant} · ${formatMoney(card.amount)}`;
-      lines = [formatShortDate(fromDateKey(card.date)), card.rawMerchant, card.category ?? ''].filter(Boolean);
+      title = `${card.merchant} · ${card.direction === 'in' ? '+' : ''}${formatMoney(card.amount)}`;
+      lines = [formatShortDate(fromDateKey(card.date)), card.direction === 'in' ? 'Money in' : '', card.rawMerchant, card.category ?? ''].filter(Boolean);
       buttons = [];
       break;
     case 'insight':
@@ -325,19 +312,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: C.border,
     paddingTop: Spacing.three - 4,
-  },
-  sampleNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    padding: Spacing.two,
-    borderRadius: Radius.medium - 4,
-    backgroundColor: AI_ACCENT_SOFT,
-  },
-  sampleText: {
-    flex: 1,
-    color: C.text,
-    fontSize: 12,
   },
   insight: {
     gap: Spacing.two,

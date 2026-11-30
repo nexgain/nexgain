@@ -1,5 +1,5 @@
 // THE TRANSACTIONS DATA ADAPTER: the one and only place the AI reads bank
-// transactions from. Both the free AI Assistant in the app and the daily
+// transactions from. Both the AI Assistant (on the server) and the daily
 // health check on the server use what this returns.
 //
 // It reads the Transactions page's bank feed (bank_transactions, filled by the

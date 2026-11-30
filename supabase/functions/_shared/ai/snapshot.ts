@@ -4,6 +4,7 @@
 // own business); the daily check uses the server client, one business at a time.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
+import { buildBankFeed } from './bank-feed.ts';
 import { dateKeyOf } from './dates.ts';
 import { purchasesFromReceipts } from './products.ts';
 import { loadTransactions } from './transactions-adapter.ts';
@@ -36,6 +37,52 @@ async function rows(db: SupabaseClient, table: string, columns: string, business
   return (data ?? []) as unknown as Row[];
 }
 
+/** How far back the AI can see the bank account. */
+const BANK_YEARS_BACK = 5;
+/** Supabase sends at most 1,000 rows at a time, so bank rows are read in pages (up to this many). */
+const BANK_PAGE = 1000;
+const BANK_MAX_ROWS = 20_000;
+
+/** Every bank transaction (in and out) for the last few years, the accounts, and the last sync. */
+async function loadBankRows(db: SupabaseClient, businessId: string) {
+  const since = new Date();
+  since.setFullYear(since.getFullYear() - BANK_YEARS_BACK);
+  const sinceKey = since.toISOString().slice(0, 10);
+  const read = (columns: string, from: number) =>
+    db
+      .from('bank_transactions')
+      .select(columns)
+      .eq('business_id', businessId)
+      .gte('date', sinceKey)
+      .order('date', { ascending: false })
+      .order('id')
+      .range(from, from + BANK_PAGE - 1);
+
+  const transactions: Row[] = [];
+  // Older databases may not have the job and invoice links yet.
+  let columns = 'id, date, amount, merchant, description, category, account_id, invoice_id, job_id';
+  for (let from = 0; from < BANK_MAX_ROWS; from += BANK_PAGE) {
+    let { data, error } = await read(columns, from);
+    if (error && from === 0) {
+      columns = 'id, date, amount, merchant, description, category, account_id';
+      ({ data, error } = await read(columns, from));
+    }
+    if (error) {
+      console.warn('Bank transactions could not be loaded:', error.message);
+      break;
+    }
+    const page = (data ?? []) as unknown as Row[];
+    transactions.push(...page);
+    if (page.length < BANK_PAGE) break;
+  }
+
+  const [accounts, connection] = await Promise.all([
+    rows(db, 'bank_accounts', 'id, name, institution, masked_number, balance, currency', businessId),
+    db.from('bank_connections').select('last_synced_at').eq('business_id', businessId).maybeSingle(),
+  ]);
+  return { transactions, accounts, lastSyncedAt: sOrNull((connection.data as Row | null)?.last_synced_at) };
+}
+
 export async function loadSnapshot(db: SupabaseClient, businessId: string): Promise<BusinessSnapshot | null> {
   const { data: business, error } = await db
     .from('businesses')
@@ -45,7 +92,7 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
   if (error || !business) return null;
 
   const sixMonthsAgo = new Date(Date.now() - 183 * 24 * 3600_000).toISOString();
-  const [docs, jobs, clients, employees, shifts, payslips, superPayments, expenses, clock, qualifications, reports, events, contractorInvoices, transactions, receipts] = await Promise.all([
+  const [docs, jobs, clients, employees, shifts, payslips, superPayments, expenses, clock, qualifications, reports, events, contractorInvoices, transactions, receipts, bankRows] = await Promise.all([
     rows(db, 'sales_docs', 'id, kind, number, status, client, client_id, job_type, job_date, items, gst_rate, due_date, paid_at, created_at, responded_at, source_quote_id', businessId),
     rows(db, 'jobs', 'id, title, address, client_id, quote_id, status, scheduled_start, scheduled_end, assigned_employee_ids', businessId),
     rows(db, 'clients', 'id, name, email, phone, address', businessId),
@@ -53,7 +100,7 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
     rows(db, 'shifts', 'id, date, start_time, end_time, employee_ids, job_id, job_type, location', businessId),
     rows(db, 'payslips', 'id, employee_id, period_start, period_end, pay_date, hours, gross, tax, net, super, status', businessId),
     rows(db, 'super_payments', 'id, employee_id, super_amount, due_date, status', businessId),
-    rows(db, 'expenses', 'id, date, amount, category, description', businessId),
+    rows(db, 'expenses', 'id, date, amount, category, description, receipt_path', businessId),
     rows(db, 'clock_sessions', 'id, employee_id, started_at, ended_at', businessId).then((r) => r.filter((c) => s(c.started_at) >= sixMonthsAgo)),
     rows(db, 'employee_qualifications', 'id, employee_id, name, expiry_date', businessId),
     rows(db, 'job_reports', 'id, employee_id, shift_date, job_title, location, outcome, notes, issues, completed, submitted_at', businessId).then((r) =>
@@ -64,7 +111,8 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
     ),
     rows(db, 'contractor_invoices', 'id, employee_id, number, invoice_date, due_date, status, total, gst, paid_at', businessId),
     loadTransactions(db, businessId),
-    rows(db, 'receipts', 'id, status, supplier, receipt_date, line_items, created_at', businessId).catch(() => [] as Row[]),
+    rows(db, 'receipts', 'id, status, supplier, receipt_date, line_items, created_at, bank_transaction_id, expense_id', businessId).catch(() => [] as Row[]),
+    loadBankRows(db, businessId),
   ]);
 
   const clientName = (r: Row) => s((r.client as Row | null)?.name) || '';
@@ -213,5 +261,6 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
     transactions: transactions.transactions,
     transactionsConnected: transactions.connected,
     purchases: purchasesFromReceipts(receipts as Parameters<typeof purchasesFromReceipts>[0]),
+    bank: buildBankFeed({ ...bankRows, expenses, receipts }),
   };
 }

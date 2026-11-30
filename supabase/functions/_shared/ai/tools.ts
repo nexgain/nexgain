@@ -17,6 +17,7 @@ import {
   type DateRange,
 } from './dates.ts';
 import { money, runHealthCheck } from './insights.ts';
+import { searchBank } from './bank-feed.ts';
 import { filterTransactions, merchantOf, percentChange, spendingBreakdown, spendSummary, totalOf } from './transactions.ts';
 import type { BusinessSnapshot, CardType, ResultCard, Transaction } from './types.ts';
 
@@ -161,6 +162,33 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'search_bank_account',
+    description:
+      "Everything in and out of the business bank account, the same as the Transactions page: deposits and income, purchases, wages, refunds, transfers between the owner's own accounts, and expenses the owner typed in. Returns totals (money in, money out, net; transfers are never counted) and the matching transactions, each with its receipt status (attached, missing, or not_needed; purchases over $82.50 need a receipt to claim the GST). Use it for any question about money coming in or going out, deposits, the biggest or smallest transactions, missing receipts, or what happened in the account.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        direction: { type: 'string', enum: ['in', 'out', 'all'], description: 'in = money coming in, out = money going out. Default all.' },
+        period: { ...period, description: `${PERIOD_HELP} Leave out for all of it.` },
+        supplier: { type: 'string', description: 'Who it was paid to or from (matched loosely).' },
+        query: { type: 'string', description: "Words in the bank's description." },
+        category: { type: 'string' },
+        min_amount: { type: 'number', description: 'Smallest amount (in dollars, ignoring in or out).' },
+        max_amount: { type: 'number', description: 'Largest amount (in dollars, ignoring in or out).' },
+        receipt: { type: 'string', enum: ['missing', 'attached', 'not_needed'] },
+        sort: { type: 'string', enum: ['newest', 'oldest', 'biggest', 'smallest'], description: 'Default newest. Use biggest for "largest" or "most expensive".' },
+        include_transfers: { type: 'boolean', description: "Include transfers between the owner's own accounts (left out by default)." },
+        limit: { type: 'integer', description: 'How many transactions to list (default 8, up to 30). The totals always cover every match.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_bank_accounts',
+    description: 'The connected bank accounts: name, last digits, current balance, and when NexGain last got the latest from the bank.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'get_business_insights',
     description:
       'Runs the business health check: overdue invoices, late payers, jobs without staff, quotes not followed up, schedule clashes, revenue drops, overdue super, high labour costs and spending problems, each with a suggested fix and estimated saving.',
@@ -268,9 +296,22 @@ export function buildCard(s: BusinessSnapshot, type: CardType, id: string, now =
     }
     case 'transaction': {
       const t = s.transactions.find((x) => x.id === id);
-      return t
-        ? { type, id, date: t.date, merchant: merchantOf(t), rawMerchant: t.rawMerchant, amount: t.amount, category: t.category, jobId: t.jobId }
-        : null;
+      if (t) return { type, id, date: t.date, merchant: merchantOf(t), rawMerchant: t.rawMerchant, amount: t.amount, category: t.category, jobId: t.jobId };
+      // Anything else in the bank account (money in, transfers, typed-in expenses).
+      const b = s.bank.items.find((x) => x.id === id);
+      if (!b) return null;
+      const merchant = merchantOf({ merchant: b.merchant, rawMerchant: b.description }) || b.description || 'Transaction';
+      return {
+        type,
+        id,
+        date: b.date,
+        merchant,
+        rawMerchant: b.description,
+        amount: Math.abs(b.amount),
+        category: b.category,
+        jobId: b.jobId,
+        direction: b.amount > 0 ? 'in' : 'out',
+      };
     }
     case 'insight': {
       const i = runHealthCheck(s, now).find((x) => x.key === id);
@@ -644,6 +685,44 @@ function runToolInner(s: BusinessSnapshot, name: string, input: Input, now: Date
       };
     }
 
+    case 'search_bank_account': {
+      if (!s.bank.connected && s.bank.items.length === 0) return { result: { connected: false, message: TRANSACTIONS_NOT_CONNECTED } };
+      const range = periodOf(s, input.period, now);
+      if (range && 'error' in range) return { result: range };
+      const pick = <T extends string>(v: unknown, allowed: readonly T[]) => (allowed.includes(v as T) ? (v as T) : undefined);
+      const result = searchBank(s.bank.items, {
+        direction: pick(input.direction, ['in', 'out', 'all'] as const),
+        range,
+        supplier: str(input.supplier),
+        query: str(input.query),
+        category: str(input.category),
+        minAmount: num(input.min_amount),
+        maxAmount: num(input.max_amount),
+        receipt: pick(input.receipt, ['missing', 'attached', 'not_needed'] as const) ?? null,
+        sort: pick(input.sort, ['newest', 'oldest', 'biggest', 'smallest'] as const),
+        includeTransfers: input.include_transfers === true,
+        limit: num(input.limit) ?? 8,
+      });
+      // "Biggest", "smallest" and receipt searches show their top results as cards
+      // straight away (saves the AI a show_cards step).
+      const focused = input.sort === 'biggest' || input.sort === 'smallest' || typeof input.receipt === 'string';
+      const cards = focused
+        ? result.transactions
+            .slice(0, 3)
+            .map((t) => buildCard(s, 'transaction', String(t.id), now))
+            .filter((c): c is ResultCard => c !== null)
+        : [];
+      return { result: { period: range?.label ?? 'all time', ...result, cards_shown: cards.length }, cards };
+    }
+    case 'get_bank_accounts': {
+      if (!s.bank.connected) return { result: { connected: false, message: TRANSACTIONS_NOT_CONNECTED } };
+      return {
+        result: {
+          accounts: s.bank.accounts.map((a) => ({ name: a.name, number: a.number, balance: a.balance, currency: a.currency })),
+          last_updated_from_bank: s.bank.accounts[0]?.lastSynced ?? null,
+        },
+      };
+    }
     case 'get_business_insights': {
       const insights = runHealthCheck(s, now);
       return {

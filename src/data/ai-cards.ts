@@ -1,22 +1,17 @@
 // Result cards for things an AI insight is about (a job, an invoice, a client...),
-// built from data the app has already loaded, or from the sample business in
-// the preview. The chat's cards come ready-made from the server instead.
-import { sampleSnapshotStore } from '@/data/ai-insights';
+// built from data the app has already loaded. The chat's cards come
+// ready-made from the server instead.
 import { clientsStore } from '@/data/clients';
 import { employeeFullName, employeesStore } from '@/data/employees';
 import { displayStatus, docsStore, docTotals } from '@/data/invoices';
 import { jobsStore } from '@/data/jobs';
 
-import { buildCard } from '../../supabase/functions/_shared/ai/tools';
 import type { CardType, ResultCard } from '../../supabase/functions/_shared/ai/types';
 
 export type { ResultCard };
 
 /** A card for one related item, or null if it can't be found (e.g. it was deleted). */
 export function cardFor(type: CardType, id: string): ResultCard | null {
-  const sample = sampleSnapshotStore.get();
-  if (sample) return buildCard(sample, type, id);
-
   const clientName = (clientId: string | null) => clientsStore.get().find((c) => c.id === clientId)?.name ?? '';
   switch (type) {
     case 'job': {

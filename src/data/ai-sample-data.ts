@@ -1,8 +1,8 @@
-// SAMPLE business data for testing the AI and previewing its insights. Never
-// saved to the database: the tests use it, and in development the AI
-// Assistant's "Preview with sample data" shows it on screen only.
+// SAMPLE business data for testing the AI's lookups and health check. Never
+// saved to the database: only the tests use it.
 // Dates are worked out from "now", so the sample always looks current
 // (e.g. there's always a job tomorrow with no staff).
+import { buildBankFeed } from '../../supabase/functions/_shared/ai/bank-feed';
 import { addDays, addMonths, startOfMonth, todayKey } from '../../supabase/functions/_shared/ai/dates';
 import type { BusinessSnapshot, Transaction } from '../../supabase/functions/_shared/ai/types';
 
@@ -82,6 +82,33 @@ export function buildSampleSnapshot(now = new Date()): BusinessSnapshot {
   const tools = [m(4, 15), m(3, 15), m(2, 15), m(1, 15), m(1, 27)].map((d) => txn(d, 85, 'TOTAL TOOLS 0219 BRISBANE', 'Tools'));
 
   const tomorrow = addDays(today, 1);
+  const spending = [...materials, ...detergent, ...fuel, ...subs, ...jobCosts, ...unusual, ...tools];
+  const hoseReel = { id: 'sample-exp-1', date: addDays(today, -6), amount: 330, category: 'Equipment & tools', description: 'Hose reel' };
+
+  // The whole bank account: the spending above (as money out), two client
+  // payments in, and a transfer to savings. The pressure washer has its receipt.
+  const bank = buildBankFeed({
+    transactions: [
+      ...spending.map((t) => ({
+        id: t.id,
+        date: t.date,
+        amount: -t.amount,
+        merchant: t.merchant,
+        description: t.rawMerchant,
+        category: t.category,
+        account_id: 'sample-account',
+        job_id: t.jobId,
+      })),
+      { id: 'sample-in-1', date: addDays(today, -3), amount: 1650, merchant: 'Lee Property Group', description: 'TRANSFER FROM LEE PROPERTY GROUP', category: 'Income', account_id: 'sample-account' },
+      { id: 'sample-in-2', date: m(1, 20), amount: 1100, merchant: 'Nguyen Family', description: 'DIRECT CREDIT NGUYEN', category: 'Income', account_id: 'sample-account' },
+      { id: 'sample-transfer-1', date: addDays(today, -4), amount: -2500, merchant: null, description: 'TRANSFER TO SAVINGS 9921', category: 'Transfers', account_id: 'sample-account' },
+    ],
+    accounts: [{ id: 'sample-account', institution: 'CommBank', name: 'Business Transaction', masked_number: '•••• 4321', balance: 12840.55, currency: 'AUD' }],
+    lastSyncedAt: at(today, '06:00'),
+    expenses: [hoseReel],
+    receipts: [{ bank_transaction_id: unusual[0].id }],
+  });
+
   return {
     businessId: 'sample-business',
     businessName: 'Sample Cleaning Co',
@@ -127,9 +154,7 @@ export function buildSampleSnapshot(now = new Date()): BusinessSnapshot {
     ],
     payslips: [],
     superPayments: [],
-    expenses: [
-      { id: 'sample-exp-1', date: addDays(today, -6), amount: 330, category: 'Equipment & tools', description: 'Hose reel' },
-    ],
+    expenses: [hoseReel],
     // Jake: weekdays 6am–4pm. Mia: mornings only, Monday to Saturday.
     availability: {
       'sample-emp-jake': [0, 1, 2, 3, 4, 5, 6].map((d) => ({ available: d < 5, start: '06:00', end: '16:00' })),
@@ -155,8 +180,9 @@ export function buildSampleSnapshot(now = new Date()): BusinessSnapshot {
       { id: 'sample-cinv-1', employeeId: 'sample-emp-mia', number: 'MC-014', invoiceDate: addDays(today, -2), dueDate: addDays(today, 12), status: 'sent', total: 880, gst: 80, paidAt: null },
       { id: 'sample-cinv-2', employeeId: 'sample-emp-mia', number: 'MC-013', invoiceDate: addDays(today, -9), dueDate: addDays(today, 5), status: 'approved', total: 1320, gst: 120, paidAt: null },
     ],
-    transactions: [...materials, ...detergent, ...fuel, ...subs, ...jobCosts, ...unusual, ...tools],
+    transactions: spending,
     transactionsConnected: true,
+    bank,
     // From receipts: the same 20L chlorine was $20 last month and $24 this week.
     purchases: [
       { receiptId: 'sample-receipt-1', date: m(1, 12), supplier: 'Pool Supplies Co', description: 'Liquid Chlorine 20L', quantity: 1, unitPrice: 20 },

@@ -9,35 +9,19 @@ import { businessStore } from '@/data/business';
 import {
   bankSyncListeners,
   bankTransactionsStore,
-  INCOME_CATEGORY,
-  TRANSFERS_CATEGORY,
   type BankTransaction,
   type TransactionItem,
 } from '@/data/bank';
-import { WAGES_CATEGORY } from '@/data/finance';
 import { createStore } from '@/data/store';
 import { newId } from '@/lib/ids';
 import { tidyReceiptPhoto, type Crop, type ReceiptFile } from '@/lib/receipt-capture';
 import { supabase } from '@/lib/supabase';
 
-/** Australia: a tax invoice is needed to claim the GST on purchases over $82.50 (incl. GST). */
-export const GST_RECEIPT_THRESHOLD = 82.5;
+import { GST_RECEIPT_THRESHOLD, NO_RECEIPT_NEEDED } from '../../supabase/functions/_shared/ai/bank-feed';
 
-/** Money out that never needs a receipt. */
-const NO_RECEIPT_NEEDED = new Set([
-  INCOME_CATEGORY,
-  TRANSFERS_CATEGORY,
-  WAGES_CATEGORY,
-  'Tax',
-  'Bank fees',
-  // NexGain Hospitality: money in, and wages
-  'Card / till sales',
-  'Delivery apps',
-  'Cash deposits',
-  'Catering & functions',
-  'Other income',
-  'Wages',
-]);
+// The receipt rule ($82.50, and which categories never need one) is shared with
+// the AI on the server, so both always agree.
+export { GST_RECEIPT_THRESHOLD };
 
 export type ReceiptLineItem = { description: string; quantity: number | null; amount: number | null };
 

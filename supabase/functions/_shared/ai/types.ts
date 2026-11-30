@@ -209,6 +209,37 @@ export type BusinessSnapshot = {
   transactionsConnected: boolean;
   /** Products bought, from receipt line items (see products.ts), for price rises. */
   purchases: ProductPurchase[];
+  /** The whole bank account: everything in and out, as on the Transactions page (see bank-feed.ts). */
+  bank: { connected: boolean; accounts: BankAccountInfo[]; items: BankItem[] };
+};
+
+/** One transaction in the bank account (or an expense the owner typed in). */
+export type BankItem = {
+  id: string;
+  date: DateKey;
+  /** As on the bank statement: money in is positive, money out is negative. */
+  amount: number;
+  description: string;
+  merchant: string | null;
+  category: string;
+  /** The bank account's name, or "Added by you" for a typed-in expense. */
+  account: string;
+  source: 'bank' | 'typed';
+  /** Purchases over $82.50 need a receipt to claim the GST. */
+  receipt: 'attached' | 'missing' | 'not_needed';
+  invoiceId: string | null;
+  jobId: string | null;
+};
+
+export type BankAccountInfo = {
+  id: string;
+  name: string;
+  /** Last few digits, e.g. "•••• 4321". */
+  number: string;
+  balance: number | null;
+  currency: string;
+  /** When NexGain last got the latest from the bank (ISO), or null. */
+  lastSynced: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -223,7 +254,18 @@ export type ResultCard =
   | { type: 'invoice'; id: string; number: string; clientName: string; total: number; dueDate: DateKey | null; status: string }
   | { type: 'client'; id: string; name: string; email: string; phone: string; address: string; unpaidTotal: number }
   | { type: 'team_member'; id: string; name: string; role: string; employmentType: string; hoursThisWeek: number | null }
-  | { type: 'transaction'; id: string; date: DateKey; merchant: string; rawMerchant: string; amount: number; category: string | null; jobId: string | null }
+  | {
+      type: 'transaction';
+      id: string;
+      date: DateKey;
+      merchant: string;
+      rawMerchant: string;
+      /** Always positive; `direction` says which way it went (missing = money out). */
+      amount: number;
+      category: string | null;
+      jobId: string | null;
+      direction?: 'in' | 'out';
+    }
   | { type: 'insight'; id: string; title: string; summary: string; severity: Severity };
 
 // ---------------------------------------------------------------------------

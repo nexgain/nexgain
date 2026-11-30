@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
-import { AI_ACCENT, AI_ACCENT_SOFT, ResultCardView, RosterPicker, SampleNote } from '@/systems/retail/components/owner/ai-ui';
+import { AI_ACCENT, AI_ACCENT_SOFT, ResultCardView, RosterPicker } from '@/systems/retail/components/owner/ai-ui';
 import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog';
 import { goBack, Button, Card, Icon, OwnerIcons, OwnerScreen, ownerStyles, PageHeader, type IconName } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
@@ -19,7 +19,6 @@ import {
   type Chat,
   type ChatMessage,
 } from '@/data/ai-chat';
-import { closeSamplePreview, previewSampleInsights, useSampleSnapshot } from '@/data/ai-insights';
 import { formatShortDate } from '@/data/employee-roster';
 
 const SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
@@ -56,7 +55,6 @@ const SHOWN_CHATS = 5;
 // to the real jobs, invoices and people.
 export default function AiAssistantScreen() {
   const { current, saved, sending } = useAiChat();
-  const sample = useSampleSnapshot() !== null;
   const [confirm, setConfirm] = useState<'clear' | 'delete-all' | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const chatOpen = current.messages.length > 0;
@@ -111,7 +109,6 @@ export default function AiAssistantScreen() {
                 <Text style={styles.clearText}>Clear</Text>
               </Pressable>
             }>
-            {sample && <SampleNote />}
             <View style={styles.thread}>
               {current.messages.map((m) => (
                 <Message key={m.id} message={m} onRetry={retryLast} />
@@ -132,9 +129,9 @@ export default function AiAssistantScreen() {
             <View style={styles.chatFooter}>
               {/* Files this chat under Previous chats and starts a fresh one (the same as New chat). */}
               <Button
-                label={sample ? 'Save chat (not in preview)' : 'Save chat'}
+                label="Save chat"
                 icon={{ ios: 'tray.and.arrow.down.fill', android: 'save', web: 'save' }}
-                disabled={sending || sample}
+                disabled={sending}
                 onPress={newChat}
               />
               <Button
@@ -174,15 +171,6 @@ export default function AiAssistantScreen() {
       )}
 
       <PreviousChats chats={saved} disabled={sending} onDeleteAll={() => setConfirm('delete-all')} />
-
-      {__DEV__ && (
-        // Development only: try the AI with made-up data (never saved).
-        <Button
-          label={sample ? 'Close sample preview' : 'Preview with sample data'}
-          variant="secondary"
-          onPress={sample ? closeSamplePreview : previewSampleInsights}
-        />
-      )}
 
       <ConfirmDialog
         visible={confirm !== null}
@@ -276,14 +264,11 @@ function ChatInput({ placeholder, disabled }: { placeholder: string; disabled: b
 /** Chats from before: tap one to carry on with it, or delete it. */
 function PreviousChats({ chats, disabled, onDeleteAll }: { chats: Chat[]; disabled: boolean; onDeleteAll: () => void }) {
   const [showAll, setShowAll] = useState(false);
-  const sample = useSampleSnapshot() !== null;
   if (chats.length === 0) {
     return (
       <Card title="Previous chats" icon={{ ios: 'clock.arrow.circlepath', android: 'history', web: 'history' }}>
         <Text style={ownerStyles.mutedText}>
-          {sample
-            ? "Chats during the sample preview aren't saved. Close the preview to keep your chats here."
-            : 'No previous chats yet. When you tap New chat, the chat you were having is saved here so you can come back to it.'}
+          No previous chats yet. When you tap New chat, the chat you were having is saved here so you can come back to it.
         </Text>
       </Card>
     );

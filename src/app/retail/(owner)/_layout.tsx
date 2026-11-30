@@ -6,7 +6,6 @@ import { Colors } from '@/constants/theme';
 import { useRetailSync } from '@/systems/retail/data/retail';
 import { useStockSync } from '@/systems/retail/data/stock';
 import { useOrdersSync } from '@/systems/retail/data/orders';
-import { useRetailAnswers } from '@/systems/retail/data/retail-ai';
 import { useSalesSync } from '@/systems/retail/data/sales';
 
 // Owner section: the tab bar ((tabs)/_layout.tsx) with every other owner page
@@ -28,8 +27,6 @@ export default function OwnerLayout() {
   useOrdersSync();
   // Sales and returns (kept live: a sale on the staff Scanner shows straight away).
   useSalesSync();
-  // The free AI Assistant's stock and sales answers (on the phone, no cost).
-  useRetailAnswers();
   return (
     <>
       {/* Dark status bar icons on the light owner screens. */}
