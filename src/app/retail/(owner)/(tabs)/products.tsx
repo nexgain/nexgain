@@ -17,6 +17,7 @@ import { formatMoney } from '@/data/payroll';
 import { hasManyStores, useCategories, useStores } from '@/systems/retail/data/retail';
 import {
   findBarcode,
+  matchingVariants,
   productSku,
   productStatus,
   productStock,
@@ -27,6 +28,7 @@ import {
   useStockLevels,
   useStockLoad,
   variantLabel,
+  variantStock,
   type Product,
   type StockSort,
 } from '@/systems/retail/data/stock';
@@ -174,10 +176,14 @@ export default function ProductsScreen() {
             const qty = productStock(levels, p, storeId);
             const st = statusOf(p);
             const sku = productSku(p);
+            // Searching: the sizes / colours that match, with their stock; tapping opens the first of them.
+            const hits = query.trim() ? matchingVariants([p.name, p.sku, p.brand], p.variants, query) : [];
+            const sized = hits.filter((v) => variantLabel(v));
+            const focus = hits.length > 0 && hits.length < p.variants.length ? hits[0].id : undefined;
             return (
               <Pressable
                 key={p.id}
-                onPress={() => router.push({ pathname: '/retail/stock-item/[id]', params: { id: p.id } } as Href)}
+                onPress={() => router.push({ pathname: '/retail/stock-item/[id]', params: { id: p.id, ...(focus ? { variant: focus } : {}) } } as Href)}
                 accessibilityRole="button"
                 accessibilityLabel={`${p.name}, ${qty} in stock${st === 'ok' ? '' : st === 'low' ? ', low stock' : ', out of stock'}`}
                 style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}>
@@ -187,6 +193,15 @@ export default function ProductsScreen() {
                     {p.name}
                   </Text>
                   {sku ? <Text style={styles.sku}>SKU: {sku}</Text> : null}
+                  {sized.length > 0 && (
+                    <Text style={styles.sku} numberOfLines={2}>
+                      {sized
+                        .slice(0, 4)
+                        .map((v) => `${variantLabel(v)}: ${variantStock(levels, v.id, storeId)}`)
+                        .join(' · ')}
+                      {sized.length > 4 ? ` · +${sized.length - 4} more` : ''}
+                    </Text>
+                  )}
                   {st !== 'ok' && <Pill label={st === 'out' ? 'Out of stock' : 'Low stock'} tone="danger" icon={WARNING} />}
                 </View>
                 <View style={styles.qtyBox}>

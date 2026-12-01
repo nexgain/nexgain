@@ -491,9 +491,50 @@ export type VariantDraft = {
   sku: string;
   /** Blank = NexGain makes one. */
   barcode: string;
+  /** The barcode came from "No barcode? Create one" (NexGain made it, not the supplier). */
+  barcodeGenerated?: boolean;
   /** New variants only: how many are in stock to start with. */
   startingStock: number;
 };
+
+/**
+ * A new NexGain barcode: "NX" and 10 digits, the same kind the database makes
+ * for a variant saved without one. The letters mean it can never match a
+ * supplier's barcode (those are all digits). It's checked against every
+ * barcode in `taken` (the shop's products and the ones on screen); the
+ * database's unique barcode rule is the final check when it's saved.
+ */
+export function newBarcode(taken: Iterable<string>, random: () => number = Math.random): string {
+  const used = new Set([...taken].map((c) => c.trim().toUpperCase()));
+  for (;;) {
+    const digits = Array.from({ length: 10 }, () => Math.floor(random() * 10)).join('');
+    const code = `NX${digits}`;
+    if (!used.has(code)) return code;
+  }
+}
+
+/** Every barcode already used in the shop (archived products too: their tags may still be out there). */
+export function shopBarcodes(): string[] {
+  return productsStore.get().flatMap((p) => p.variants.map((v) => v.barcode));
+}
+
+/**
+ * The sizes / colours of a product that match a search: every word must be in
+ * the product's own details or that variant's (size, colour, SKU, barcode). So
+ * "hoodie black" gives the black ones, and a barcode gives just its variant.
+ */
+export function matchingVariants<V extends { size: string; colour: string; sku: string; barcode: string }>(
+  productText: string[],
+  variants: V[],
+  query: string,
+): V[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const own = productText.join(' ').toLowerCase();
+  return variants.filter((v) => {
+    const text = `${own} ${[v.size, v.colour, v.sku, v.barcode].join(' ').toLowerCase()}`;
+    return words.every((w) => text.includes(w));
+  });
+}
 
 export type ProductDraft = Omit<Product, 'id' | 'variants' | 'archived' | 'createdAt'> & {
   id: string | null;
@@ -572,6 +613,8 @@ export async function saveProduct(d: ProductDraft, startingStore: string | null)
     sku: v.sku.trim().slice(0, 60),
     // Blank: the database makes a unique one.
     barcode: v.barcode.trim(),
+    // Made with "No barcode? Create one": marked as NexGain's own, like the database's.
+    barcode_generated: !!v.barcodeGenerated && v.barcode.trim() !== '',
     sort,
   }));
   const existing = rows.filter((r) => r.id);
@@ -579,7 +622,7 @@ export async function saveProduct(d: ProductDraft, startingStore: string | null)
   for (const r of existing) {
     const original = before.find((v) => v.id === r.id);
     // A cleared barcode keeps the old one (barcodes are printed on tags).
-    const changes = { size: r.size, colour: r.colour, sku: r.sku, sort: r.sort, ...(r.barcode && r.barcode !== original?.barcode ? { barcode: r.barcode, barcode_generated: false } : {}) };
+    const changes = { size: r.size, colour: r.colour, sku: r.sku, sort: r.sort, ...(r.barcode && r.barcode !== original?.barcode ? { barcode: r.barcode, barcode_generated: r.barcode_generated } : {}) };
     const { error } = await supabase.from('product_variants').update(changes).eq('id', r.id!);
     if (error) return { error: stockError(error) };
   }

@@ -40,7 +40,7 @@ import {
   useMyPermissions,
   type StaffAction,
 } from '@/systems/retail/data/staff-permissions';
-import { variantLabel } from '@/systems/retail/data/stock';
+import { matchingVariants, variantLabel } from '@/systems/retail/data/stock';
 
 const BARCODE = { ios: 'barcode.viewfinder', android: 'qr_code_scanner', web: 'qr_code_scanner' } as const;
 const SEARCH = { ios: 'magnifyingglass', android: 'search', web: 'search' } as const;
@@ -145,25 +145,39 @@ export default function ScannerScreen() {
 
       {matches.length > 0 && (
         <Card style={styles.list}>
-          {matches.map((p, i) => (
-            <Pressable
-              key={p.id}
-              onPress={() => {
-                setQuery('');
-                setDone(null);
-                setResult({ kind: 'found', product: p, variant: p.variants[0] });
-              }}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.matchRow, i > 0 && styles.divider, pressed && styles.pressed]}>
-              <ProductPhoto path={p.photo} size={44} />
-              <View style={styles.flex}>
-                <Text style={styles.matchName} numberOfLines={1}>
-                  {p.name}
-                </Text>
-                <Text style={styles.muted}>{p.variants.reduce((s, v) => s + staffStock(v), 0)} in stock</Text>
-              </View>
-            </Pressable>
-          ))}
+          {matches.map((p, i) => {
+            // The sizes / colours that match the search (a typed barcode gives just its one), with their stock.
+            const hits = matchingVariants([p.name, p.sku, p.brand, p.category], p.variants, query);
+            const sized = hits.filter((v) => variantLabel(v));
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => {
+                  setQuery('');
+                  setDone(null);
+                  setResult({ kind: 'found', product: p, variant: hits[0] ?? p.variants[0] });
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.matchRow, i > 0 && styles.divider, pressed && styles.pressed]}>
+                <ProductPhoto path={p.photo} size={44} />
+                <View style={styles.flex}>
+                  <Text style={styles.matchName} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <Text style={styles.muted}>{p.variants.reduce((s, v) => s + staffStock(v), 0)} in stock</Text>
+                  {sized.length > 0 && (
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {sized
+                        .slice(0, 4)
+                        .map((v) => `${variantLabel(v)}: ${staffStock(v)}`)
+                        .join(' · ')}
+                      {sized.length > 4 ? ` · +${sized.length - 4} more` : ''}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
         </Card>
       )}
       {query.trim() && matches.length === 0 && <Text style={styles.muted}>No products match.</Text>}
