@@ -83,7 +83,7 @@ export default function ImportProductsScreen() {
       if (!name.trim()) return null;
       const existing = suppliersStore.get().find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
       if (existing) return existing.id;
-      const r = await saveSupplier({ id: null, name, contactName: '', phone: '', email: '', website: '', notes: '', leadTimeDays: 7 });
+      const r = await saveSupplier({ id: null, name, contactName: '', phone: '', email: '', website: '', notes: '', address: '', leadTimeDays: 7 });
       return 'supplier' in r ? r.supplier.id : null;
     };
 
@@ -104,6 +104,8 @@ export default function ImportProductsScreen() {
           lowStockLevel: p.lowStockLevel,
           storeId: null,
           photos: [],
+          barcode: p.barcode,
+          barcodeGenerated: false,
           variants: p.variants.map((v) => ({ id: null, size: v.size, colour: v.colour, sku: v.sku, barcode: v.barcode, startingStock: v.stock })),
         },
         store,

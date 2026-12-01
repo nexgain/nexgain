@@ -36,6 +36,13 @@ export type Product = {
   name: string;
   /** The product's own SKU, e.g. HOOD-001 (each size / colour can also have one). */
   sku: string;
+  /**
+   * The product's barcode: one for every size and colour (scanning it shows
+   * them all, with the stock of each). '' only before the database update.
+   */
+  barcode: string;
+  /** NexGain made the barcode (the product didn't come with one). */
+  barcodeGenerated: boolean;
   categoryId: string | null;
   brand: string;
   description: string;
@@ -61,6 +68,8 @@ export type Supplier = {
   email: string;
   website: string;
   notes: string;
+  /** Their street address (optional). */
+  address: string;
   /** How many days their deliveries take (for "time to reorder"). */
   leadTimeDays: number;
 };
@@ -129,6 +138,8 @@ type ProductRow = {
   id: string;
   name: string;
   sku?: string | null;
+  barcode?: string | null;
+  barcode_generated?: boolean | null;
   category_id: string | null;
   brand: string;
   description: string;
@@ -161,6 +172,7 @@ type SupplierRow = {
   email: string;
   website: string;
   notes: string;
+  address?: string | null;
   lead_time_days?: number | null;
 };
 type MovementRow = {
@@ -194,6 +206,8 @@ const productFromRow = (r: ProductRow, variants: Variant[]): Product => ({
   id: r.id,
   name: r.name,
   sku: r.sku ?? '',
+  barcode: r.barcode ?? '',
+  barcodeGenerated: !!r.barcode_generated,
   categoryId: r.category_id,
   brand: r.brand,
   description: r.description,
@@ -217,6 +231,7 @@ const supplierFromRow = (r: SupplierRow): Supplier => ({
   email: r.email,
   website: r.website,
   notes: r.notes,
+  address: r.address ?? '',
   leadTimeDays: r.lead_time_days ?? 7,
 });
 
@@ -244,8 +259,8 @@ function levelsFromRows(rows: LevelRow[]): StockLevels {
   return map;
 }
 
-const PRODUCT_COLUMNS =
-  'id, name, sku, category_id, brand, description, supplier_id, cost_price, sell_price, gst_included, low_stock_level, store_id, photos, archived, created_at';
+// Every column ('*'), so products still load before the database update that adds products.barcode.
+const PRODUCT_COLUMNS = '*';
 const VARIANT_COLUMNS = 'id, product_id, size, colour, sku, barcode, barcode_generated, sort';
 const MOVEMENT_COLUMNS = 'id, variant_id, store_id, kind, change, quantity_after, unit_price, unit_cost, note, actor_name, created_at';
 /** How many recent stock changes are kept in the app (older ones load on the History page). */
@@ -384,6 +399,70 @@ export function productStatus(levels: StockLevels, product: Pick<Product, 'varia
   return statuses.some((s) => s !== 'ok') ? 'low' : 'ok';
 }
 
+// ---------------------------------------------------------------------------
+// Stock colours and low stock alerts
+// ---------------------------------------------------------------------------
+
+/** The low stock level a new product starts with. */
+export const DEFAULT_LOW_STOCK_LEVEL = 10;
+
+/**
+ * The coloured dot next to a product:
+ * - green: more than the low stock level
+ * - orange: at or below the low stock level
+ * - red: 0 (or less), or below half the low stock level
+ */
+export type StockColour = 'green' | 'orange' | 'red';
+
+export function stockColour(quantity: number, lowStockLevel: number): StockColour {
+  if (quantity <= 0 || quantity < lowStockLevel / 2) return 'red';
+  if (quantity <= lowStockLevel) return 'orange';
+  return 'green';
+}
+
+/** A product's colour: its worst size / colour (one size running out shows on the product). */
+export function productColour(levels: StockLevels, product: Pick<Product, 'variants' | 'lowStockLevel'>, storeId?: string | null): StockColour {
+  if (product.variants.length === 0) return 'red';
+  const colours = product.variants.map((v) => stockColour(variantStock(levels, v.id, storeId), product.lowStockLevel));
+  return colours.includes('red') ? 'red' : colours.includes('orange') ? 'orange' : 'green';
+}
+
+export type LowStockAlert = { product: Product; variant: Variant; quantity: number; colour: Exclude<StockColour, 'green'>; text: string };
+
+/** "Black Hoodie (M)" */
+export function itemLabel(product: Pick<Product, 'name'>, variant: Pick<Variant, 'size' | 'colour'>) {
+  const option = variantLabel(variant);
+  return option ? `${product.name} (${option})` : product.name;
+}
+
+/**
+ * Every size / colour that is orange or red, worst first: "Black Hoodie (M) is
+ * low – 4 left" or "Black Hoodie (M) is out of stock". Worked out from the live
+ * stock, so it updates with every sale, scan, delivery and order received.
+ */
+export function lowStockAlerts(products: Product[], levels: StockLevels): LowStockAlert[] {
+  const out: LowStockAlert[] = [];
+  for (const product of products) {
+    if (product.archived) continue;
+    for (const variant of product.variants) {
+      const quantity = variantStock(levels, variant.id);
+      const colour = stockColour(quantity, product.lowStockLevel);
+      if (colour === 'green') continue;
+      const name = itemLabel(product, variant);
+      out.push({ product, variant, quantity, colour, text: quantity <= 0 ? `${name} is out of stock` : `${name} is low – ${quantity} left` });
+    }
+  }
+  return out.sort((a, b) => (a.colour === b.colour ? 0 : a.colour === 'red' ? -1 : 1) || a.quantity - b.quantity || a.text.localeCompare(b.text));
+}
+
+/**
+ * How many to order when there's no sales history to go on: enough to get
+ * back to twice the low stock level (at least 1).
+ */
+export function suggestedOrderQty(quantity: number, lowStockLevel: number) {
+  return Math.max(1, Math.max(lowStockLevel, 1) * 2 - Math.max(0, quantity));
+}
+
 /** The sell price without GST, when it includes GST and the business is registered for GST. */
 export function sellExGst(sellPrice: number, gstIncluded: boolean, usesGst: boolean) {
   return usesGst && gstIncluded ? sellPrice / 1.1 : sellPrice;
@@ -419,7 +498,7 @@ export function searchProducts(products: Product[], query: string) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return products;
   return products.filter((p) => {
-    const text = [p.name, p.sku, p.brand, ...p.variants.flatMap((v) => [v.sku, v.barcode, v.size, v.colour])].join(' ').toLowerCase();
+    const text = [p.name, p.sku, p.barcode, p.brand, ...p.variants.flatMap((v) => [v.sku, v.barcode, v.size, v.colour])].join(' ').toLowerCase();
     return words.every((w) => text.includes(w));
   });
 }
@@ -437,15 +516,32 @@ export function sortProducts(products: Product[], sort: StockSort, levels: Stock
 
 /** The product and variant a barcode belongs to (barcodes are unique in a business). */
 export function findBarcode(products: Product[], barcode: string) {
+  return lookupBarcode(products, barcode);
+}
+
+type Coded = { barcode?: string; sku: string; variants: { barcode: string; sku: string }[] };
+
+/**
+ * What a scanned (or typed) code opens, for the owner's products and the
+ * staff catalogue alike:
+ * - the product's barcode (or SKU): the product, with no size chosen yet
+ *   (unless it only has one, which is chosen)
+ * - a size's own barcode or SKU (a supplier's per-size tag, or a label
+ *   printed before products had one barcode): the product with that size.
+ */
+export function lookupBarcode<P extends Coded>(products: P[], barcode: string): { product: P; variant: P['variants'][number] | null } | null {
   const code = barcode.trim();
   if (!code) return null;
+  const same = (a: string | undefined) => !!a && a.trim().toLowerCase() === code.toLowerCase();
+  const onlyOne = (p: P) => (p.variants.length === 1 ? p.variants[0] : null);
+  const byProduct = products.find((p) => p.barcode === code) ?? products.find((p) => same(p.barcode));
+  if (byProduct) return { product: byProduct, variant: onlyOne(byProduct) };
   for (const product of products) {
-    const variant = product.variants.find((v) => v.barcode === code || (v.sku && v.sku.toLowerCase() === code.toLowerCase()));
+    const variant = product.variants.find((v) => v.barcode === code) ?? product.variants.find((v) => same(v.barcode) || same(v.sku));
     if (variant) return { product, variant };
-    // The product's own SKU (one size: that variant).
-    if (product.sku && product.sku.toLowerCase() === code.toLowerCase() && product.variants.length > 0) return { product, variant: product.variants[0] };
   }
-  return null;
+  const bySku = products.find((p) => same(p.sku));
+  return bySku ? { product: bySku, variant: onlyOne(bySku) } : null;
 }
 
 /** Every size / colour combination of the sizes and colours entered (one blank variant when there are none). */
@@ -489,10 +585,12 @@ export type VariantDraft = {
   size: string;
   colour: string;
   sku: string;
-  /** Blank = NexGain makes one. */
+  /**
+   * This size's own barcode, if it has one (a supplier's per-size tag, or a
+   * NexGain label printed before products had one barcode). Usually blank:
+   * the product's barcode covers every size.
+   */
   barcode: string;
-  /** The barcode came from "No barcode? Create one" (NexGain made it, not the supplier). */
-  barcodeGenerated?: boolean;
   /** New variants only: how many are in stock to start with. */
   startingStock: number;
 };
@@ -513,9 +611,17 @@ export function newBarcode(taken: Iterable<string>, random: () => number = Math.
   }
 }
 
+/** The sizes (and colours) a product comes in, for its label: "S, M, L, XL" or "Black · S, M, L". '' with none. */
+export function sizesText(p: { variants: { size: string; colour: string }[] }) {
+  const sizes = [...new Set(p.variants.map((v) => v.size.trim()).filter(Boolean))];
+  const colours = [...new Set(p.variants.map((v) => v.colour.trim()).filter(Boolean))];
+  const text = [colours.length === 1 ? colours[0] : colours.length > 1 ? `${colours.length} colours` : '', sizes.join(', ')].filter(Boolean).join(' · ');
+  return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+}
+
 /** Every barcode already used in the shop (archived products too: their tags may still be out there). */
 export function shopBarcodes(): string[] {
-  return productsStore.get().flatMap((p) => p.variants.map((v) => v.barcode));
+  return productsStore.get().flatMap((p) => [p.barcode, ...p.variants.map((v) => v.barcode)]).filter(Boolean);
 }
 
 /**
@@ -547,8 +653,8 @@ export function productProblem(d: ProductDraft) {
   if (d.variants.length === 0) return 'Add at least one size or colour (or leave both blank for one variant).';
   const keys = d.variants.map((v) => `${v.size.trim().toLowerCase()}|${v.colour.trim().toLowerCase()}`);
   if (new Set(keys).size !== keys.length) return 'Two variants have the same size and colour. Make each one different.';
-  const codes = d.variants.map((v) => v.barcode.trim()).filter(Boolean);
-  if (new Set(codes).size !== codes.length) return 'Two variants have the same barcode. Each needs its own.';
+  const codes = [d.barcode.trim(), ...d.variants.map((v) => v.barcode.trim())].filter(Boolean);
+  if (new Set(codes).size !== codes.length) return 'The same barcode is on this product twice. Each barcode can only be used once.';
   if (codes.some((c) => !/^[ -~]{1,64}$/.test(c))) return 'Barcodes can only use letters, numbers and symbols (up to 64).';
   if (d.variants.some((v) => !Number.isInteger(v.startingStock) || v.startingStock < 0 || v.startingStock > 100000)) {
     return 'Enter starting stock as a whole number (0 or more).';
@@ -573,14 +679,18 @@ function productColumns(d: ProductDraft) {
     low_stock_level: d.lowStockLevel,
     store_id: d.storeId,
     photos: d.photos.slice(0, 6),
+    // One barcode for the whole product. Blank on a new product: the database
+    // makes one. Cleared on a saved product: the old one is kept (it's printed on tags).
+    ...(d.barcode.trim() || !d.id ? { barcode: d.barcode.trim(), barcode_generated: d.barcodeGenerated && d.barcode.trim() !== '' } : {}),
     updated_at: new Date().toISOString(),
   };
 }
 
 /**
- * Adds or updates a product and its variants. New variants without a barcode
- * get one made automatically, and their starting stock is added (logged as
- * "Starting stock"). Returns the product's id, or an error message.
+ * Adds or updates a product and its variants. A new product without a barcode
+ * gets one made automatically (one for all its sizes), and new variants'
+ * starting stock is added (logged as "Starting stock"). Returns the product's
+ * id, or an error message.
  */
 export async function saveProduct(d: ProductDraft, startingStore: string | null): Promise<{ id: string } | { error: string }> {
   const biz = businessId();
@@ -611,10 +721,8 @@ export async function saveProduct(d: ProductDraft, startingStore: string | null)
     size: v.size.trim().slice(0, 40),
     colour: v.colour.trim().slice(0, 40),
     sku: v.sku.trim().slice(0, 60),
-    // Blank: the database makes a unique one.
+    // A size's own barcode, if it already had one (new sizes don't get one: the product's covers them).
     barcode: v.barcode.trim(),
-    // Made with "No barcode? Create one": marked as NexGain's own, like the database's.
-    barcode_generated: !!v.barcodeGenerated && v.barcode.trim() !== '',
     sort,
   }));
   const existing = rows.filter((r) => r.id);
@@ -622,7 +730,7 @@ export async function saveProduct(d: ProductDraft, startingStore: string | null)
   for (const r of existing) {
     const original = before.find((v) => v.id === r.id);
     // A cleared barcode keeps the old one (barcodes are printed on tags).
-    const changes = { size: r.size, colour: r.colour, sku: r.sku, sort: r.sort, ...(r.barcode && r.barcode !== original?.barcode ? { barcode: r.barcode, barcode_generated: r.barcode_generated } : {}) };
+    const changes = { size: r.size, colour: r.colour, sku: r.sku, sort: r.sort, ...(r.barcode && r.barcode !== original?.barcode ? { barcode: r.barcode, barcode_generated: false } : {}) };
     const { error } = await supabase.from('product_variants').update(changes).eq('id', r.id!);
     if (error) return { error: stockError(error) };
   }
@@ -803,6 +911,9 @@ export async function saveSupplier(d: SupplierDraft): Promise<{ supplier: Suppli
   if (!biz) return { error: 'Your shop isn’t set up yet.' };
   const name = d.name.trim().replace(/\s+/g, ' ').slice(0, 100);
   if (!name) return { error: 'Enter the supplier’s name.' };
+  if (d.email.trim() && !isConnected(d)) return { error: 'That email address doesn’t look right. Check it, e.g. orders@supplier.com.' };
+  const address = d.address.trim().slice(0, 300);
+  const before = d.id ? suppliersStore.get().find((s) => s.id === d.id) : undefined;
   const cols = {
     name,
     contact_name: d.contactName.trim().slice(0, 100),
@@ -810,6 +921,9 @@ export async function saveSupplier(d: SupplierDraft): Promise<{ supplier: Suppli
     email: d.email.trim().toLowerCase().slice(0, 200),
     website: d.website.trim().slice(0, 200),
     notes: d.notes.trim().slice(0, 1000),
+    // Only sent when there is one (or it's being cleared), so suppliers still
+    // save before the database update that adds the address column is run.
+    ...(address || before?.address ? { address } : {}),
     lead_time_days: Math.max(0, Math.min(365, Math.round(d.leadTimeDays || 0))),
     updated_at: new Date().toISOString(),
   };

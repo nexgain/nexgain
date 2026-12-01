@@ -17,7 +17,7 @@ import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog'
 import { OptionSheet } from '@/systems/retail/components/owner/form';
 import { LabelPreview } from '@/systems/retail/components/owner/label-preview';
 import { IconSquare, InfoRow, Panel, Pill, Segmented, StatBox, TableHead, retailStyles } from '@/systems/retail/components/owner/retail-ui';
-import { MovementRow, ProductPhoto, QuantityBox, StockIcons, stockStyles } from '@/systems/retail/components/owner/stock-ui';
+import { MovementRow, ProductPhoto, QuantityBox, StockDot, StockIcons, stockStyles } from '@/systems/retail/components/owner/stock-ui';
 import { Button, EmptyState, goBack, Icon, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
@@ -32,7 +32,10 @@ import {
   isConnected,
   marginPercent,
   productSku,
+  sizesText,
+  stockColour,
   stockStatus,
+  suggestedOrderQty,
   useMovements,
   useProducts,
   useStockLevels,
@@ -43,7 +46,7 @@ import {
 } from '@/systems/retail/data/stock';
 
 type Tab = 'stock' | 'sales' | 'suppliers' | 'details';
-const LABEL_CHOICES = ['One for each size / colour', 'One for every item in stock'] as const;
+const LABEL_CHOICES = ['One label', 'One for every item in stock (with its size)'] as const;
 const SPARKLES = { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' } as const;
 const CART = { ios: 'cart.fill', android: 'shopping_cart', web: 'shopping_cart' } as const;
 const DAY = 86_400_000;
@@ -65,8 +68,8 @@ export default function ProductDetailsScreen() {
   const [reorder, setReorder] = useState<Record<string, number>>({});
   const [changing, setChanging] = useState<Variant | null>(null);
   const [labelsOpen, setLabelsOpen] = useState(false);
-  // One size's label on its own, to reprint a lost or damaged one.
-  const [labelOf, setLabelOf] = useState<Variant | null>(null);
+  // The product's label on its own, to reprint a lost or damaged one.
+  const [labelOpen, setLabelOpen] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   // When the page was opened: sales are counted back from here.
@@ -88,7 +91,14 @@ export default function ProductDetailsScreen() {
   const adviceOf = (variantId: string) => advice.find((a) => a.variantId === variantId);
   const totalStock = product.variants.reduce((sum, v) => sum + variantStock(levels, v.id), 0);
   const recommended = advice.reduce((sum, a) => sum + a.recommended, 0);
-  const qtyToOrder = (v: Variant) => reorder[v.id] ?? adviceOf(v.id)?.recommended ?? 0;
+  // The AI's recommendation, or (no sales yet to go on) enough for a low or out size to get back to twice its low stock level.
+  const qtyToOrder = (v: Variant) => {
+    if (reorder[v.id] !== undefined) return reorder[v.id];
+    const ai = adviceOf(v.id)?.recommended ?? 0;
+    if (ai > 0) return ai;
+    const qty = variantStock(levels, v.id);
+    return stockColour(qty, product!.lowStockLevel) === 'green' ? 0 : suggestedOrderQty(qty, product!.lowStockLevel);
+  };
   const ordering = product.variants.reduce((sum, v) => sum + qtyToOrder(v), 0);
   const ids = new Set(product.variants.map((v) => v.id));
   const history = movements.filter((m) => ids.has(m.variantId));
@@ -97,16 +107,20 @@ export default function ProductDetailsScreen() {
 
   function orderFromManufacturer() {
     const items = product!.variants.map((v) => [v.id, qtyToOrder(v)] as const).filter(([, q]) => q > 0);
-    if (items.length === 0) return setMessage({ tone: 'error', text: 'Set how many to reorder for at least one size.' });
+    if (items.length === 0) return setMessage({ tone: 'error', text: 'Set how many to order (the Reorder column) for at least one size.' });
     router.push({ pathname: '/retail/order/[id]', params: { id: 'new', supplier: product!.supplierId ?? '', items: JSON.stringify(items) } } as Href);
   }
 
   async function printLabels(perItem: boolean) {
     setLabelsOpen(false);
-    const labels: Label[] = product!.variants.flatMap((v) => {
-      const label = { name: product!.name, option: variantLabel(v), price: product!.sellPrice !== null ? formatMoney(product!.sellPrice) : '', barcode: v.barcode };
-      return Array.from({ length: perItem ? Math.max(0, variantStock(levels, v.id)) : 1 }, () => label);
-    });
+    // Every label has the product's one barcode; per item, each shows its size too.
+    const price = product!.sellPrice !== null ? formatMoney(product!.sellPrice) : '';
+    const labels: Label[] = perItem
+      ? product!.variants.flatMap((v) =>
+          Array.from({ length: Math.max(0, variantStock(levels, v.id)) }, () => ({ name: product!.name, option: variantLabel(v), price, barcode: product!.barcode })),
+        )
+      : [{ name: product!.name, option: sizesText(product!), price, barcode: product!.barcode }];
+    if (!product!.barcode) return setMessage({ tone: 'error', text: 'This product has no barcode yet. Tap Edit, then “No barcode? Create one”.' });
     if (labels.length === 0) return setMessage({ tone: 'error', text: 'Nothing in stock to print labels for.' });
     try {
       await shareLabels(labels, `${product!.name} labels.pdf`);
@@ -144,6 +158,9 @@ export default function ProductDetailsScreen() {
         <View style={styles.flex}>
           <Text style={styles.name}>{product.name}</Text>
           {sku ? <Text style={styles.sku}>SKU: {sku}</Text> : null}
+          <Text style={styles.sku}>
+            {[categories.find((c) => c.id === product.categoryId)?.name, product.sellPrice !== null ? formatMoney(product.sellPrice) : null].filter(Boolean).join(' · ')}
+          </Text>
         </View>
         <Pressable
           onPress={() => router.push({ pathname: '/retail/product/[id]', params: { id: product.id } } as Href)}
@@ -175,7 +192,7 @@ export default function ProductDetailsScreen() {
         <>
           <View style={styles.stats}>
             <StatBox label="Current stock" value={`${totalStock} units`} />
-            <StatBox label="Reorder point" value={`${product.lowStockLevel} units`} />
+            <StatBox label="Low stock level" value={`${product.lowStockLevel} units`} />
             <StatBox label="Recommended order" value={`${recommended} units`} highlight icon={SPARKLES} />
           </View>
           {advice.some((a) => a.needsReorder) ? (
@@ -215,7 +232,10 @@ export default function ProductDetailsScreen() {
                     </Text>
                     <Text style={styles.link}>Change</Text>
                   </Pressable>
-                  <Text style={[retailStyles.td, low && retailStyles.tdLow, styles.center, { flex: 1 }]}>{qty}</Text>
+                  <View style={[styles.currentCell, { flex: 1 }]}>
+                    <StockDot colour={stockColour(qty, product.lowStockLevel)} />
+                    <Text style={[retailStyles.td, low && retailStyles.tdLow]}>{qty}</Text>
+                  </View>
                   <View style={[styles.cell, styles.centerCell, { flex: 1.6 }]}>
                     <QuantityBox value={qtyToOrder(v)} onChange={(n) => setReorder((r) => ({ ...r, [v.id]: n }))} label={`reorder ${variantLabel(v) || product.name}`} />
                   </View>
@@ -228,7 +248,12 @@ export default function ProductDetailsScreen() {
               {product.variants.map((v) => `${variantLabel(v) || 'Stock'}: ${stores.map((s) => `${s.name} ${variantStock(levels, v.id, s.id)}`).join(', ')}`).join('\n')}
             </Text>
           )}
-          <Button label={ordering > 0 ? `Order from Manufacturer (${ordering})` : 'Order from Manufacturer'} icon={CART} onPress={orderFromManufacturer} />
+          <Button label={ordering > 0 ? `Order More (${ordering})` : 'Order More'} icon={CART} onPress={orderFromManufacturer} />
+          {supplier ? (
+            <Text style={stockStyles.muted}>Opens a new order to {supplier.name} with these quantities. You can change them, or add more products.</Text>
+          ) : (
+            <Text style={stockStyles.muted}>Tip: choose this product’s supplier (Edit) and it’s picked for you when you order more.</Text>
+          )}
         </>
       )}
 
@@ -362,25 +387,39 @@ export default function ProductDetailsScreen() {
             <Text style={stockStyles.muted}>Only you can see cost prices and margins.</Text>
           </Panel>
           <Panel>
-            <Text style={retailStyles.sectionTitle}>Barcodes</Text>
-            {product.variants.map((v, i) => (
-              <View key={v.id} style={[styles.barcodeRow, i > 0 && styles.divider]}>
-                <Text style={[retailStyles.td, styles.flex]}>{variantLabel(v) || 'One size'}</Text>
-                <Text style={stockStyles.muted} selectable>
-                  {v.barcode}
-                  {v.sku ? ` · ${v.sku}` : ''}
-                </Text>
+            <Text style={retailStyles.sectionTitle}>Barcode</Text>
+            <View style={styles.barcodeRow}>
+              <Text style={[retailStyles.td, styles.flex]}>Every size</Text>
+              <Text style={stockStyles.muted} selectable>
+                {product.barcode || 'None yet'}
+              </Text>
+              {product.barcode ? (
                 <Pressable
-                  onPress={() => setLabelOf(v)}
+                  onPress={() => setLabelOpen(true)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Print label for ${variantLabel(v) || product.name}`}
+                  accessibilityLabel={`Print label for ${product.name}`}
                   hitSlop={6}
                   style={({ pressed }) => [styles.labelButton, pressed && styles.pressed]}>
                   <Icon name={StockIcons.printer} color={C.accent} size={13} />
                   <Text style={styles.link}>Print label</Text>
                 </Pressable>
-              </View>
-            ))}
+              ) : null}
+            </View>
+            {product.variants.some((v) => v.barcode || v.sku) && (
+              <>
+                <Text style={stockStyles.muted}>Sizes with their own code (older labels or the supplier’s tags still scan):</Text>
+                {product.variants
+                  .filter((v) => v.barcode || v.sku)
+                  .map((v) => (
+                    <View key={v.id} style={[styles.barcodeRow, styles.divider]}>
+                      <Text style={[retailStyles.td, styles.flex]}>{variantLabel(v) || 'One size'}</Text>
+                      <Text style={stockStyles.muted} selectable>
+                        {[v.barcode, v.sku].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                  ))}
+              </>
+            )}
             <Button label="Print barcode labels" variant="secondary" icon={StockIcons.printer} onPress={() => setLabelsOpen(true)} />
           </Panel>
           <Panel>
@@ -420,8 +459,8 @@ export default function ProductDetailsScreen() {
         onClose={() => setLabelsOpen(false)}
       />
       <LabelPreview
-        label={labelOf ? { name: product.name, option: variantLabel(labelOf), price: '', barcode: labelOf.barcode } : null}
-        onClose={() => setLabelOf(null)}
+        label={labelOpen && product.barcode ? { name: product.name, option: sizesText(product), price: '', barcode: product.barcode } : null}
+        onClose={() => setLabelOpen(false)}
       />
       <ConfirmDialog
         visible={confirmArchive}
@@ -475,6 +514,7 @@ const styles = StyleSheet.create({
   lineLabel: { color: C.textSecondary, fontSize: 15 },
   lineValue: { color: C.text, fontSize: 15, fontWeight: '600' },
   barcodeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two },
+  currentCell: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   labelButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, paddingLeft: Spacing.one },
   archive: { alignItems: 'center', paddingVertical: Spacing.three },
   archiveText: { color: C.danger, fontSize: 15, fontWeight: '600' },

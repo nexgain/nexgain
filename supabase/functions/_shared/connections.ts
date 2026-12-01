@@ -143,7 +143,17 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   },
 };
 
-export const EMAIL_PROVIDERS = (Object.keys(PROVIDERS) as ProviderId[]).filter((id) => PROVIDERS[id].kind === 'email');
+/**
+ * Read-only inbox access, asked for only when a NexGain Retail owner turns on
+ * "find supplier invoices" (oauth-start with access: "invoices"). Used by the
+ * retail-invoices function, never to send. Every other connection is send-only.
+ */
+export const INBOX_READ_SCOPES: Partial<Record<ProviderId, string>> = {
+  google: 'https://www.googleapis.com/auth/gmail.readonly',
+  microsoft: 'Mail.Read',
+};
+
+export const EMAIL_PROVIDERS =(Object.keys(PROVIDERS) as ProviderId[]).filter((id) => PROVIDERS[id].kind === 'email');
 
 export function isProvider(value: unknown): value is ProviderId {
   return typeof value === 'string' && Object.hasOwn(PROVIDERS, value);

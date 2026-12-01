@@ -25,6 +25,8 @@ const hoodie: Product = {
   id: 'hoodie',
   name: 'Classic Hoodie',
   sku: '',
+  barcode: 'NXHOOD',
+  barcodeGenerated: true,
   categoryId: 'c-hood',
   brand: '',
   description: '',

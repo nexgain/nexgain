@@ -5,11 +5,17 @@
 // Columns are matched by their heading, in any order and with any capitals:
 //   Name (required), Category, Brand, Description, Supplier, Cost price,
 //   Sell price, GST included, Size, Colour, SKU, Barcode, Stock, Low stock alert.
+// Each product gets ONE barcode: the Barcode when every row of the product has
+// the same one (or it has one row), otherwise NexGain makes one. Different
+// barcodes on each size (a supplier's per-size tags) are kept on those sizes,
+// so they still scan.
 
 export type ImportedVariant = { size: string; colour: string; sku: string; barcode: string; stock: number };
 
 export type ImportedProduct = {
   name: string;
+  /** The product's one barcode ('' = NexGain makes one). */
+  barcode: string;
   category: string;
   brand: string;
   description: string;
@@ -142,6 +148,7 @@ export function importProducts(rows: string[][]): ImportResult {
     if (!product) {
       product = {
         name: name.slice(0, 120),
+        barcode: '',
         category: at('category'),
         brand,
         description: at('description'),
@@ -149,7 +156,7 @@ export function importProducts(rows: string[][]): ImportResult {
         costPrice: cost,
         sellPrice: sell,
         gstIncluded: at('gst') === '' ? true : yes(at('gst')),
-        lowStockLevel: Number.isInteger(low) && low >= 0 ? low : 5,
+        lowStockLevel: Number.isInteger(low) && low >= 0 ? low : 10, // the default low stock level (DEFAULT_LOW_STOCK_LEVEL in stock.ts)
         variants: [],
       };
       byKey.set(key, product);
@@ -157,9 +164,24 @@ export function importProducts(rows: string[][]): ImportResult {
     product.variants.push({ size, colour, sku: at('sku'), barcode, stock });
   });
 
+  // One barcode per product: the same barcode on every row (or a product with one row) is the product's.
+  for (const p of byKey.values()) {
+    const given = [...new Set(p.variants.map((v) => v.barcode).filter(Boolean))];
+    if (given.length === 1 && (p.variants.length === 1 || p.variants.every((v) => v.barcode === given[0]))) {
+      p.barcode = given[0];
+      for (const v of p.variants) v.barcode = '';
+    }
+  }
+
   // The same barcode twice in the file: keep the first, make the others blank (NexGain makes new ones).
   const codes = new Set<string>();
   for (const p of byKey.values()) {
+    if (p.barcode) {
+      if (codes.has(p.barcode)) {
+        problems.push(`${p.name}: barcode ${p.barcode} is used twice in the file, so NexGain will make a new one for it.`);
+        p.barcode = '';
+      } else codes.add(p.barcode);
+    }
     for (const v of p.variants) {
       if (!v.barcode) continue;
       if (codes.has(v.barcode)) {

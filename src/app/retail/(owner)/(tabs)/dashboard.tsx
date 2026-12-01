@@ -1,6 +1,7 @@
 // Home (NexGain Retail): a greeting with the owner's and business's names, four
 // tiles (Sales with the change on last month, low stock items, orders pending,
-// suppliers connected), the AI Business Watchdog (what's ready to reorder,
+// suppliers connected), low stock alerts ("Black Hoodie (M) is low – 4 left",
+// each with Order More), the AI Business Watchdog (what's ready to reorder,
 // best sellers and slow stock), Quick Actions (Add Stock, New Order, Scan
 // Item, Reports), then the GST, receipts, notifications and AI insights.
 import { Image } from 'expo-image';
@@ -13,7 +14,7 @@ import { BarcodeScanner } from '@/systems/retail/components/barcode-scanner';
 import { GstTile } from '@/systems/retail/components/owner/gst-tile';
 import { NotificationsSection } from '@/systems/retail/components/owner/notifications-section';
 import { Panel, QuickAction, QuickActions, Tile, TileGrid, retailStyles } from '@/systems/retail/components/owner/retail-ui';
-import { StockIcons } from '@/systems/retail/components/owner/stock-ui';
+import { StockDot, StockIcons } from '@/systems/retail/components/owner/stock-ui';
 import { TodayRoster } from '@/systems/retail/components/owner/today-roster';
 import { Button, Card, DesktopColumns, Icon, OwnerIcons, OwnerScreen } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
@@ -27,8 +28,20 @@ import { isOpen, onOrder, useOrders } from '@/systems/retail/data/orders';
 import { bestSellers, reorderAdvice, slowSellers } from '@/systems/retail/data/reorder';
 import { useRetailRevenue } from '@/systems/retail/data/retail-revenue';
 import { salesAsMovements, useSales } from '@/systems/retail/data/sales';
-import { findBarcode, isConnected, productStatus, useProducts, useStockLevels, useSuppliers } from '@/systems/retail/data/stock';
+import {
+  findBarcode,
+  isConnected,
+  lowStockAlerts,
+  productStatus,
+  suggestedOrderQty,
+  useProducts,
+  useStockLevels,
+  useSuppliers,
+  type LowStockAlert,
+} from '@/systems/retail/data/stock';
 
+/** How many low stock alerts show on Home (the rest: See all). */
+const ALERTS_SHOWN = 5;
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 const SPARKLES = { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' } as const;
 const UP = { ios: 'arrowtriangle.up.fill', android: 'arrow_drop_up', web: 'arrow_drop_up' } as const;
@@ -79,9 +92,22 @@ export default function RetailHomeScreen() {
     (i) => i.date >= thisFy.start && i.date < thisFy.end && receiptStatus(i, receiptIndex) === 'missing',
   ).length;
 
+  // Low stock alerts: every size / colour that's orange or red (live, so they update with each sale, scan and delivery).
+  const alerts = lowStockAlerts(products, levels);
+
+  /** "Order More" on an alert: a new order with that item, a suggested quantity and its usual supplier. */
+  function orderMore(a: LowStockAlert) {
+    const ai = advice.find((x) => x.variantId === a.variant.id)?.recommended ?? 0;
+    const qty = ai > 0 ? ai : suggestedOrderQty(a.quantity, a.product.lowStockLevel);
+    router.push({
+      pathname: '/retail/order/[id]',
+      params: { id: 'new', supplier: a.product.supplierId ?? '', items: JSON.stringify([[a.variant.id, qty]]) },
+    } as Href);
+  }
+
   function onScan(code: string) {
     const found = findBarcode(products, code);
-    if (found) router.push({ pathname: '/retail/stock-item/[id]', params: { id: found.product.id, variant: found.variant.id } } as Href);
+    if (found) router.push({ pathname: '/retail/stock-item/[id]', params: { id: found.product.id, ...(found.variant && found.product.variants.length > 1 ? { variant: found.variant.id } : {}) } } as Href);
     else router.push({ pathname: '/retail/product/[id]', params: { id: 'new', barcode: code } } as Href);
   }
 
@@ -138,6 +164,41 @@ export default function RetailHomeScreen() {
           onPress={() => router.navigate('/retail/suppliers' as Href)}
         />
       </TileGrid>
+
+      {alerts.length > 0 && (
+        <Panel>
+          <View style={styles.alertsHead}>
+            <Icon name={{ ios: 'exclamationmark.triangle.fill', android: 'warning', web: 'warning' }} color={C.danger} size={18} />
+            <Text style={[retailStyles.sectionTitle, styles.flex]}>Low stock alerts</Text>
+            {alerts.length > ALERTS_SHOWN && (
+              <Pressable onPress={() => router.navigate({ pathname: '/retail/products', params: { low: '1' } } as Href)} accessibilityRole="button" hitSlop={6}>
+                <Text style={styles.alertLink}>See all ({alerts.length})</Text>
+              </Pressable>
+            )}
+          </View>
+          {alerts.slice(0, ALERTS_SHOWN).map((a, i) => (
+            <View key={a.variant.id} style={[styles.alertRow, i > 0 && styles.divider]}>
+              <Pressable
+                onPress={() => router.push({ pathname: '/retail/stock-item/[id]', params: { id: a.product.id, variant: a.variant.id } } as Href)}
+                accessibilityRole="button"
+                accessibilityLabel={`${a.text}. Open the product`}
+                style={({ pressed }) => [styles.alertText, pressed && styles.pressed]}>
+                <StockDot colour={a.colour} />
+                <Text style={styles.alertTitle} numberOfLines={2}>
+                  {a.text}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => orderMore(a)}
+                accessibilityRole="button"
+                accessibilityLabel={`Order more ${a.text.split(' is ')[0]}`}
+                style={({ pressed }) => [styles.orderMore, pressed && styles.pressed]}>
+                <Text style={styles.orderMoreText}>Order More</Text>
+              </Pressable>
+            </View>
+          ))}
+        </Panel>
+      )}
 
       <Pressable onPress={() => router.push('/retail/reorder' as Href)} accessibilityRole="button" style={({ pressed }) => [styles.watchdog, pressed && styles.pressed]}>
         <View style={styles.watchdogHead}>
@@ -250,6 +311,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.warning,
   },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+  alertsHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  alertLink: { color: C.accent, fontSize: 14, fontWeight: '700' },
+  alertRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two },
+  alertText: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 40 },
+  alertTitle: { flex: 1, color: C.text, fontSize: 15, fontWeight: '600' },
+  orderMore: { minHeight: 36, paddingHorizontal: Spacing.three - 4, borderRadius: 999, justifyContent: 'center', backgroundColor: C.accentSoft },
+  orderMoreText: { color: C.accent, fontSize: 14, fontWeight: '700' },
   receiptsTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
   receiptsText: { color: C.textSecondary, fontSize: 13, lineHeight: 18 },
 });

@@ -3,7 +3,8 @@
 // revenue. FAKE products, sales and suppliers only.
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { onOrder, orderEmail, orderProblem, orderTotal, type PurchaseOrder } from '@/systems/retail/data/orders';
+import { onOrder, orderEmail, orderItems, orderProblem, orderTotal, sendProblem, type PurchaseOrder } from '@/systems/retail/data/orders';
+import { purchaseOrderHtml } from '@/systems/retail/components/owner/purchase-order-pdf';
 import { bestSellers, reorderAdvice, reorderBySupplier, salesValue, slowSellers, unitsSold } from '@/systems/retail/data/reorder';
 import { retailRevenueEntries } from '@/systems/retail/data/retail-revenue';
 import { salesAsMovements, salesByPerson, salesTotals, type Sale } from '@/systems/retail/data/sales';
@@ -19,6 +20,8 @@ const hoodie: Product = {
   id: 'hoodie',
   name: 'Classic Hoodie',
   sku: 'HOOD-001',
+  barcode: 'NXHOOD',
+  barcodeGenerated: true,
   categoryId: null,
   brand: '',
   description: '',
@@ -38,7 +41,7 @@ const hoodie: Product = {
   ],
 };
 const cap: Product = { ...hoodie, id: 'cap', name: 'Logo Cap', sku: 'CAP-001', supplierId: null, lowStockLevel: 2, variants: [{ ...hoodie.variants[0], id: 'cap-1', productId: 'cap', size: '', barcode: 'NX9' }] };
-const apparel: Supplier = { id: 'apparel', name: 'Apparel Manufacturing Co.', contactName: 'Sam Lee', phone: '', email: 'orders@apparel.example', website: '', notes: '', leadTimeDays: 10 };
+const apparel: Supplier = { id: 'apparel', name: 'Apparel Manufacturing Co.', contactName: 'Sam Lee', phone: '', email: 'orders@apparel.example', website: '', notes: '', address: '', leadTimeDays: 10 };
 
 const levels: StockLevels = new Map([
   ['h-s', new Map([['', 3]])],
@@ -186,23 +189,54 @@ describe('supplier orders', () => {
     expect(onOrder([{ ...order, status: 'draft' }, { ...order, status: 'delivered' }]).size).toBe(0);
   });
 
-  it('writes the email to the supplier', () => {
-    const email = orderEmail(order, [hoodie, cap], apparel, 'Urban Threads');
+  it('writes a short, polite email to the supplier (the PDF has the details)', () => {
+    const email = orderEmail(order, apparel, { businessName: 'Urban Threads', ownerName: 'Alex Morgan', ownerEmail: 'alex@urbanthreads.example' });
     expect(email.to).toBe('orders@apparel.example');
-    expect(email.subject).toBe('Order PO-0007 from Urban Threads');
+    expect(email.subject).toBe('Purchase Order PO-0007 – Urban Threads');
     expect(email.body).toContain('Hi Sam,');
-    expect(email.body).toContain('• Classic Hoodie – S (HOOD-001) × 20 @ $20.00');
-    expect(email.body).toContain('• Logo Cap (CAP-001) × 5');
-    expect(email.body).toContain('Order total: $800.00');
-    expect(email.body).toContain('Deliver to: Warehouse – 12 Industry Rd, Brisbane');
-    expect(email.body).toContain('Notes: Please include the invoice.');
-    expect(email.body.trim().endsWith('Urban Threads')).toBe(true);
+    expect(email.body).toContain('Please find attached our purchase order PO-0007 (45 items).');
+    expect(email.body).toContain('confirm the order and the delivery date');
+    // The invoice request, filled in from the owner's account.
+    expect(email.body).toContain('Please send the invoice for these products to alex@urbanthreads.example.');
+    expect(orderEmail(order, apparel, { businessName: 'Urban Threads', ownerName: '', ownerEmail: '' }).body).not.toContain('send the invoice');
+    expect(email.body.trim().endsWith('Alex Morgan\nUrban Threads')).toBe(true);
   });
 
-  it('needs a supplier and items', () => {
-    expect(orderProblem({ supplierId: null, lines: order.lines })).toMatch(/Choose who/);
+  it('needs a supplier, items and quantities above 0', () => {
+    expect(orderProblem({ supplierId: null, lines: order.lines })).toMatch(/Choose a supplier/);
     expect(orderProblem({ supplierId: 'apparel', lines: [] })).toMatch(/at least one/);
+    expect(orderProblem({ supplierId: 'apparel', lines: [{ ...order.lines[0], quantity: 0 }] })).toMatch(/quantity of 1 or more/);
     expect(orderProblem({ supplierId: 'apparel', lines: order.lines })).toBeNull();
+  });
+
+  it('needs the supplier’s email to send', () => {
+    expect(sendProblem({ supplierId: 'apparel', lines: order.lines }, { ...apparel, email: '' })).toMatch(/has no email address/);
+    expect(sendProblem({ supplierId: 'apparel', lines: order.lines }, apparel)).toBeNull();
+  });
+
+  it('lists the order’s items with their product and size', () => {
+    const items = orderItems(order, [hoodie, cap]);
+    expect(items.map((i) => [i.product.name, i.variant.size, i.line.quantity])).toEqual([
+      ['Classic Hoodie', 'S', 20],
+      ['Classic Hoodie', 'M', 20],
+      ['Logo Cap', '', 5],
+    ]);
+  });
+
+  it('makes the purchase order PDF page', () => {
+    const html = purchaseOrderHtml(
+      order,
+      [{ product: hoodie, variant: hoodie.variants[0], quantity: 20 }],
+      { ...apparel, address: '1 Mill St, Sydney' },
+      { businessName: 'Urban <Threads>', ownerName: 'Alex', logo: null, abn: '', phone: '0400 000 000', email: 'hi@urban.example', address: '5 Main St' },
+    );
+    expect(html).toContain('PURCHASE ORDER');
+    expect(html).toContain('PO-0007');
+    expect(html).toContain('Urban &lt;Threads&gt;');
+    expect(html).toContain('1 Mill St, Sydney');
+    expect(html).toContain('<td>Classic Hoodie</td>');
+    expect(html).toContain('<td class="qty">20</td>');
+    expect(html).toContain('Please include the invoice.');
   });
 
   it('calls a supplier connected when they have an email', () => {
@@ -218,6 +252,7 @@ describe('staff Scanner', () => {
       id: 'hoodie',
       name: 'Classic Hoodie',
       sku: 'HOOD-001',
+      barcode: 'NX7000000001',
       brand: '',
       category: 'Hoodies',
       sellPrice: 79,
@@ -231,11 +266,17 @@ describe('staff Scanner', () => {
     },
   ];
 
-  it('finds the exact size from a barcode or SKU', () => {
-    expect(findStaffBarcode(staff, '9312345678901')?.variant.id).toBe('h-m');
-    expect(findStaffBarcode(staff, 'h-m')?.variant.id).toBe('h-m');
-    expect(findStaffBarcode(staff, 'HOOD-001')?.variant.id).toBe('h-s');
+  it('opens the product (no size yet) from its one barcode or SKU', () => {
+    const found = findStaffBarcode(staff, 'NX7000000001');
+    expect(found?.product.id).toBe('hoodie');
+    expect(found?.variant).toBeNull();
+    expect(findStaffBarcode(staff, 'HOOD-001')?.variant).toBeNull();
     expect(findStaffBarcode(staff, 'nope')).toBeNull();
+  });
+
+  it('still opens the exact size from a size’s own barcode or SKU (older labels, supplier tags)', () => {
+    expect(findStaffBarcode(staff, '9312345678901')?.variant?.id).toBe('h-m');
+    expect(findStaffBarcode(staff, 'h-m')?.variant?.id).toBe('h-m');
   });
 
   it('adds up stock across stores and searches', () => {

@@ -7,6 +7,7 @@ import { useRetailSync } from '@/systems/retail/data/retail';
 import { useStockSync } from '@/systems/retail/data/stock';
 import { useOrdersSync } from '@/systems/retail/data/orders';
 import { useSalesSync } from '@/systems/retail/data/sales';
+import { useSupplierInvoicesSync } from '@/systems/retail/data/supplier-invoices';
 
 // Owner section: the tab bar ((tabs)/_layout.tsx) with every other owner page
 // (Jobs, Job Details, Business Profile, Reminders, Integrations, Roster...)
@@ -27,6 +28,8 @@ export default function OwnerLayout() {
   useOrdersSync();
   // Sales and returns (kept live: a sale on the staff Scanner shows straight away).
   useSalesSync();
+  // Invoices from suppliers (kept live; the email is checked now and then).
+  useSupplierInvoicesSync();
   return (
     <>
       {/* Dark status bar icons on the light owner screens. */}

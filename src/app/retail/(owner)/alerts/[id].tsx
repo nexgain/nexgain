@@ -64,6 +64,8 @@ export default function OwnerNotificationDetail() {
     onPress:
       label === 'Review contractor invoice'
         ? openInvoice
+        : label === 'Open supplier invoice' && n.relatedId
+          ? () => router.navigate({ pathname: '/retail/supplier-invoice/[id]', params: { id: n.relatedId! } } as Href)
         : label === 'View transaction' && n.relatedId
           ? () => router.navigate({ pathname: '/retail/transaction/[id]', params: { id: n.relatedId! } })
           : ACTION_ROUTES[label] === '/retail/roster'

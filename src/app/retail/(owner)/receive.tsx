@@ -31,6 +31,8 @@ export default function ReceiveScreen() {
   const [note, setNote] = useState('');
   const [scanning, setScanning] = useState(false);
   const [picking, setPicking] = useState(false);
+  // A scanned product barcode with several sizes: pick which size arrived.
+  const [pickFor, setPickFor] = useState<Product | null>(null);
   const [supplierSheet, setSupplierSheet] = useState(false);
   const [lastScan, setLastScan] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,9 +51,19 @@ export default function ReceiveScreen() {
   function onScan(code: string) {
     const found = findBarcode(products, code);
     if (!found) return setLastScan(`Not found: ${code}. Add it as a product first.`);
-    add(found.product, found.variant);
-    const now = (lines.find((l) => l.variant.id === found.variant.id)?.quantity ?? 0) + 1;
-    setLastScan(`Added: ${itemName(found.product, found.variant)} (${now})`);
+    if (!found.variant) {
+      // One barcode for every size: ask which size this one is.
+      setScanning(false);
+      setPickFor(found.product);
+      return;
+    }
+    addScanned(found.product, found.variant);
+  }
+
+  function addScanned(product: Product, variant: Variant) {
+    add(product, variant);
+    const now = (lines.find((l) => l.variant.id === variant.id)?.quantity ?? 0) + 1;
+    setLastScan(`Added: ${itemName(product, variant)} (${now})`);
   }
 
   const total = lines.reduce((sum, l) => sum + l.quantity, 0);
@@ -169,6 +181,20 @@ export default function ReceiveScreen() {
         onClose={() => setScanning(false)}
       />
       <ProductPicker visible={picking} products={products} levels={levels} storeId={store} onPick={(p, v) => add(p, v)} onClose={() => setPicking(false)} />
+      <ProductPicker
+        key={pickFor?.id ?? 'none'}
+        visible={!!pickFor}
+        products={products}
+        levels={levels}
+        storeId={store}
+        startProduct={pickFor}
+        onPick={(p, v) => {
+          addScanned(p, v);
+          // Back to scanning the rest of the delivery.
+          setScanning(true);
+        }}
+        onClose={() => setPickFor(null)}
+      />
       <OptionSheet
         visible={supplierSheet}
         title="Supplier"

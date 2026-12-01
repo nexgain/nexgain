@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+// Notifications (NexGain Retail owner): the Invoices section (supplier
+// invoices found in the owner's email), then every notification.
+import { useCallback, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import {
   DeletedBar,
@@ -10,6 +12,8 @@ import {
   SearchBar,
 } from '@/components/notifications/notification-views';
 import { ScreenHeader } from '@/systems/retail/components/owner/invoices-ui';
+import { SupplierInvoicesSection } from '@/systems/retail/components/owner/supplier-invoices-ui';
+import { checkEmailForInvoices } from '@/systems/retail/data/supplier-invoices';
 import { OwnerScreen } from '@/systems/retail/components/owner/ui';
 import {
   deleteNotification,
@@ -27,6 +31,12 @@ export default function OwnerNotificationsScreen() {
   const all = ownerNotifications(useNotifications());
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<string>('All');
+  // New supplier invoices: the email is checked when this page opens (at most every 15 minutes).
+  useFocusEffect(
+    useCallback(() => {
+      checkEmailForInvoices();
+    }, []),
+  );
 
   const searched = all.filter((n) => matchesSearch(n, query));
   const counts = Object.fromEntries(OWNER_FILTERS.map((f) => [f, searched.filter((n) => matchesFilter(n, f)).length]));
@@ -35,6 +45,7 @@ export default function OwnerNotificationsScreen() {
   return (
     <OwnerScreen>
       <ScreenHeader title="Notifications" onBack={() => router.navigate(from === 'dashboard' ? '/retail/dashboard' : '/retail/menu')} />
+      <SupplierInvoicesSection />
       <SearchBar value={query} onChange={setQuery} palette={OWNER_PALETTE} placeholder="Search notifications..." />
       <FilterPills filters={OWNER_FILTERS} counts={counts} active={filter} onChange={setFilter} palette={OWNER_PALETTE} />
       <DeletedBar palette={OWNER_PALETTE} />
