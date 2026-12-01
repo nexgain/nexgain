@@ -11,6 +11,7 @@ import { useExpenses } from '@/data/finance';
 import { transactionRanges, useMoneyFeed } from '@/data/money-sorting';
 import { formatMoney } from '@/data/payroll';
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
+import { depositIncomes, useBookings } from '@/systems/bookings/data/bookings';
 
 // "Money in" / "Money out" from the Transactions page: every transaction in
 // that direction for the chosen period, newest first, whatever its category.
@@ -26,7 +27,8 @@ export default function MoneyDirectionScreen() {
   const range = ranges.find((r) => r.id === rangeId) ?? ranges[0];
 
   // transactionItems already sorts newest first.
-  const items = transactionItems(feed.transactions, feed.accounts, feed.preview ? [] : typedExpenses).filter(
+  const deposits = depositIncomes(useBookings());
+  const items = transactionItems(feed.transactions, feed.accounts, feed.preview ? [] : typedExpenses, feed.preview ? [] : deposits).filter(
     (i) =>
       i.date >= range.start &&
       i.date < range.end &&
@@ -38,6 +40,7 @@ export default function MoneyDirectionScreen() {
 
   function open(item: TransactionItem) {
     if (item.source === 'bank') router.push({ pathname: '/bookings/transaction/[id]', params: { id: item.id } } as Href);
+    else if (item.source === 'deposit' && item.bookingId) router.push({ pathname: '/bookings/booking/[id]', params: { id: item.bookingId } } as Href);
     else router.push({ pathname: '/bookings/expenses/edit', params: { id: item.expense!.id } } as Href);
   }
 

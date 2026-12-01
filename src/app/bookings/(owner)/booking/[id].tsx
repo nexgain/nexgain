@@ -4,6 +4,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ChoiceRow, SaveNote } from '@/systems/bookings/components/owner/booking-ui';
 import { ConfirmDialog } from '@/systems/bookings/components/owner/confirm-dialog';
+import { RefundDepositCard } from '@/systems/bookings/components/owner/refund-deposit-card';
 import { DateField, FormField, TextField } from '@/systems/bookings/components/owner/form';
 import { Badge, Button, Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
@@ -380,9 +381,11 @@ function BookingDetails({ id }: { id: string }) {
         />
       )}
 
+      <RefundDepositCard booking={booking} />
+
       <ConfirmDialog
         visible={confirmCancel}
-        message={`Cancel ${booking.customerName}’s booking? The time becomes free for others. The customer isn’t told automatically, so let them know.${booking.paymentStatus === 'paid' ? ` Refund their ${formatPrice(booking.depositAmount)} deposit from your payment account (test mode: nothing to refund).` : ''}`}
+        message={`Cancel ${booking.customerName}’s booking? The time becomes free for others. The customer isn’t told automatically, so let them know.${booking.paymentStatus === 'paid' ? ` Their ${formatPrice(booking.depositAmount)} deposit isn’t refunded automatically: use “Refund Deposit” below to give back all or part of it.` : ''}`}
         confirmLabel="Cancel booking"
         onConfirm={() => {
           setConfirmCancel(false);

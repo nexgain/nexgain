@@ -17,6 +17,8 @@ import {
   useBookingsLoad,
   useBookingStaff,
   useBusinessTimeZone,
+  awaitingDeposit,
+  depositText,
   type Booking,
 } from '@/systems/bookings/data/bookings';
 
@@ -130,6 +132,9 @@ function AppointmentCard({ booking: b, timeZone }: { booking: Booking; timeZone:
         {b.serviceName} · {formatDuration(b.durationMinutes)}
         {b.price !== null ? ` · ${formatPrice(b.price)}` : ''}
       </Text>
+      {depositText(b) ? (
+        <Text style={[styles.deposit, awaitingDeposit(b) && styles.awaiting]}>{depositText(b)}</Text>
+      ) : null}
       {b.notes ? <Text style={styles.notes}>Notes: {b.notes}</Text> : null}
       {b.status === 'confirmed' &&
         (started ? (
@@ -167,6 +172,8 @@ function AppointmentCard({ booking: b, timeZone }: { booking: Booking; timeZone:
 }
 
 const styles = StyleSheet.create({
+  deposit: { color: C.success, fontSize: 14, fontWeight: '600' },
+  awaiting: { color: C.warning },
   wrap: { gap: Spacing.three },
   card: { padding: Spacing.three },
   days: { gap: Spacing.two, paddingVertical: Spacing.one },

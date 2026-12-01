@@ -136,8 +136,8 @@
     <div class="footer">Online bookings by NexGain</div>
   </main>
 
-  <!-- All payment code on this page: payment.js (server side: supabase/functions/_shared/paymentService.ts). -->
-  <script src="payment.js"></script>
+  <!-- Deposits are paid on Stripe's own page (Stripe Checkout): no card details ever touch this page.
+       Server side: supabase/functions/_shared/booking-deposits.ts and stripe.ts. -->
   <script>
     'use strict';
     var API = 'https://pwxvaygxpxoaemjpricy.supabase.co/functions/v1/booking-page';
@@ -547,11 +547,7 @@
       var deposit = depositText(pickedService, pickedStaff);
       // "Anyone available" with different deposits: whoever is free decides it (shown on the confirmation).
       var depends = !pickedStaff && deposit.indexOf('–') >= 0 ? ' (depends who’s free)' : '';
-      var payArea = el('div');
-      // Card payments aren't switched on yet: the deposit is shown and saved as due, nothing is charged.
-      var paying = !!deposit && window.NexGainPayment.live;
-      if (paying) window.NexGainPayment.renderCardForm(payArea, deposit);
-      var button = el('button', { class: 'primary', type: 'submit', text: paying ? 'Pay ' + deposit + ' deposit & book' : 'Confirm booking' });
+      var button = el('button', { class: 'primary', type: 'submit', text: deposit ? 'Continue to pay deposit' : 'Confirm booking' });
       var form = el('form', { novalidate: true, onsubmit: function (e) { e.preventDefault(); confirmBooking(button); } }, [
         summary([
           ['Service', pickedService.name],
@@ -574,8 +570,8 @@
         [
           errorText ? el('div', { class: 'error', role: 'alert', text: errorText }) : null,
           termsBox(pickedService, pickedStaff, page.cancelNoticeHours, page.cancellationPolicy, page.cancellationFee),
-          paying ? payArea : null,
           button,
+          deposit ? el('p', { class: 'muted', style: 'text-align:center;margin-top:8px', text: 'You’ll pay the deposit securely on Stripe’s page. Your time is held for 30 minutes while you pay.' }) : null,
         ]
       ));
       show([backButton(function () { chooseTime(); }), progress(4), el('h1', { text: 'Your details' }), form]);
@@ -590,15 +586,14 @@
       if (details.phone && phoneDigits < 6) return enterDetails('Please check your mobile number.');
       if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(details.email)) return enterDetails('Please enter a valid email address.');
       button.disabled = true;
-      var hasDeposit = !!depositText(pickedService, pickedStaff) && window.NexGainPayment.live;
-      button.textContent = hasDeposit ? 'Paying…' : 'Booking…';
-      (hasDeposit ? window.NexGainPayment.confirm() : Promise.resolve({ ok: true, token: null }))
-        .then(function (paid) {
-          if (!paid.ok) { var e = new Error(paid.message || 'The payment didn’t go through.'); e.code = 'payment'; throw e; }
-          return post({ action: 'book', b: slug, service: pickedService.id, staff: pickedStaff || '', start: pickedSlot.start,
-            name: details.name, phone: details.phone, email: details.email, notes: details.notes, paymentToken: paid.token, confirmBy: 'both' });
+      button.textContent = depositText(pickedService, pickedStaff) ? 'Opening the payment page…' : 'Booking…';
+      post({ action: 'book', b: slug, service: pickedService.id, staff: pickedStaff || '', start: pickedSlot.start,
+        name: details.name, phone: details.phone, email: details.email, notes: details.notes, confirmBy: 'both' })
+        .then(function (r) {
+          // A deposit is due: off to Stripe's payment page (the time is held meanwhile).
+          if (r.checkoutUrl) { loading('Opening the secure payment page…'); location.href = r.checkoutUrl; return; }
+          done(r.booking, r, 'booked');
         })
-        .then(function (r) { done(r.booking, r, 'booked'); })
         .catch(function (e) {
           if (e.code === 'taken') { chooseTime(); setTimeout(function () { alertBox(e.message); }, 0); }
           else enterDetails(e.message);
@@ -618,13 +613,78 @@
         ['Date', dateOf(b.start, true)],
         ['Time', timeOf(b.start) + ' (' + minutes(b.duration) + ')'],
         ['Price', b.status === 'cancelled' ? '' : money(b.price)],
-        ['Deposit', Number(b.depositAmount) > 0 ? money(b.depositAmount) + (b.paymentStatus === 'paid' ? ' paid' : b.paymentStatus === 'refunded' ? (Number(b.cancellationFee) > 0 ? ' paid (rest refunded)' : ' refunded') : b.paymentStatus === 'pending' ? ' due' : '') : ''],
-        ['Remaining on the day', Number(b.depositAmount) > 0 && b.status !== 'cancelled' ? money(remainingFor(b.price, Number(b.depositAmount))) : ''],
+        ['Deposit', depositStatus(b)],
+        ['Left to pay on the day', Number(b.depositAmount) > 0 && b.status !== 'cancelled' ? money(remainingFor(b.price, Number(b.depositAmount))) : ''],
         ['Cancellation fee', Number(b.cancellationFee) > 0 ? money(b.cancellationFee) : ''],
         ['Name', b.customerName],
       ]);
     }
+    /** "$10.00 paid", "$10.00 refunded", "$10.00 paid, $4.00 refunded", "$10.00 waiting for payment" or "". */
+    function depositStatus(b) {
+      var dep = Number(b.depositAmount);
+      if (!(dep > 0)) return '';
+      var refunded = Number(b.depositRefunded || 0);
+      if (b.paymentStatus === 'refunded') return money(dep) + ' refunded';
+      if (b.paymentStatus === 'paid') return money(dep) + ' paid' + (refunded > 0 ? ', ' + money(refunded) + ' refunded' : b.status === 'cancelled' ? ' (not refunded)' : '');
+      if (b.paymentStatus === 'pending' && b.status === 'confirmed') return money(dep) + ' waiting for payment';
+      if (b.paymentStatus === 'failed') return money(dep) + ' not paid';
+      return '';
+    }
     function manageLink(b) { return location.origin + location.pathname + '?m=' + encodeURIComponent(b.token); }
+
+    // ---------- Deposits: back from Stripe's page ----------
+    /** Back from Stripe after paying: check with the server (Stripe may take a few seconds to confirm). */
+    function backFromPayment(tries) {
+      loading('Confirming your payment…');
+      post({ action: 'paid', m: token }).then(function (r) {
+        var b = r.booking;
+        header(b.business);
+        if (b.paymentStatus === 'paid') return paidPage(b);
+        if (b.awaitingDeposit && tries < 8) return setTimeout(function () { backFromPayment(tries + 1); }, 2500);
+        if (b.awaitingDeposit) return awaitingPage(b, 'We haven’t heard from the payment page yet. If you paid, you’ll get a confirmation shortly; there’s no need to pay again.');
+        manage(b);
+      }).catch(function (e) { failed(e.message); });
+    }
+    function paidPage(b) {
+      show([
+        el('div', { class: 'result good', role: 'status' }, [el('span', { class: 'icon', text: '✓' }), el('span', { text: 'Deposit paid. You’re booked in!' })]),
+        bookingSummary(b),
+        el('p', { class: 'muted', text: 'We’ve sent your confirmation to ' + (b.customerEmail || 'you') + '. The rest is paid on the day.' }),
+        el('a', { class: 'secondary', href: manageLink(b), style: 'display:block;text-align:center;text-decoration:none;padding:13px 16px;border-radius:12px;border:2px solid var(--brand);font-weight:700;margin-top:14px', text: 'Change or cancel this booking' }),
+        contact(),
+      ]);
+    }
+    /** Backed out of Stripe's page (or came back later): pay now, or let the time go. */
+    function awaitingPage(b, note) {
+      var pay = el('button', { class: 'primary', type: 'button', text: 'Try again: pay ' + money(b.depositAmount) + ' deposit' });
+      pay.addEventListener('click', function () {
+        pay.disabled = true;
+        pay.textContent = 'Opening the payment page…';
+        post({ action: 'pay', m: b.token })
+          .then(function (r) {
+            if (r.checkoutUrl) { location.href = r.checkoutUrl; return; }
+            if (r.booking && r.booking.paymentStatus === 'paid') return paidPage(r.booking);
+            manage(r.booking || b, 'Sorry, the time to pay ran out, so this booking was cancelled. Please book again.');
+          })
+          .catch(function (e) { awaitingPage(b, e.message); });
+      });
+      var giveUp = el('button', { class: 'danger', type: 'button', text: 'Cancel this booking' });
+      giveUp.addEventListener('click', function () {
+        giveUp.disabled = true;
+        post({ action: 'release', m: b.token })
+          .then(function (r) { done(r.booking, {}, 'cancelled'); })
+          .catch(function (e) { awaitingPage(b, e.message); });
+      });
+      show([
+        el('div', { class: 'result note', role: 'status' }, [el('span', { class: 'icon', text: '!' }), el('span', { text: 'Payment cancelled — try again' })]),
+        el('p', { text: 'Your booking isn’t confirmed until the deposit is paid. We’re holding your time for a little while.' }),
+        bookingSummary(b),
+        note ? el('div', { class: 'error', role: 'alert', text: note }) : null,
+        pay,
+        giveUp,
+        contact(),
+      ]);
+    }
 
     /** "We’ve emailed … and texted …", or what to do when neither could be sent. */
     function sentText(b, r) {
@@ -651,7 +711,8 @@
       loading('Loading your booking…');
       get({ m: token }).then(function (r) {
         header(r.booking.business);
-        manage(r.booking);
+        if (r.booking.awaitingDeposit) awaitingPage(r.booking);
+        else manage(r.booking);
       }).catch(function (e) { failed(e.code === 'not_found' ? 'This booking could not be found. Please check the link in your email.' : e.message); });
     }
 
@@ -667,7 +728,10 @@
         if (canCancel) nodes.push(el('button', { class: 'danger', type: 'button', text: 'Cancel booking', onclick: function () { askCancel(b); } }));
         if (b.canChange && b.cancelNoticeHours) nodes.push(el('p', { class: 'policy', text: 'You can change the time online up to ' + b.cancelNoticeHours + ' hours before your appointment.' }));
         if (b.feePolicy && b.feePolicy.enabled && Number(b.feePolicy.value) > 0) {
-          nodes.push(el('p', { class: 'policy', text: 'Cancelling less than ' + b.feePolicy.hours + ' hours before has ' + feeText(b.feePolicy) + (Number(b.depositAmount) > 0 ? ', taken from your deposit.' : '.') }));
+          nodes.push(el('p', { class: 'policy', text: 'Cancelling less than ' + b.feePolicy.hours + ' hours before has ' + feeText(b.feePolicy) + (b.paymentStatus === 'paid' ? '. Your deposit goes towards it.' : '.') }));
+        }
+        if (b.paymentStatus === 'paid' && b.cancelNoticeHours) {
+          nodes.push(el('p', { class: 'policy', text: 'Cancel at least ' + b.cancelNoticeHours + ' hours before and your deposit is refunded in full. After that, the business keeps it.' }));
         }
       } else if (b.status === 'confirmed') {
         nodes.push(el('div', { class: 'result note', style: 'margin-top:14px' }, [el('span', { class: 'icon', text: 'i' }),
@@ -681,8 +745,12 @@
     function askCancel(b) {
       var backdrop = el('div', { class: 'backdrop', role: 'dialog', 'aria-modal': 'true' });
       var yes = el('button', { class: 'solid-danger', type: 'button', text: 'Yes, cancel' });
+      var refund = Number(b.refundIfCancelledNow || 0);
+      var kept = b.paymentStatus === 'paid' && !(refund > 0);
       backdrop.appendChild(el('div', { class: 'dialog' }, [
         el('p', { text: 'Cancel your ' + b.service + ' on ' + dateOf(b.start, false) + ' at ' + timeOf(b.start) + '?' }),
+        refund > 0 ? el('div', { class: 'muted', style: 'margin:-8px 0 18px', text: 'Your ' + money(refund) + ' deposit will be refunded to your card (it can take 5–10 days to show).' })
+          : kept ? el('div', { class: 'muted', style: 'margin:-8px 0 18px', text: 'It’s less than ' + b.cancelNoticeHours + ' hours before, so your ' + money(b.depositAmount) + ' deposit won’t be refunded.' }) : null,
         el('div', { class: 'row' }, [el('button', { class: 'plain', type: 'button', text: 'Keep it', onclick: function () { backdrop.remove(); } }), yes]),
       ]));
       yes.addEventListener('click', function () {
@@ -701,14 +769,14 @@
     /** Inside the fee window: show the fee (and what's refunded) before cancelling. */
     function askCancelWithFee(b, fee) {
       var deposit = b.paymentStatus === 'paid' ? Number(b.depositAmount) : 0;
-      var refund = Math.max(deposit - fee, 0);
+      var refund = Number(b.refundIfCancelledNow || 0);
       var backdrop = el('div', { class: 'backdrop', role: 'dialog', 'aria-modal': 'true' });
-      var yes = el('button', { class: 'solid-danger', type: 'button', text: 'Cancel and pay ' + money(fee) });
+      var yes = el('button', { class: 'solid-danger', type: 'button', text: 'Yes, cancel' });
       backdrop.appendChild(el('div', { class: 'dialog' }, [
         el('p', { text: 'Cancelling now has a ' + money(fee) + ' cancellation fee.' }),
         el('div', { class: 'muted', style: 'margin:-8px 0 18px', text: deposit
-          ? (refund > 0 ? 'It comes out of your ' + money(deposit) + ' deposit, and ' + money(refund) + ' is refunded.' : 'It comes out of your ' + money(deposit) + ' deposit.' + (fee > deposit ? ' The other ' + money(fee - deposit) + ' is charged to your card.' : ''))
-          : 'It’s charged to your card.' }),
+          ? (refund > 0 ? 'Your ' + money(refund) + ' deposit is refunded.' : 'Your ' + money(deposit) + ' deposit isn’t refunded and goes towards it.' + (fee > deposit ? ' The business may ask you for the other ' + money(fee - deposit) + '.' : ''))
+          : 'The business will ask you to pay it.' }),
         el('div', { class: 'row' }, [el('button', { class: 'plain', type: 'button', text: 'Keep it', onclick: function () { backdrop.remove(); } }), yes]),
       ]));
       yes.addEventListener('click', function () {
@@ -739,7 +807,8 @@
       });
     }
 
-    if (token) startManage();
+    if (token && params.get('paid')) backFromPayment(0);
+    else if (token) startManage();
     else if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) startBooking();
     else failed('This booking link isn’t complete. Please check it, or ask the business for their booking link.');
   </script>

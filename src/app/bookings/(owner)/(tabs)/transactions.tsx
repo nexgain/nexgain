@@ -19,6 +19,7 @@ import {
 } from '@/data/money-sorting';
 import { formatMoney } from '@/data/payroll';
 import { indexReceipts, receiptStatus, unmatchedReceipts, useReceipts } from '@/data/receipts';
+import { depositIncomes, useBookings } from '@/systems/bookings/data/bookings';
 
 const ALL = 'All';
 const FILTERS = ['All', 'Missing receipts'] as const;
@@ -70,7 +71,9 @@ export default function TransactionsScreen() {
     }, [preview]),
   );
 
-  const all = transactionItems(txns, accounts, expenses);
+  // Card deposits from bookings (Stripe) count as income too (not in the sample preview).
+  const deposits = depositIncomes(useBookings());
+  const all = transactionItems(txns, accounts, expenses, preview ? [] : deposits);
   const inPeriod = all.filter((i) => i.date >= range.start && i.date < range.end);
   const receiptIndex = indexReceipts(receipts);
   const statusOf = (item: TransactionItem) => receiptStatus(item, receiptIndex);
@@ -89,6 +92,7 @@ export default function TransactionsScreen() {
 
   function open(item: TransactionItem) {
     if (item.source === 'bank') router.push({ pathname: '/bookings/transaction/[id]', params: { id: item.id } } as Href);
+    else if (item.source === 'deposit' && item.bookingId) router.push({ pathname: '/bookings/booking/[id]', params: { id: item.bookingId } } as Href);
     else router.push({ pathname: '/bookings/expenses/edit', params: { id: item.expense!.id } } as Href);
   }
 

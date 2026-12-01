@@ -16,17 +16,22 @@
 //   GET  ?m=code&from=&days= / ?m=code&day=          -> free times to move to
 //   POST { action: 'cancel', m } / { action: 'reschedule', m, start }
 //   (staff = a staff id, or empty for "Anyone available")
+// Deposits (Stripe Checkout, a direct charge on the business's own Stripe account)
+//   'book' with a deposit -> { booking, checkoutUrl }: the page sends the customer to Stripe.
+//   POST { action: 'pay', m }      -> { checkoutUrl } (try again after backing out)
+//   POST { action: 'paid', m }     -> { booking } (back from Stripe: checks the payment)
+//   POST { action: 'release', m }  -> { booking } (they gave up: frees the time)
+//   Stripe also confirms each payment through the stripe-webhook function.
 //
-// After booking, moving or cancelling, the customer is emailed from the
-// owner's connected Gmail or Outlook account (if one is connected).
+// After booking (once any deposit is paid), moving or cancelling, the customer is
+// emailed from the owner's connected Gmail or Outlook account (if one is connected).
 //
 // Setup: deploy as "booking-page" with "Verify JWT" OFF (customers aren't
 // signed in). Optional secret BOOKING_PAGE_URL: the page's address, for the
 // links in emails (default: the GitHub Pages address).
-import { bookingPageUrl, EMAIL, money, whenText } from '../_shared/booking-mail.ts';
+import { notifyCustomer, type View } from '../_shared/booking-notify.ts';
 import { adminDb } from '../_shared/connections.ts';
-import { sendEmail, sendSms } from '../_shared/messaging.ts';
-import { chargeCancellationFee, PAYMENTS_LIVE, refundDeposit, takeDeposit } from '../_shared/paymentService.ts';
+import { checkDepositPaid, depositRow, refundDeposit, releaseUnpaid, startDepositCheckout } from '../_shared/booking-deposits.ts';
 
 type Db = ReturnType<typeof adminDb>;
 
@@ -63,213 +68,50 @@ const MESSAGES: Record<string, string> = {
   taken: 'Sorry, someone just booked that time. Please choose another time.',
   too_late: 'It’s too late to change this booking online. Please contact the business.',
   fee: 'Cancelling now has a cancellation fee. Please confirm to cancel.',
-  payment: 'Sorry, the deposit payment didn’t go through, so the booking wasn’t made. Please try again.',
+  payment: 'Sorry, we couldn’t open the deposit payment page. Please try again in a moment.',
+  awaiting: 'This booking is still waiting for its deposit. Pay the deposit first, or start again.',
+  expired: 'Sorry, the time to pay the deposit ran out, so the booking was cancelled. Please book again.',
 };
 
-type View = {
-  token: string;
-  status: string;
-  service: string;
-  duration: number;
-  price: number | null;
-  staff: string;
-  start: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone?: string;
-  /** 'email', 'sms' or 'both' (how the customer wants to hear from us). */
-  confirmBy?: 'email' | 'sms' | 'both';
-  canChange?: boolean;
-  cancelNoticeHours?: number;
-  cancellationPolicy: string;
-  depositAmount?: number | string;
-  paymentStatus?: string;
-  cancellationFee?: number | string;
-  feePolicy?: { enabled: boolean; type: 'fixed' | 'percent'; value: number | string; hours: number };
-  business: { name: string; timezone: string; phone: string; email: string; currency: string };
-};
-
-// ---------- Emails to the customer ----------
-
-type Kind = 'booked' | 'moved' | 'cancelled';
-
-/** The deposit and cancellation terms, in one or two sentences. */
-function policyLines(view: View) {
-  const lines: string[] = [];
-  const cur = view.business.currency;
-  const fee = view.feePolicy;
-  const deposit = Number(view.depositAmount ?? 0);
-  if (fee?.enabled && Number(fee.value) > 0) {
-    const amount = fee.type === 'percent' ? `${Number(fee.value)}% of the price` : money(Number(fee.value), cur);
-    lines.push(`Cancelling less than ${fee.hours} hours before: a cancellation fee of ${amount}${deposit > 0 ? ', taken from your deposit' : ''}.`);
-  } else if (view.cancelNoticeHours) {
-    lines.push(`You can change or cancel online up to ${view.cancelNoticeHours} hours before${deposit > 0 ? ', and your deposit is refunded' : ''}.`);
-  }
-  if (view.cancellationPolicy.trim()) lines.push(view.cancellationPolicy.trim());
-  return lines;
-}
-
-/** "$15.00 paid" / "$15.00 refunded" / null. */
-function depositLine(view: View) {
-  const deposit = Number(view.depositAmount ?? 0);
-  if (deposit <= 0) return null;
-  const amount = money(deposit, view.business.currency);
-  if (view.paymentStatus === 'refunded') return Number(view.cancellationFee ?? 0) > 0 ? `${amount} paid (the rest refunded)` : `${amount} refunded`;
-  if (view.paymentStatus === 'paid') return `${amount} paid`;
-  // Card payments not switched on yet: the deposit is due, and what's left is paid on the day.
-  if (view.paymentStatus === 'pending' && view.status !== 'cancelled') {
-    const rest = Math.max(Math.round((Number(view.price ?? 0) - deposit) * 100) / 100, 0);
-    return `${amount} due (${money(rest, view.business.currency)} remaining on the day)`;
-  }
-  return null;
-}
-
-/** The email: business, service, staff, date, time, price, deposit, policy and the change/cancel link. */
-export function emailMessage(kind: Kind, view: View) {
-  const { day, time } = whenText(view.start, view.business.timezone);
-  const b = view.business;
-  const cur = b.currency;
-  const subject =
-    kind === 'cancelled'
-      ? `Cancelled: your booking with ${b.name}`
-      : kind === 'moved'
-        ? `Changed: your booking with ${b.name} on ${day}`
-        : `Confirmed: your booking with ${b.name} on ${day}`;
-  const deposit = depositLine(view);
-  const fee = Number(view.cancellationFee ?? 0);
-  const lines = [
-    `Hi ${view.customerName},`,
-    '',
-    kind === 'cancelled'
-      ? `Your booking with ${b.name} has been cancelled.`
-      : kind === 'moved'
-        ? `Your booking with ${b.name} has been changed. Here are the new details.`
-        : `Thanks for booking with ${b.name}. Here are your details.`,
-    '',
-    `Business: ${b.name}`,
-    `Service: ${view.service} (${view.duration} minutes)`,
-    `With: ${view.staff}`,
-    `Date: ${day}`,
-    `Time: ${time}`,
-    ...(view.price !== null && kind !== 'cancelled' ? [`Price: ${money(Number(view.price), cur)}`] : []),
-    ...(deposit ? [`Deposit: ${deposit}`] : []),
-    ...(kind === 'cancelled' && fee > 0 ? [`Cancellation fee: ${money(fee, cur)}`] : []),
-  ];
-  if (kind !== 'cancelled') {
-    const policy = policyLines(view);
-    if (policy.length) lines.push('', 'Cancellation policy:', ...policy);
-    lines.push('', `Change or cancel your booking: ${bookingPageUrl()}?m=${view.token}`);
-  }
-  lines.push('', 'Thanks,', b.name, ...(b.phone ? [`Phone: ${b.phone}`] : []), ...(b.email ? [`Email: ${b.email}`] : []));
-  return { subject, body: lines.join('\n') };
-}
-
-/** The text message: the same, short. */
-export function smsMessage(kind: Kind, view: View) {
-  const { day, time } = whenText(view.start, view.business.timezone);
-  const b = view.business;
-  const cur = b.currency;
-  const shortDay = day.replace(/ \d{4}$/, '');
-  if (kind === 'cancelled') {
-    const fee = Number(view.cancellationFee ?? 0);
-    return `${b.name}: your ${view.service} on ${shortDay} at ${time} is cancelled.${fee > 0 ? ` Cancellation fee ${money(fee, cur)}.` : ''}`;
-  }
-  const price = view.price !== null ? ` ${money(Number(view.price), cur)}` : '';
-  const deposit = depositLine(view);
-  const fee = view.feePolicy?.enabled && Number(view.feePolicy.value) > 0 ? ` Late cancellation (under ${view.feePolicy.hours}h) fee applies.` : '';
-  return (
-    `${b.name}: ${kind === 'moved' ? 'booking changed' : 'booked'}! ${view.service} with ${view.staff}, ${shortDay} at ${time}.${price}` +
-    `${deposit ? ` Deposit ${deposit}.` : ''}${fee} Change/cancel: ${bookingPageUrl()}?m=${view.token}`
-  );
-}
-
-/**
- * Sends the customer their confirmation (or change / cancellation)
- * automatically by email, and by text to the mobile number they entered too
- * (texts only once Twilio is set up; until then they're skipped, at no cost).
- * Never stops the booking if it can't.
- */
-async function notifyCustomer(db: Db, token: string, kind: Kind, view: View) {
-  const sent = { email: false, sms: false };
-  try {
-    const { data: bk } = await db.from('bookings').select('business_id').eq('manage_token', token).maybeSingle();
-    if (!bk) return sent;
-    if (EMAIL.test(view.customerEmail)) {
-      const { subject, body } = emailMessage(kind, view);
-      const r = await sendEmail(db, { businessId: bk.business_id, to: view.customerEmail, subject, text: body, fromName: view.business.name, replyTo: view.business.email });
-      sent.email = r.sent;
-    }
-    if (view.customerPhone) {
-      const { data: biz } = await db.from('businesses').select('country').eq('id', bk.business_id).maybeSingle();
-      const r = await sendSms({ to: view.customerPhone, country: biz?.country ?? null, text: smsMessage(kind, view) });
-      sent.sms = r.sent;
-      if (!r.sent) console.warn('booking-page sms:', r.reason);
-    }
-  } catch (e) {
-    console.error('booking-page notify:', e instanceof Error ? e.message : e);
-  }
-  return sent;
-}
-
-// ---------- Payments (all through _shared/paymentService.ts) ----------
-
-async function bookingRow(db: Db, token: string) {
-  const { data } = await db.from('bookings').select('id, payment_ref, payment_status, deposit_amount').eq('manage_token', token).maybeSingle();
-  return data as { id: string; payment_ref: string | null; payment_status: string; deposit_amount: number | string } | null;
-}
+// ---------- Deposits (all through _shared/booking-deposits.ts and _shared/stripe.ts) ----------
 
 async function record(db: Db, bookingId: string, paymentStatus: string | null, reference: string | null, feeStatus: string | null) {
   await rpc(db, 'booking_record_payment', { p_booking: bookingId, p_payment_status: paymentStatus, p_payment_ref: reference ?? '', p_fee_status: feeStatus });
 }
 
-/** Takes the deposit just after booking. A failed payment cancels the booking (frees the time). */
-async function settleDeposit(db: Db, view: View, pageToken: string | null) {
-  const row = await bookingRow(db, view.token);
-  if (!row) return false;
-  const result = await takeDeposit({
-    amount: Number(row.deposit_amount),
-    currency: view.business.currency,
-    description: `Deposit: ${view.service} with ${view.staff}, ${view.business.name}`,
-    customerEmail: view.customerEmail,
-    bookingId: row.id,
-    pagePaymentToken: pageToken,
-  });
-  if (!result.ok) console.error('booking-page deposit:', result.reason);
-  await record(db, row.id, result.ok ? 'paid' : 'failed', result.ok ? result.reference : null, null);
-  return result.ok;
+/** Stripe's payment page for a booking awaiting its deposit, or why there isn't one. */
+async function checkoutFor(db: Db, token: string) {
+  try {
+    const r = await startDepositCheckout(db, token);
+    if ('url' in r) return { checkoutUrl: r.url };
+    if ('paid' in r) return { paid: true };
+    return { error: r.error };
+  } catch (e) {
+    console.error('booking-page checkout:', e instanceof Error ? e.message : e);
+    return { error: 'payment' };
+  }
 }
 
-/** After a customer cancels: the fee comes out of the deposit, the rest is refunded. */
-async function settleCancellation(db: Db, view: View, fee: number) {
-  const row = await bookingRow(db, view.token);
+/**
+ * After a customer cancels: cancelled before the notice period = the whole deposit
+ * back (automatically). Later = the business keeps it; a cancellation fee bigger
+ * than the deposit leaves the rest to collect.
+ */
+async function settleCancellation(db: Db, view: View & { refundIfCancelledNow?: number | string }, fee: number) {
+  const row = await depositRow(db, { token: view.token });
   if (!row) return;
-  const deposit = row.payment_status === 'paid' ? Number(row.deposit_amount) : 0;
-  const refund = Math.round(Math.max(deposit - fee, 0) * 100) / 100;
-  const stillOwed = Math.round(Math.max(fee - deposit, 0) * 100) / 100;
-  let paymentStatus: string | null = null;
-  let feeStatus: string | null = fee > 0 ? 'charged' : null;
-  if (refund > 0 && row.payment_ref) {
-    const r = await refundDeposit({ reference: row.payment_ref, amount: refund, currency: view.business.currency, bookingId: row.id });
-    if (r.ok) paymentStatus = 'refunded';
-    else console.error('booking-page refund:', r.reason);
-  }
-  if (stillOwed > 0) {
-    const c = await chargeCancellationFee({
-      amount: stillOwed,
-      currency: view.business.currency,
-      customerEmail: view.customerEmail,
-      bookingId: row.id,
-      depositReference: row.payment_ref,
-    });
-    if (!c.ok) {
-      console.error('booking-page fee:', c.reason);
-      feeStatus = 'failed';
+  const paid = row.payment_status === 'paid' ? Number(row.deposit_amount) - Number(row.deposit_refunded) : 0;
+  const refund = Number(view.refundIfCancelledNow ?? 0);
+  if (refund > 0) {
+    try {
+      const r = await refundDeposit(db, row.id, refund, 'customer_cancelled_in_time');
+      if (!r.ok) console.error('booking-page refund:', r.message);
+    } catch (e) {
+      console.error('booking-page refund:', e instanceof Error ? e.message : e);
     }
   }
-  if (paymentStatus || feeStatus) await record(db, row.id, paymentStatus, null, feeStatus);
-}
-
-// ---------- Staff photos ----------
+  if (fee > 0) await record(db, row.id, null, null, paid >= fee ? 'charged' : 'pending');
+}// ---------- Staff photos ----------
 
 type PageStaff = { id: string; name: string; photoPath?: string | null; photo?: string | null };
 
@@ -305,6 +147,8 @@ Deno.serve(async (req) => {
   try {
     if (req.method === 'GET') {
       const q = new URL(req.url).searchParams;
+      // Unpaid deposit holds that ran out free their times first.
+      if (q.get('day') || q.get('from')) await rpc(db, 'booking_release_expired', {});
       const token = tokenOf(q.get('m'));
       const slug = slugOf(q.get('b'));
       const day = dayOf(q.get('day'));
@@ -333,6 +177,23 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = typeof body.action === 'string' ? body.action : '';
 
+    // ---- Deposits: pay (again), back from Stripe, or give up ----
+    if (action === 'pay' || action === 'paid' || action === 'release') {
+      const token = tokenOf(body.m);
+      if (!token) return reply(404, { error: 'not_found', message: MESSAGES.not_found });
+      if (action === 'pay') {
+        const r = await checkoutFor(db, token);
+        if (r.checkoutUrl) return reply(200, { checkoutUrl: r.checkoutUrl });
+        if (!r.paid && r.error !== 'not_awaiting') return reply(409, { error: r.error, message: MESSAGES.payment });
+      } else if (action === 'paid') {
+        await checkDepositPaid(db, token).catch((e) => console.error('booking-page paid:', e instanceof Error ? e.message : e));
+      } else {
+        await releaseUnpaid(db, token).catch((e) => console.error('booking-page release:', e instanceof Error ? e.message : e));
+      }
+      const view = await rpc(db, 'booking_by_token', { p_token: token });
+      return view ? reply(200, { booking: view }) : reply(404, { error: 'not_found', message: MESSAGES.not_found });
+    }
+
     let result: { booking?: View; error?: string; fee?: number | string };
     let kind: 'booked' | 'moved' | 'cancelled';
     if (action === 'book') {
@@ -354,6 +215,11 @@ Deno.serve(async (req) => {
     } else if (action === 'cancel' || action === 'reschedule') {
       const token = tokenOf(body.m);
       if (!token) return reply(404, { error: 'not_found', message: MESSAGES.not_found });
+      // Still waiting for its deposit: nothing to change yet.
+      const waiting = await depositRow(db, { token });
+      if (waiting && waiting.status === 'confirmed' && waiting.payment_status === 'pending' && Number(waiting.deposit_amount) > 0) {
+        return reply(409, { error: 'awaiting', message: MESSAGES.awaiting });
+      }
       if (action === 'cancel') {
         result = await rpc(db, 'booking_cancel', { p_token: token, p_accept_fee: body.acceptFee === true });
         kind = 'cancelled';
@@ -375,18 +241,24 @@ Deno.serve(async (req) => {
         ...(error === 'fee' ? { fee: Number(result?.fee ?? 0) } : {}),
       });
     }
-    let booking = result.booking;
-    // Money: take the deposit after booking; refund it / charge the fee after cancelling.
+    let booking = result.booking as View & { awaitingDeposit?: boolean };
     // Confirmations always go to the email (and the mobile, once texts are set up).
     if (kind === 'booked') {
       await db.from('bookings').update({ confirm_by: 'both' }).eq('manage_token', booking.token);
       booking = { ...booking, confirmBy: 'both' };
     }
-    // Until card payments are switched on, the deposit stays 'pending' (due, not charged).
-    if (kind === 'booked' && PAYMENTS_LIVE && Number(booking.depositAmount ?? 0) > 0) {
-      const paid = await settleDeposit(db, booking, typeof body.paymentToken === 'string' ? body.paymentToken : null);
-      if (!paid) return reply(402, { error: 'payment', message: MESSAGES.payment });
-      booking = (await rpc(db, 'booking_by_token', { p_token: booking.token })) ?? booking;
+    // With a deposit: the booking holds the time, and the customer pays on Stripe's
+    // page. The confirmation goes once Stripe says it's paid (not now).
+    if (kind === 'booked' && booking.awaitingDeposit) {
+      const r = await checkoutFor(db, booking.token);
+      if (r.checkoutUrl) return reply(200, { booking, checkoutUrl: r.checkoutUrl });
+      // Couldn't open the payment page: free the time so they can try again.
+      await db
+        .from('bookings')
+        .update({ status: 'cancelled', cancelled_at: new Date().toISOString(), cancelled_by: 'customer', payment_status: 'failed', hold_until: null })
+        .eq('manage_token', booking.token)
+        .eq('payment_status', 'pending');
+      return reply(402, { error: 'payment', message: MESSAGES.payment });
     }
     if (kind === 'cancelled') {
       await settleCancellation(db, booking, Number(result.fee ?? 0));

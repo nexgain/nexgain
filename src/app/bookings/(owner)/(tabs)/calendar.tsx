@@ -37,6 +37,7 @@ import {
   useBookingStaff,
   useBusinessTimeZone,
   useTimeOff,
+  awaitingDeposit,
   type Booking,
   type BookingStaff,
 } from '@/systems/bookings/data/bookings';
@@ -55,6 +56,9 @@ const STATUS_STYLE: Record<Booking['status'], { background: string; border: stri
   no_show: { background: C.dangerSoft, border: C.danger, label: 'No-show' },
   cancelled: { background: C.neutralSoft, border: C.neutral, label: 'Cancelled' },
 };
+/** Waiting for the customer's deposit: the time is held, shown in amber. */
+const lookOf = (b: Booking) =>
+  awaitingDeposit(b) ? { background: C.warningSoft, border: C.warning, label: 'Awaiting deposit' } : STATUS_STYLE[b.status];
 
 const openBooking = (id: string) => router.push({ pathname: '/bookings/booking/[id]', params: { id } });
 const addBooking = (params: { date: string; staff?: string; time?: string }) =>
@@ -232,7 +236,7 @@ function DayGrid({
                   .filter((b) => b.staffId === s.id)
                   .map((b) => {
                     const pos = blockPosition(bookingSpan(b, timeZone), window);
-                    const look = STATUS_STYLE[b.status];
+                    const look = lookOf(b);
                     return (
                       <Pressable
                         key={b.id}
@@ -303,7 +307,7 @@ function WeekList({
               </Pressable>
             ) : (
               list.map((b, i) => {
-                const look = STATUS_STYLE[b.status];
+                const look = lookOf(b);
                 return (
                   <Pressable
                     key={b.id}

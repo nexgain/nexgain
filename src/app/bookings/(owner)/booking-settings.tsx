@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BookingLinkCard } from '@/systems/bookings/components/owner/booking-link-card';
 import { ChoiceRow, ListRow, SaveNote, WeekHours } from '@/systems/bookings/components/owner/booking-ui';
 import { DateField, FormField, SwitchRow, TextField } from '@/systems/bookings/components/owner/form';
+import { StripeConnectCard } from '@/systems/bookings/components/owner/stripe-connect-card';
 import { Button, Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
 import { updateBusiness } from '@/data/business';
@@ -268,6 +269,8 @@ export default function BookingSettingsScreen() {
         <TextField value={closeNote} onChangeText={setCloseNote} placeholder="Reason (optional), e.g. Christmas" maxLength={200} />
         <Button label="Add closed days" variant="secondary" icon={OwnerIcons.plus} onPress={addClosure} />
       </Card>
+
+      <StripeConnectCard />
 
       <Card title="Deposits & Cancellation Fees" icon={OwnerIcons.wallet}>
         <ListRow

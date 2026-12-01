@@ -323,12 +323,17 @@ export type TransactionItem = {
   title: string;
   subtitle: string;
   category: string;
-  source: 'bank' | 'expense';
+  source: 'bank' | 'expense' | 'deposit';
   bank?: BankTransaction;
   expense?: Expense;
+  /** source 'deposit': the booking whose card deposit this is (NexGain Bookings, paid through Stripe). */
+  bookingId?: string;
 };
 
-export function transactionItems(txns: BankTransaction[], accounts: BankAccount[], expenses: Expense[]): TransactionItem[] {
+/** A booking deposit paid by card through Stripe (less any refund): money in. */
+export type DepositIncome = { bookingId: string; paidAt: string; amount: number; customerName: string; serviceName: string };
+
+export function transactionItems(txns: BankTransaction[], accounts: BankAccount[], expenses: Expense[], deposits: DepositIncome[] = []): TransactionItem[] {
   const accountName = new Map(accounts.map((a) => [a.id, [a.institution, a.name].filter(Boolean).join(' ')]));
   const fromBank: TransactionItem[] = txns.map((t) => ({
     id: t.id,
@@ -350,7 +355,19 @@ export function transactionItems(txns: BankTransaction[], accounts: BankAccount[
     source: 'expense',
     expense: e,
   }));
-  return [...fromBank, ...typedIn].sort((a, b) => b.date.getTime() - a.date.getTime());
+  const depositsIn: TransactionItem[] = deposits
+    .filter((d) => d.amount > 0)
+    .map((d) => ({
+      id: `deposit-${d.bookingId}`,
+      date: new Date(d.paidAt),
+      amount: d.amount,
+      title: `Deposit: ${d.customerName}`,
+      subtitle: `${d.serviceName} · paid by card (Stripe)`,
+      category: INCOME_CATEGORY,
+      source: 'deposit',
+      bookingId: d.bookingId,
+    }));
+  return [...fromBank, ...typedIn, ...depositsIn].sort((a, b) => b.date.getTime() - a.date.getTime());
 }
 
 /** Groups transactions into sections by category: Income first, then the biggest spending, Transfers last. */

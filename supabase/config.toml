@@ -64,3 +64,17 @@ verify_jwt = false
 # NexGain Bookings reminders: called by the database timer (password checked inside).
 [functions.booking-reminders]
 verify_jwt = false
+
+# Stripe deposits (NexGain Bookings).
+# stripe-connect: Stripe sends owners back here after signing up (not signed in);
+# its POST actions check the owner's login themselves.
+[functions.stripe-connect]
+verify_jwt = false
+
+# stripe-webhook: Stripe isn't signed in; every message's Stripe signature is checked.
+[functions.stripe-webhook]
+verify_jwt = false
+
+# stripe-refund: only the signed-in owner.
+[functions.stripe-refund]
+verify_jwt = true

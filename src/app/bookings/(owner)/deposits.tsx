@@ -5,7 +5,9 @@ import { ChoiceRow, SaveNote } from '@/systems/bookings/components/owner/booking
 import { parsePriceText } from '@/systems/bookings/components/owner/staff-prices-card';
 import { FormField, SwitchRow, TextField } from '@/systems/bookings/components/owner/form';
 import { Segmented } from '@/systems/bookings/components/owner/invoices-ui';
+import { StripeConnectCard } from '@/systems/bookings/components/owner/stripe-connect-card';
 import { Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/systems/bookings/components/owner/ui';
+import { useStripeStatus } from '@/data/stripe';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import {
   cancellationFeeFor,
@@ -37,12 +39,13 @@ type Message = { tone: 'ok' | 'error'; text: string } | null;
 
 // More > Deposits & Cancellation Fees (NexGain Bookings): a deposit when
 // customers book, and a fee for cancelling late. Customers see these before
-// they confirm. Payments run through supabase/functions/_shared/paymentService.ts
-// (test mode until Stripe is connected).
+// they confirm. Deposits are paid by card through the owner's own Stripe account
+// (see src/data/stripe.ts), so they can only be switched on once Stripe is connected.
 export default function DepositsScreen() {
   const settings = useBookingSettings();
   const example = useBookingServices().find((s) => s.active && s.price !== null) ?? null;
   const [depositText, setDepositText] = useState<string | null>(null);
+  const stripeReady = !!useStripeStatus()?.chargesEnabled;
   const [feeText, setFeeText] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
 
@@ -105,24 +108,31 @@ export default function DepositsScreen() {
       />
       <SaveNote message={message} />
 
-      <View style={styles.testNote}>
-        <Text style={styles.testTitle}>Test mode</Text>
-        <Text style={styles.muted}>
-          Card payments aren’t connected yet, so deposits and fees are pretend: customers go through the steps but nothing is charged. Once Stripe
-          is connected, the same settings take real payments.
-        </Text>
-      </View>
+      <StripeConnectCard />
 
       <Card title="Deposits" icon={OwnerIcons.wallet}>
         <SwitchRow
           label="Take a deposit when customers book"
-          hint={depositsOn ? 'Customers see the deposit before they confirm. It comes off the price on the day.' : 'Off: customers book without a deposit.'}
+          hint={
+            !stripeReady
+              ? 'Connect Stripe first (above). Deposits are paid by card, so Stripe needs to be set up before you can take them.'
+              : depositsOn
+                ? 'Customers pay the deposit by card when they book. It comes off the price on the day.'
+                : 'Off: customers book without a deposit.'
+          }
           value={depositsOn}
           onChange={(on) => {
+            if (on && !stripeReady) {
+              setMessage({ tone: 'error', text: 'Deposits need Stripe so customers can pay by card. Tap “Connect Stripe to take deposits” above first.' });
+              return;
+            }
             setDepositText(null);
             save(on ? { depositType: 'fixed', depositValue: settings.depositValue > 0 ? settings.depositValue : 20 } : { depositType: 'none' });
           }}
         />
+        {depositsOn && !stripeReady && (
+          <Text style={styles.warn}>Deposits are on, but Stripe isn’t ready yet, so customers can book without paying one for now.</Text>
+        )}
         {depositsOn && (
           <>
             <Segmented
@@ -208,15 +218,18 @@ export default function DepositsScreen() {
                 <Text style={styles.previewLine}>Remaining on the day: {formatPrice(remainingAfterDeposit(example.price, exampleDeposit))}</Text>
               </>
             )}
+            {exampleDeposit > 0 && (
+              <Text style={styles.previewLine}>
+                Cancel at least {settings.cancelNoticeHours} hours before and the deposit is refunded automatically. Cancel later and you keep it.
+              </Text>
+            )}
             {exampleFee > 0 ? (
               <Text style={styles.previewLine}>
                 Cancelling less than {settings.cancellationFeeHours} hours before your appointment: a {formatPrice(exampleFee)} cancellation fee
-                {exampleDeposit > 0 ? ', taken from your deposit. Cancel earlier and your deposit is refunded in full.' : '.'}
+                {exampleDeposit > 0 ? ' (the deposit goes towards it).' : '.'}
               </Text>
-            ) : (
-              <Text style={styles.previewLine}>
-                You can change or cancel online up to {settings.cancelNoticeHours} hours before{exampleDeposit > 0 ? ', and your deposit is refunded.' : '.'}
-              </Text>
+            ) : exampleDeposit > 0 ? null : (
+              <Text style={styles.previewLine}>You can change or cancel online up to {settings.cancelNoticeHours} hours before.</Text>
             )}
           </View>
         ) : (
@@ -229,8 +242,7 @@ export default function DepositsScreen() {
 
 const styles = StyleSheet.create({
   muted: { color: C.textSecondary, fontSize: 14, lineHeight: 20 },
-  testNote: { gap: Spacing.one, padding: Spacing.three, borderRadius: Radius.medium, backgroundColor: C.warningSoft, borderWidth: 1, borderColor: C.warningBorder },
-  testTitle: { color: C.warning, fontSize: 15, fontWeight: '700' },
+  warn: { color: C.warning, fontSize: 14, lineHeight: 20, fontWeight: '600' },
   preview: { gap: Spacing.two, padding: Spacing.three, borderRadius: Radius.medium, backgroundColor: C.warningSoft },
   previewTitle: { color: C.text, fontSize: 14, fontWeight: '700' },
   previewLine: { color: C.text, fontSize: 14, lineHeight: 20 },

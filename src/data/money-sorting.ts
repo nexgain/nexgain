@@ -816,6 +816,7 @@ export function monthlyTotals(items: TransactionItem[], groupId: SpendGroupId, m
 export function sortingCounts(items: TransactionItem[]) {
   const counts = { rule: 0, learned: 0, ai: 0, claude: 0, owner: 0, typed: 0 };
   for (const i of items) {
+    if (i.source === 'deposit') continue;
     if (i.source === 'expense') counts.typed++;
     else counts[i.bank?.categoryMethod ?? 'rule']++;
   }
