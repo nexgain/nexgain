@@ -10,6 +10,7 @@ import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
+import { useHasOrdering } from '@/systems/hospitality/data/ordering';
 
 /**
  * Hospitality owner menu for the computer layout: the bottom tabs plus
@@ -24,6 +25,9 @@ export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
   const stapledChecks = useEmployees().filter(
     (e) => superStatusOf(e, superRecords.find((r) => r.employeeId === e.id)) === 'Stapled fund check needed',
   ).length;
+
+  // Restaurants and cafes: ordering from suppliers.
+  const ordering = useHasOrdering();
 
   const sections: NavSection[] = [
     {
@@ -40,6 +44,19 @@ export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'cart.fill', android: 'point_of_sale', web: 'point_of_sale' },
           href: '/hospitality/sales',
           match: ['/sales', '/sale/', '/record-sale', '/end-of-day'],
+        },
+        {
+          label: 'Roster',
+          icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
+          href: '/hospitality/roster',
+          match: ['/roster'],
+        },
+        {
+          label: 'Orders',
+          icon: { ios: 'shippingbox.fill', android: 'local_shipping', web: 'local_shipping' },
+          href: '/hospitality/orders',
+          match: ['/orders', '/order/', '/suppliers', '/supplier/', '/ingredients'],
+          hidden: !ordering,
         },
         {
           label: 'Transactions',

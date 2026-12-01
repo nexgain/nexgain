@@ -8,9 +8,10 @@
 // sent to the owner to add. Staff never see cost prices or margins.
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { BarcodeScanner } from '@/systems/retail/components/barcode-scanner';
 import { ProductPhoto } from '@/systems/retail/components/owner/stock-ui';
 import { Card, EmployeeScreen, Icon } from '@/systems/retail/components/employee/ui';
@@ -362,63 +363,65 @@ function ActionSheet({
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
-          <Text style={styles.sheetTitle}>
-            {ACTION_LABELS[action].label}: {name}
-          </Text>
-          <Text style={styles.muted}>{ACTION_LABELS[action].hint}</Text>
-          {stores.length > 0 && (
-            <View style={styles.chips}>
-              {stores.map((s) => {
-                const on = s.id === store;
-                return (
-                  <Pressable key={s.id} onPress={() => setStore(s.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.chip, on && styles.chipOn]}>
-                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{s.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-          <Text style={styles.muted}>{here} in stock here now.</Text>
-          <View style={styles.qtyRow}>
-            <Text style={styles.qtyLabel}>{action === 'count' ? 'How many you counted' : 'How many'}</Text>
-            <View style={styles.stepper}>
-              <Pressable onPress={() => setQuantity((q) => Math.max(min, q - 1))} accessibilityRole="button" accessibilityLabel="One less" style={styles.stepButton}>
-                <Icon name={MINUS} color={C.text} size={16} />
-              </Pressable>
-              <Text style={styles.qty}>{quantity}</Text>
-              <Pressable onPress={() => setQuantity((q) => q + 1)} accessibilityRole="button" accessibilityLabel="One more" style={styles.stepButton}>
-                <Icon name={PLUS} color={C.text} size={16} />
-              </Pressable>
-            </View>
-          </View>
-          {action === 'sold' && product.sellPrice !== null && <Text style={styles.muted}>Recorded at {formatMoney(product.sellPrice)} each.</Text>}
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder="Note (optional)"
-            placeholderTextColor={C.textMuted}
-            maxLength={300}
-            accessibilityLabel="Note"
-            style={styles.input}
-          />
-          {error && (
-            <Text style={styles.error} accessibilityRole="alert">
-              {error}
+      <KeyboardAvoider>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
+          <KeyboardAwareScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            <Text style={styles.sheetTitle}>
+              {ACTION_LABELS[action].label}: {name}
             </Text>
-          )}
-        </ScrollView>
-        <View style={styles.sheetButtons}>
-          <Pressable onPress={onClose} accessibilityRole="button" style={[styles.secondary, styles.flex]}>
-            <Text style={styles.secondaryText}>Cancel</Text>
-          </Pressable>
-          <Pressable onPress={confirm} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.primary, styles.flex, (pressed || busy) && styles.pressed]}>
-            <Text style={styles.primaryText}>{busy ? 'Saving…' : `Confirm ${ACTION_LABELS[action].label}`}</Text>
-          </Pressable>
+            <Text style={styles.muted}>{ACTION_LABELS[action].hint}</Text>
+            {stores.length > 0 && (
+              <View style={styles.chips}>
+                {stores.map((s) => {
+                  const on = s.id === store;
+                  return (
+                    <Pressable key={s.id} onPress={() => setStore(s.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.chip, on && styles.chipOn]}>
+                      <Text style={[styles.chipText, on && styles.chipTextOn]}>{s.name}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+            <Text style={styles.muted}>{here} in stock here now.</Text>
+            <View style={styles.qtyRow}>
+              <Text style={styles.qtyLabel}>{action === 'count' ? 'How many you counted' : 'How many'}</Text>
+              <View style={styles.stepper}>
+                <Pressable onPress={() => setQuantity((q) => Math.max(min, q - 1))} accessibilityRole="button" accessibilityLabel="One less" style={styles.stepButton}>
+                  <Icon name={MINUS} color={C.text} size={16} />
+                </Pressable>
+                <Text style={styles.qty}>{quantity}</Text>
+                <Pressable onPress={() => setQuantity((q) => q + 1)} accessibilityRole="button" accessibilityLabel="One more" style={styles.stepButton}>
+                  <Icon name={PLUS} color={C.text} size={16} />
+                </Pressable>
+              </View>
+            </View>
+            {action === 'sold' && product.sellPrice !== null && <Text style={styles.muted}>Recorded at {formatMoney(product.sellPrice)} each.</Text>}
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Note (optional)"
+              placeholderTextColor={C.textMuted}
+              maxLength={300}
+              accessibilityLabel="Note"
+              style={styles.input}
+            />
+            {error && (
+              <Text style={styles.error} accessibilityRole="alert">
+                {error}
+              </Text>
+            )}
+          </KeyboardAwareScrollView>
+          <View style={styles.sheetButtons}>
+            <Pressable onPress={onClose} accessibilityRole="button" style={[styles.secondary, styles.flex]}>
+              <Text style={styles.secondaryText}>Cancel</Text>
+            </Pressable>
+            <Pressable onPress={confirm} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.primary, styles.flex, (pressed || busy) && styles.pressed]}>
+              <Text style={styles.primaryText}>{busy ? 'Saving…' : `Confirm ${ACTION_LABELS[action].label}`}</Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { Badge, Icon, type IconName } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { formatMoney } from '@/data/payroll';
@@ -270,75 +271,77 @@ export function ProductPicker({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <View style={styles.header}>
-          <Pressable
-            onPress={product ? () => setProduct(null) : close}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={product ? 'Back' : 'Close'}
-            style={styles.headerButton}>
-            <Icon name={product ? { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' } : StockIcons.close} color={C.accent} size={18} />
-          </Pressable>
-          <Text style={styles.headerTitle}>{product ? product.name : 'Choose a product'}</Text>
-        </View>
-        {!product && (
-          <View style={styles.searchBox}>
-            <Icon name={StockIcons.search} color={C.textSecondary} size={16} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search by name, brand, SKU or barcode"
-              placeholderTextColor={C.textMuted}
-              autoCorrect={false}
-              accessibilityLabel="Search products"
-              style={styles.searchInput}
-            />
+      <KeyboardAvoider>
+        <View style={[styles.screen, { paddingTop: insets.top }]}>
+          <View style={styles.header}>
+            <Pressable
+              onPress={product ? () => setProduct(null) : close}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={product ? 'Back' : 'Close'}
+              style={styles.headerButton}>
+              <Icon name={product ? { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' } : StockIcons.close} color={C.accent} size={18} />
+            </Pressable>
+            <Text style={styles.headerTitle}>{product ? product.name : 'Choose a product'}</Text>
           </View>
-        )}
-        {!product && categoryOptions.length > 2 && (
-          <View style={styles.pickerChips}>
-            <Chips label="Category" value={category} onChange={setCategory} options={categoryOptions} />
-          </View>
-        )}
-        <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + Spacing.four }]} keyboardShouldPersistTaps="handled">
-          {product
-            ? product.variants.map((v) => {
-                const qty = variantStock(levels, v.id, storeId);
-                return (
-                  <Pressable key={v.id} onPress={() => pick(product, v)} accessibilityRole="button" style={({ pressed }) => [styles.pickRow, pressed && styles.pressed]}>
+          {!product && (
+            <View style={styles.searchBox}>
+              <Icon name={StockIcons.search} color={C.textSecondary} size={16} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search by name, brand, SKU or barcode"
+                placeholderTextColor={C.textMuted}
+                autoCorrect={false}
+                accessibilityLabel="Search products"
+                style={styles.searchInput}
+              />
+            </View>
+          )}
+          {!product && categoryOptions.length > 2 && (
+            <View style={styles.pickerChips}>
+              <Chips label="Category" value={category} onChange={setCategory} options={categoryOptions} />
+            </View>
+          )}
+          <KeyboardAwareScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + Spacing.four }]} keyboardShouldPersistTaps="handled">
+            {product
+              ? product.variants.map((v) => {
+                  const qty = variantStock(levels, v.id, storeId);
+                  return (
+                    <Pressable key={v.id} onPress={() => pick(product, v)} accessibilityRole="button" style={({ pressed }) => [styles.pickRow, pressed && styles.pressed]}>
+                      <View style={styles.flex}>
+                        <Text style={styles.pickTitle}>{variantLabel(v) || 'One size'}</Text>
+                        <Text style={styles.muted}>{[v.sku, v.barcode].filter(Boolean).join(' · ')}</Text>
+                      </View>
+                      <Text style={styles.after}>{qty} in stock</Text>
+                      <StockBadge status={stockStatus(qty, product.lowStockLevel)} hideOk />
+                    </Pressable>
+                  );
+                })
+              : shown.map((p) => (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => (p.variants.length === 1 ? pick(p, p.variants[0]) : setProduct(p))}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.pickRow, pressed && styles.pressed]}>
+                    <ProductPhoto path={p.photos[0]} size={40} />
                     <View style={styles.flex}>
-                      <Text style={styles.pickTitle}>{variantLabel(v) || 'One size'}</Text>
-                      <Text style={styles.muted}>{[v.sku, v.barcode].filter(Boolean).join(' · ')}</Text>
+                      <Text style={styles.pickTitle} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text style={styles.muted} numberOfLines={1}>
+                        {[p.brand, p.variants.length > 1 ? `${p.variants.length} sizes / colours` : variantLabel(p.variants[0] ?? { size: '', colour: '' })]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
                     </View>
-                    <Text style={styles.after}>{qty} in stock</Text>
-                    <StockBadge status={stockStatus(qty, product.lowStockLevel)} hideOk />
+                    <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} color={C.textSecondary} size={12} />
                   </Pressable>
-                );
-              })
-            : shown.map((p) => (
-                <Pressable
-                  key={p.id}
-                  onPress={() => (p.variants.length === 1 ? pick(p, p.variants[0]) : setProduct(p))}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.pickRow, pressed && styles.pressed]}>
-                  <ProductPhoto path={p.photos[0]} size={40} />
-                  <View style={styles.flex}>
-                    <Text style={styles.pickTitle} numberOfLines={1}>
-                      {p.name}
-                    </Text>
-                    <Text style={styles.muted} numberOfLines={1}>
-                      {[p.brand, p.variants.length > 1 ? `${p.variants.length} sizes / colours` : variantLabel(p.variants[0] ?? { size: '', colour: '' })]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                  </View>
-                  <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} color={C.textSecondary} size={12} />
-                </Pressable>
-              ))}
-          {!product && shown.length === 0 && <Text style={[styles.muted, styles.center]}>No products match. Add products in Stock first.</Text>}
-        </ScrollView>
-      </View>
+                ))}
+            {!product && shown.length === 0 && <Text style={[styles.muted, styles.center]}>No products match. Add products in Stock first.</Text>}
+          </KeyboardAwareScrollView>
+        </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

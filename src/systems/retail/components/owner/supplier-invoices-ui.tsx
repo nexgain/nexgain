@@ -1,12 +1,13 @@
 // NexGain Retail: the Invoices section at the top of Notifications. Invoices
 // from suppliers found in the owner's connected email, each with the supplier,
-// invoice number, amount, due date and Unpaid / Paid / Overdue, and how many
-// are new. Also explains what to do when the email isn't connected yet, or
-// hasn't been allowed to look for invoices.
+// invoice number, amount, due date and Unpaid / Paid / Overdue (with Mark as
+// paid), and how many are new. With no email connected: a "Connect your email"
+// button (no error). Connected but nothing yet: "No supplier invoices yet".
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog';
 import { Panel, Pill, type Tone } from '@/systems/retail/components/owner/retail-ui';
 import { Button, Icon, OwnerIcons } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
@@ -17,7 +18,9 @@ import {
   checkEmailForInvoices,
   dueText,
   INVOICE_STATE_LABELS,
+  INVOICE_EXPENSE_CATEGORY,
   invoiceState,
+  markInvoicePaid,
   useInvoiceCheck,
   useSupplierInvoices,
   type InvoiceState,
@@ -55,6 +58,10 @@ export function SupplierInvoicesSection() {
   const emails = emailAccounts(useConnectedAccounts());
   const [showAll, setShowAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [paying, setPaying] = useState<SupplierInvoice | null>(null);
+  const emailConnected = emails.length > 0;
 
   const sorted = sortInvoices(invoices);
   const shown = showAll ? sorted : sorted.slice(0, SHOWN);
@@ -64,7 +71,18 @@ export function SupplierInvoicesSection() {
 
   async function allow(provider: Provider) {
     setError(null);
+    setChoosing(false);
     setError(await allowInvoiceFinding(provider));
+  }
+
+  async function markPaid() {
+    const inv = paying;
+    setPaying(null);
+    if (!inv) return;
+    setError(null);
+    const problem = await markInvoicePaid(inv, nameOf(inv));
+    if (problem) setError(problem);
+    else setOk(`Marked as paid. It’s recorded under ${INVOICE_EXPENSE_CATEGORY} in Transactions.`);
   }
 
   return (
@@ -78,29 +96,35 @@ export function SupplierInvoicesSection() {
           </View>
         )}
         <View style={styles.flex} />
-        <Pressable
-          onPress={() => checkEmailForInvoices({ force: true })}
-          disabled={check.status === 'checking'}
-          accessibilityRole="button"
-          accessibilityLabel="Check email for invoices"
-          hitSlop={6}
-          style={({ pressed }) => [styles.checkButton, pressed && styles.pressed]}>
-          {check.status === 'checking' ? <ActivityIndicator size="small" color={C.accent} /> : <Text style={styles.link}>Check email</Text>}
-        </Pressable>
+        {emailConnected && (
+          <Pressable
+            onPress={() => checkEmailForInvoices({ force: true })}
+            disabled={check.status === 'checking'}
+            accessibilityRole="button"
+            accessibilityLabel="Check email for invoices"
+            hitSlop={6}
+            style={({ pressed }) => [styles.checkButton, pressed && styles.pressed]}>
+            {check.status === 'checking' ? <ActivityIndicator size="small" color={C.accent} /> : <Text style={styles.link}>Check email</Text>}
+          </Pressable>
+        )}
       </View>
       <Text style={styles.muted}>Invoices your suppliers email you. NexGain only reads them: you always choose when to pay.</Text>
 
-      {check.status === 'not_connected' && (
+      {!emailConnected && (
         <View style={styles.setup}>
           <Text style={styles.setupText}>Connect the email your suppliers send invoices to, and NexGain will find them for you.</Text>
-          <View style={styles.row}>
-            <View style={styles.flex}>
-              <Button fill label="Connect Gmail" variant="secondary" onPress={() => allow('google')} />
+          {choosing ? (
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <Button fill label="Gmail" variant="secondary" onPress={() => allow('google')} />
+              </View>
+              <View style={styles.flex}>
+                <Button fill label="Outlook" variant="secondary" onPress={() => allow('microsoft')} />
+              </View>
             </View>
-            <View style={styles.flex}>
-              <Button fill label="Connect Outlook" variant="secondary" onPress={() => allow('microsoft')} />
-            </View>
-          </View>
+          ) : (
+            <Button label="Connect your email to find supplier invoices" icon={{ ios: 'envelope.fill', android: 'mail', web: 'mail' }} onPress={() => setChoosing(true)} />
+          )}
         </View>
       )}
       {check.status === 'needs_permission' && (
@@ -117,11 +141,12 @@ export function SupplierInvoicesSection() {
           <Button label="Open Suppliers" variant="secondary" onPress={() => router.push('/retail/suppliers' as Href)} />
         </View>
       )}
-      {check.status === 'error' && <Text style={styles.error}>{check.message}</Text>}
+      {emailConnected && check.status === 'error' && <Text style={styles.error}>{check.message}</Text>}
       {error && <Text style={styles.error}>{error}</Text>}
+      {ok && <Text style={styles.ok}>{ok}</Text>}
 
       {invoices.length === 0 ? (
-        check.status === 'ok' || check.status === 'idle' || check.status === 'checking' ? (
+        emailConnected && check.status !== 'needs_permission' && check.status !== 'no_suppliers' ? (
           <Text style={styles.empty}>{check.status === 'checking' ? 'Checking your email…' : 'No supplier invoices yet. They’ll show here when your suppliers email them.'}</Text>
         ) : null
       ) : (
@@ -146,6 +171,16 @@ export function SupplierInvoicesSection() {
               <View style={styles.right}>
                 <Text style={styles.amount}>{inv.amount !== null ? formatMoney(inv.amount) : '—'}</Text>
                 <Pill label={INVOICE_STATE_LABELS[state]} tone={STATE_TONE[state]} />
+                {state !== 'paid' && (
+                  <Pressable
+                    onPress={() => setPaying(inv)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mark ${nameOf(inv)} invoice ${inv.invoiceNumber} as paid`}
+                    hitSlop={6}
+                    style={({ pressed }) => [styles.payButton, pressed && styles.pressed]}>
+                    <Text style={styles.payText}>Mark as paid</Text>
+                  </Pressable>
+                )}
               </View>
             </Pressable>
           );
@@ -156,6 +191,14 @@ export function SupplierInvoicesSection() {
           <Text style={styles.link}>{showAll ? 'Show fewer' : `Show all (${sorted.length})`}</Text>
         </Pressable>
       )}
+      <ConfirmDialog
+        visible={!!paying}
+        message={`Mark as paid? ${paying?.amount != null ? formatMoney(paying.amount) : 'It'} will be recorded as an expense under ${INVOICE_EXPENSE_CATEGORY} in Transactions. Only do this once you’ve paid it. NexGain never pays anything for you.`}
+        confirmLabel="Yes, it’s paid"
+        destructive={false}
+        onConfirm={markPaid}
+        onCancel={() => setPaying(null)}
+      />
     </Panel>
   );
 }
@@ -173,6 +216,9 @@ const styles = StyleSheet.create({
   muted: { color: C.textSecondary, fontSize: 13, lineHeight: 18 },
   empty: { color: C.textSecondary, fontSize: 14, paddingVertical: Spacing.two },
   error: { color: C.danger, fontSize: 14, fontWeight: '600' },
+  ok: { color: C.success, fontSize: 14, fontWeight: '600' },
+  payButton: { minHeight: 28, paddingHorizontal: 10, borderRadius: 999, justifyContent: 'center', backgroundColor: C.accentSoft },
+  payText: { color: C.accent, fontSize: 12, fontWeight: '700' },
   setup: { gap: Spacing.two, padding: Spacing.three - 4, borderRadius: Radius.medium, backgroundColor: C.accentSoft },
   setupText: { color: C.text, fontSize: 14, lineHeight: 20 },
   row: { flexDirection: 'row', gap: Spacing.two },

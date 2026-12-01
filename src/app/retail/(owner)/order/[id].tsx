@@ -27,6 +27,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider } from '@/components/keyboard/keyboard-aware';
 import { useNativePicker } from '@/components/pickers/use-native-picker';
 import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog';
 import { OWNER_PICKER_THEME } from '@/systems/retail/components/owner/form';
@@ -479,29 +480,31 @@ export default function OrderScreen() {
       ) : null}
 
       <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
-        <Pressable style={styles.backdrop} onPress={() => setEditing(null)} accessibilityLabel="Close" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
-          <Text style={styles.sheetTitle}>{editing === 'address' ? 'Delivery address' : 'Order notes'}</Text>
-          <TextInput
-            value={editText}
-            onChangeText={setEditText}
-            placeholder={editing === 'address' ? 'e.g. Warehouse – 12 Industry Rd, Brisbane' : 'e.g. Please send the invoice to accounts@…'}
-            placeholderTextColor={C.textMuted}
-            multiline
-            autoFocus
-            maxLength={editing === 'address' ? 300 : 1000}
-            accessibilityLabel={editing === 'address' ? 'Delivery address' : 'Order notes'}
-            style={[stockStyles.input, styles.multiline]}
-          />
-          <Button
-            label="Done"
-            onPress={() => {
-              if (editing === 'address') setAddress(editText);
-              else setNotes(editText);
-              setEditing(null);
-            }}
-          />
-        </View>
+        <KeyboardAvoider>
+          <Pressable style={styles.backdrop} onPress={() => setEditing(null)} accessibilityLabel="Close" />
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
+            <Text style={styles.sheetTitle}>{editing === 'address' ? 'Delivery address' : 'Order notes'}</Text>
+            <TextInput
+              value={editText}
+              onChangeText={setEditText}
+              placeholder={editing === 'address' ? 'e.g. Warehouse – 12 Industry Rd, Brisbane' : 'e.g. Please send the invoice to accounts@…'}
+              placeholderTextColor={C.textMuted}
+              multiline
+              autoFocus
+              maxLength={editing === 'address' ? 300 : 1000}
+              accessibilityLabel={editing === 'address' ? 'Delivery address' : 'Order notes'}
+              style={[stockStyles.input, styles.multiline]}
+            />
+            <Button
+              label="Done"
+              onPress={() => {
+                if (editing === 'address') setAddress(editText);
+                else setNotes(editText);
+                setEditing(null);
+              }}
+            />
+          </View>
+        </KeyboardAvoider>
       </Modal>
 
       <SupplierPicker

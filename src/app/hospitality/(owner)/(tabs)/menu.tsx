@@ -11,6 +11,7 @@ import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
+import { useHasOrdering } from '@/systems/hospitality/data/ordering';
 
 // Hospitality owner screens that don't fit in the tab bar. No jobs, quotes,
 // invoices, reminders or services (those are System 1 only).
@@ -20,6 +21,8 @@ export default function HospitalityMoreScreen() {
   const business = useBusiness();
   const usesSuper = businessUsesSuper(business);
   const usesGst = businessUsesGst(business);
+  // Restaurants and cafes: ordering food in from suppliers.
+  const ordering = useHasOrdering();
   const superRecords = useEmployeeSuper();
   const stapledChecks = useEmployees().filter((e) => superStatusOf(e, superRecords.find((r) => r.employeeId === e.id)) === 'Stapled fund check needed').length;
 
@@ -46,6 +49,34 @@ export default function HospitalityMoreScreen() {
             onPress={() => router.navigate('/hospitality/end-of-day')}
             showDivider
           />
+          <ActionRow
+            icon={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }}
+            label="Roster"
+            onPress={() => router.navigate('/hospitality/roster')}
+            showDivider
+          />
+          {ordering && (
+            <>
+              <ActionRow
+                icon={{ ios: 'shippingbox.fill', android: 'local_shipping', web: 'local_shipping' }}
+                label="Orders to suppliers"
+                onPress={() => router.navigate('/hospitality/orders')}
+                showDivider
+              />
+              <ActionRow
+                icon={{ ios: 'building.2.fill', android: 'storefront', web: 'storefront' }}
+                label="Suppliers"
+                onPress={() => router.navigate('/hospitality/suppliers')}
+                showDivider
+              />
+              <ActionRow
+                icon={{ ios: 'carrot.fill', android: 'egg', web: 'egg' }}
+                label="Ingredients"
+                onPress={() => router.navigate('/hospitality/ingredients')}
+                showDivider
+              />
+            </>
+          )}
           <ActionRow
             icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
             label="Employees"

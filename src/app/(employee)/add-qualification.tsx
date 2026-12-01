@@ -2,8 +2,9 @@ import { useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { router } from '@/lib/nav';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DateField } from '@/components/employee/date-field';
@@ -129,7 +130,7 @@ export default function AddQualificationScreen() {
   return (
     <View style={styles.screen}>
       {/* "automatic": on iPhone the page starts below the see-through title bar instead of under it. */}
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic">
         <FormField label="Qualification Type" error={submitted ? typeError : undefined}>
           <SelectField
             title="Qualification Type"
@@ -226,7 +227,7 @@ export default function AddQualificationScreen() {
             </Pressable>
           )}
         </FormField>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         {saveError ? <Text style={styles.saveError}>{saveError}</Text> : null}

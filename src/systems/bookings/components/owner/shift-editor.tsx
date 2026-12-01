@@ -4,9 +4,10 @@
 // and end times (see private.free_slots in the database). Only employees who
 // are available then (their Availability section) can be picked.
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { DateField, FormField, TextField, TimeField } from '@/systems/bookings/components/owner/form';
 import { Badge, Button, Icon, OwnerIcons } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
@@ -110,103 +111,105 @@ export function ShiftEditor({
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <View style={styles.header}>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerButton}>
-            <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={C.accent} size={18} />
-          </Pressable>
-          <View style={styles.flex}>
-            <Text style={styles.headerTitle}>{initial.id ? 'Edit Roster' : 'Roster Someone On'}</Text>
-            <Text style={styles.headerSubtitle}>Customers can book them between the start and end times.</Text>
-          </View>
-        </View>
-
-        <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-          <FormField label="Employee">
-            {employees.length === 0 ? (
-              <Text style={styles.muted}>No employees yet. Invite your team in Employees first.</Text>
-            ) : (
-              <View style={styles.list} accessibilityRole="radiogroup">
-                {employees.map((employee) => {
-                  const status = statusOf(employee.id);
-                  const selected = draft.employeeIds[0] === employee.id;
-                  // Only people who are available can be picked (the one already on this entry stays shown as picked).
-                  const disabled = status !== 'available' && !selected;
-                  return (
-                    <Pressable
-                      key={employee.id}
-                      onPress={() => update({ employeeIds: [employee.id] })}
-                      disabled={disabled}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected, disabled }}
-                      accessibilityLabel={`${employeeFullName(employee)}, ${STATUS_TEXT[status]}`}
-                      style={({ pressed }) => [
-                        styles.employeeRow,
-                        selected && styles.employeeRowOn,
-                        disabled && styles.employeeRowOff,
-                        pressed && styles.pressed,
-                      ]}>
-                      <View style={[styles.radio, selected && styles.radioOn]}>{selected && <View style={styles.radioDot} />}</View>
-                      <View style={styles.flex}>
-                        <Text style={styles.employeeName}>{employeeFullName(employee)}</Text>
-                        {employee.role ? <Text style={styles.employeeMeta}>{employee.role}</Text> : null}
-                      </View>
-                      <Badge label={STATUS_TEXT[status]} tone={status === 'available' ? 'success' : 'neutral'} />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-          </FormField>
-
-          <FormField label="Date">
-            <DateField label="Date" value={draft.date} onChange={(date) => update({ date })} />
-          </FormField>
-
-          <View style={styles.row}>
-            <FormField label="Start Time" style={styles.flex}>
-              <TimeField label="Start Time" value={draft.start} onChange={(start) => update({ start })} hasError={submitted && timeError} />
-            </FormField>
-            <FormField label="End Time" style={styles.flex}>
-              <TimeField label="End Time" value={draft.end} onChange={(end) => update({ end })} hasError={submitted && timeError} />
-            </FormField>
-          </View>
-
-          <FormField label="Notes (optional)">
-            <TextField
-              value={draft.notes}
-              onChangeText={(notes) => update({ notes })}
-              placeholder="Anything they should know"
-              multiline
-              accessibilityLabel="Notes"
-            />
-          </FormField>
-
-          {submitted && problem ? <Text style={styles.error}>{problem}</Text> : null}
-
-          {initial.id && (
-            <Pressable
-              onPress={() => {
-                deleteShift(initial.id!);
-                onClose();
-              }}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
-              <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={C.danger} size={16} />
-              <Text style={styles.deleteText}>Take off the roster</Text>
+      <KeyboardAvoider>
+        <View style={[styles.screen, { paddingTop: insets.top }]}>
+          <View style={styles.header}>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerButton}>
+              <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={C.accent} size={18} />
             </Pressable>
-          )}
-        </ScrollView>
-
-        <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-          <View style={styles.flex}>
-            <Button fill label="Cancel" variant="secondary" onPress={onClose} />
+            <View style={styles.flex}>
+              <Text style={styles.headerTitle}>{initial.id ? 'Edit Roster' : 'Roster Someone On'}</Text>
+              <Text style={styles.headerSubtitle}>Customers can book them between the start and end times.</Text>
+            </View>
           </View>
-          <View style={styles.flex}>
-            <Button fill label="Save" icon={OwnerIcons.check} onPress={save} />
+
+          <KeyboardAwareScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+            <FormField label="Employee">
+              {employees.length === 0 ? (
+                <Text style={styles.muted}>No employees yet. Invite your team in Employees first.</Text>
+              ) : (
+                <View style={styles.list} accessibilityRole="radiogroup">
+                  {employees.map((employee) => {
+                    const status = statusOf(employee.id);
+                    const selected = draft.employeeIds[0] === employee.id;
+                    // Only people who are available can be picked (the one already on this entry stays shown as picked).
+                    const disabled = status !== 'available' && !selected;
+                    return (
+                      <Pressable
+                        key={employee.id}
+                        onPress={() => update({ employeeIds: [employee.id] })}
+                        disabled={disabled}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected, disabled }}
+                        accessibilityLabel={`${employeeFullName(employee)}, ${STATUS_TEXT[status]}`}
+                        style={({ pressed }) => [
+                          styles.employeeRow,
+                          selected && styles.employeeRowOn,
+                          disabled && styles.employeeRowOff,
+                          pressed && styles.pressed,
+                        ]}>
+                        <View style={[styles.radio, selected && styles.radioOn]}>{selected && <View style={styles.radioDot} />}</View>
+                        <View style={styles.flex}>
+                          <Text style={styles.employeeName}>{employeeFullName(employee)}</Text>
+                          {employee.role ? <Text style={styles.employeeMeta}>{employee.role}</Text> : null}
+                        </View>
+                        <Badge label={STATUS_TEXT[status]} tone={status === 'available' ? 'success' : 'neutral'} />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </FormField>
+
+            <FormField label="Date">
+              <DateField label="Date" value={draft.date} onChange={(date) => update({ date })} />
+            </FormField>
+
+            <View style={styles.row}>
+              <FormField label="Start Time" style={styles.flex}>
+                <TimeField label="Start Time" value={draft.start} onChange={(start) => update({ start })} hasError={submitted && timeError} />
+              </FormField>
+              <FormField label="End Time" style={styles.flex}>
+                <TimeField label="End Time" value={draft.end} onChange={(end) => update({ end })} hasError={submitted && timeError} />
+              </FormField>
+            </View>
+
+            <FormField label="Notes (optional)">
+              <TextField
+                value={draft.notes}
+                onChangeText={(notes) => update({ notes })}
+                placeholder="Anything they should know"
+                multiline
+                accessibilityLabel="Notes"
+              />
+            </FormField>
+
+            {submitted && problem ? <Text style={styles.error}>{problem}</Text> : null}
+
+            {initial.id && (
+              <Pressable
+                onPress={() => {
+                  deleteShift(initial.id!);
+                  onClose();
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
+                <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={C.danger} size={16} />
+                <Text style={styles.deleteText}>Take off the roster</Text>
+              </Pressable>
+            )}
+          </KeyboardAwareScrollView>
+
+          <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+            <View style={styles.flex}>
+              <Button fill label="Cancel" variant="secondary" onPress={onClose} />
+            </View>
+            <View style={styles.flex}>
+              <Button fill label="Save" icon={OwnerIcons.check} onPress={save} />
+            </View>
           </View>
         </View>
-      </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

@@ -4,10 +4,8 @@ import { router } from '@/lib/nav';
 import { SymbolView } from 'expo-symbols';
 import {
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -15,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { AuthColors as C } from '@/components/auth/theme';
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 
 const LOGO = require('@/assets/nexgain-logo.png');
 const LOGO_RATIO = 978 / 634; // width / height of the logo image
@@ -33,11 +32,8 @@ export function AuthScreen({
     <View style={styles.root}>
       <BackgroundGlow />
       <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <ScrollView
-            contentContainerStyle={styles.scroll}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}>
+        {/* The text box being typed in stays above the keyboard (see components/keyboard). */}
+        <KeyboardAwareScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
             <View style={styles.topBar}>
               {showBack && (
                 <Pressable
@@ -63,8 +59,7 @@ export function AuthScreen({
               />
               {children}
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       </SafeAreaView>
     </View>
   );

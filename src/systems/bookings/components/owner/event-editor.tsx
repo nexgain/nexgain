@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { DateField, FieldButton, FormField, OptionSheet, TextField, TimeField } from '@/systems/bookings/components/owner/form';
 import { ConfirmDialog } from '@/systems/bookings/components/owner/invoices-ui';
 import { jobWhen } from '@/systems/bookings/components/owner/jobs-ui';
@@ -66,135 +67,137 @@ export function EventEditor({
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <View style={styles.header}>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerButton}>
-            <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={C.accent} size={18} />
-          </Pressable>
-          <Text style={styles.headerTitle}>{draft.id ? 'Edit Event' : 'Add Event'}</Text>
-        </View>
-
-        <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-          <TabRow
-            tabs={TYPES}
-            active={isDelivery ? 'Material Delivery' : 'Other'}
-            onChange={(t) => update({ type: t === 'Other' ? 'other' : 'delivery' })}
-          />
-
-          <FormField label={isDelivery ? "What's being delivered" : 'Title'} error={submitted && titleError ? titleError : undefined}>
-            <TextField
-              value={draft.title}
-              onChangeText={(title) => update({ title })}
-              placeholder={isDelivery ? 'e.g. Timber for deck' : 'e.g. Van service'}
-              accessibilityLabel={isDelivery ? "What's being delivered" : 'Title'}
-            />
-          </FormField>
-
-          <FormField label="Date">
-            <DateField label="Date" value={fromDateKey(draft.date)} onChange={(d) => update({ date: toDateKey(d) })} />
-          </FormField>
-          <View style={styles.row}>
-            <FormField label="Start" style={styles.flex}>
-              <TimeField label="Start" value={draft.start} onChange={(start) => update({ start })} hasError={submitted && !!timeError} />
-            </FormField>
-            <FormField label="End" style={styles.flex}>
-              <TimeField label="End" value={draft.end} onChange={(end) => update({ end })} hasError={submitted && !!timeError} />
-            </FormField>
-          </View>
-          {submitted && timeError ? <Text style={styles.error}>{timeError}</Text> : null}
-
-          {isDelivery && (
-            <>
-              <FormField label="Supplier">
-                <TextField
-                  value={draft.supplier}
-                  onChangeText={(supplier) => update({ supplier })}
-                  placeholder="e.g. Bunnings Trade"
-                  accessibilityLabel="Supplier"
-                />
-              </FormField>
-              <FormField label="Items / quantities (optional)">
-                <TextField
-                  value={draft.deliveryItems}
-                  onChangeText={(deliveryItems) => update({ deliveryItems })}
-                  placeholder="e.g. 40 × treated pine 90x45, 2 boxes of screws"
-                  multiline
-                  accessibilityLabel="Delivery items"
-                />
-              </FormField>
-            </>
-          )}
-
-          <FormField label="Linked job (optional)">
-            <FieldButton
-              value={linkedLabel}
-              placeholder={NO_JOB}
-              icon={OwnerIcons.chevronDown}
-              onPress={() => setJobSheet(true)}
-              accessibilityLabel="Linked job"
-            />
-          </FormField>
-
-          <FormField label="Address (optional)">
-            <TextField
-              value={draft.address}
-              onChangeText={(address) => update({ address })}
-              placeholder="Where it's happening"
-              accessibilityLabel="Event address"
-            />
-          </FormField>
-
-          <FormField label="Notes (optional)">
-            <TextField
-              value={draft.notes}
-              onChangeText={(notes) => update({ notes })}
-              placeholder="Anything to remember"
-              multiline
-              accessibilityLabel="Event notes"
-            />
-          </FormField>
-
-          {draft.id && (
-            <Pressable onPress={() => setConfirmDelete(true)} accessibilityRole="button" style={styles.deleteButton}>
-              <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={C.danger} size={16} />
-              <Text style={styles.deleteText}>Delete event</Text>
+      <KeyboardAvoider>
+        <View style={[styles.screen, { paddingTop: insets.top }]}>
+          <View style={styles.header}>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerButton}>
+              <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={C.accent} size={18} />
             </Pressable>
-          )}
-        </ScrollView>
+            <Text style={styles.headerTitle}>{draft.id ? 'Edit Event' : 'Add Event'}</Text>
+          </View>
 
-        <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-          <View style={styles.flex}>
-            <Button fill label="Cancel" variant="secondary" onPress={onClose} />
+          <KeyboardAwareScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+            <TabRow
+              tabs={TYPES}
+              active={isDelivery ? 'Material Delivery' : 'Other'}
+              onChange={(t) => update({ type: t === 'Other' ? 'other' : 'delivery' })}
+            />
+
+            <FormField label={isDelivery ? "What's being delivered" : 'Title'} error={submitted && titleError ? titleError : undefined}>
+              <TextField
+                value={draft.title}
+                onChangeText={(title) => update({ title })}
+                placeholder={isDelivery ? 'e.g. Timber for deck' : 'e.g. Van service'}
+                accessibilityLabel={isDelivery ? "What's being delivered" : 'Title'}
+              />
+            </FormField>
+
+            <FormField label="Date">
+              <DateField label="Date" value={fromDateKey(draft.date)} onChange={(d) => update({ date: toDateKey(d) })} />
+            </FormField>
+            <View style={styles.row}>
+              <FormField label="Start" style={styles.flex}>
+                <TimeField label="Start" value={draft.start} onChange={(start) => update({ start })} hasError={submitted && !!timeError} />
+              </FormField>
+              <FormField label="End" style={styles.flex}>
+                <TimeField label="End" value={draft.end} onChange={(end) => update({ end })} hasError={submitted && !!timeError} />
+              </FormField>
+            </View>
+            {submitted && timeError ? <Text style={styles.error}>{timeError}</Text> : null}
+
+            {isDelivery && (
+              <>
+                <FormField label="Supplier">
+                  <TextField
+                    value={draft.supplier}
+                    onChangeText={(supplier) => update({ supplier })}
+                    placeholder="e.g. Bunnings Trade"
+                    accessibilityLabel="Supplier"
+                  />
+                </FormField>
+                <FormField label="Items / quantities (optional)">
+                  <TextField
+                    value={draft.deliveryItems}
+                    onChangeText={(deliveryItems) => update({ deliveryItems })}
+                    placeholder="e.g. 40 × treated pine 90x45, 2 boxes of screws"
+                    multiline
+                    accessibilityLabel="Delivery items"
+                  />
+                </FormField>
+              </>
+            )}
+
+            <FormField label="Linked job (optional)">
+              <FieldButton
+                value={linkedLabel}
+                placeholder={NO_JOB}
+                icon={OwnerIcons.chevronDown}
+                onPress={() => setJobSheet(true)}
+                accessibilityLabel="Linked job"
+              />
+            </FormField>
+
+            <FormField label="Address (optional)">
+              <TextField
+                value={draft.address}
+                onChangeText={(address) => update({ address })}
+                placeholder="Where it's happening"
+                accessibilityLabel="Event address"
+              />
+            </FormField>
+
+            <FormField label="Notes (optional)">
+              <TextField
+                value={draft.notes}
+                onChangeText={(notes) => update({ notes })}
+                placeholder="Anything to remember"
+                multiline
+                accessibilityLabel="Event notes"
+              />
+            </FormField>
+
+            {draft.id && (
+              <Pressable onPress={() => setConfirmDelete(true)} accessibilityRole="button" style={styles.deleteButton}>
+                <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={C.danger} size={16} />
+                <Text style={styles.deleteText}>Delete event</Text>
+              </Pressable>
+            )}
+          </KeyboardAwareScrollView>
+
+          <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+            <View style={styles.flex}>
+              <Button fill label="Cancel" variant="secondary" onPress={onClose} />
+            </View>
+            <View style={styles.flex}>
+              <Button fill label="Save Event" icon={OwnerIcons.check} onPress={save} />
+            </View>
           </View>
-          <View style={styles.flex}>
-            <Button fill label="Save Event" icon={OwnerIcons.check} onPress={save} />
-          </View>
+
+          <OptionSheet
+            visible={jobSheet}
+            title="Linked job"
+            options={[NO_JOB, ...jobOptions]}
+            value={linkedLabel ?? NO_JOB}
+            onSelect={(option) => {
+              const job = option === NO_JOB ? null : linkable[jobOptions.indexOf(option)];
+              // Deliveries usually go to the job's site.
+              update({ jobId: job?.id ?? null, address: job && !draft.address.trim() ? job.address : draft.address });
+            }}
+            onClose={() => setJobSheet(false)}
+          />
+          <ConfirmDialog
+            visible={confirmDelete}
+            title="Delete this event?"
+            confirmLabel="Delete"
+            cancelLabel="Keep"
+            onConfirm={() => {
+              deleteEvent(draft.id!);
+              onClose();
+            }}
+            onCancel={() => setConfirmDelete(false)}
+          />
         </View>
-
-        <OptionSheet
-          visible={jobSheet}
-          title="Linked job"
-          options={[NO_JOB, ...jobOptions]}
-          value={linkedLabel ?? NO_JOB}
-          onSelect={(option) => {
-            const job = option === NO_JOB ? null : linkable[jobOptions.indexOf(option)];
-            // Deliveries usually go to the job's site.
-            update({ jobId: job?.id ?? null, address: job && !draft.address.trim() ? job.address : draft.address });
-          }}
-          onClose={() => setJobSheet(false)}
-        />
-        <ConfirmDialog
-          visible={confirmDelete}
-          title="Delete this event?"
-          confirmLabel="Delete"
-          cancelLabel="Keep"
-          onConfirm={() => {
-            deleteEvent(draft.id!);
-            onClose();
-          }}
-          onCancel={() => setConfirmDelete(false)}
-        />
-      </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

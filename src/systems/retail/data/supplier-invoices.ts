@@ -13,7 +13,7 @@
 import { useEffect } from 'react';
 
 import { businessStore, useBusiness } from '@/data/business';
-import { functionError } from '@/data/connected-accounts';
+import { connectedAccountsStore, emailAccounts, functionError } from '@/data/connected-accounts';
 import { loadExpenses } from '@/data/finance';
 import { createStore } from '@/data/store';
 import { systemOf } from '@/data/systems';
@@ -213,16 +213,32 @@ let lastCheck = 0;
 export async function checkEmailForInvoices({ force = false } = {}): Promise<CheckState> {
   if (!force && Date.now() - lastCheck < CHECK_EVERY_MS) return invoiceCheckStore.get();
   if (invoiceCheckStore.get().status === 'checking') return invoiceCheckStore.get();
+  // No Gmail / Outlook connected: nothing to check (the card offers to connect one).
+  if (emailAccounts(connectedAccountsStore.get()).length === 0) {
+    const state: CheckState = { status: 'not_connected' };
+    invoiceCheckStore.set(state);
+    return state;
+  }
   lastCheck = Date.now();
   invoiceCheckStore.set({ status: 'checking' });
   const { data, error } = await supabase.functions.invoke<{ status: string; found?: number; email?: string }>('retail-invoices', { body: {} });
   let state: CheckState;
   if (error || !data) {
     const failure = await functionError(error, 'Couldn’t check your email for invoices. Please try again.');
-    state = {
-      status: 'error',
-      message: failure.code === 'not_set_up' ? 'Finding invoices isn’t set up yet on the server.' : /not found|404/i.test(failure.message) ? 'Finding invoices isn’t set up yet on the server.' : failure.message,
-    };
+    // The retail-invoices function isn't deployed yet (404), or its AI key isn't set (not_set_up).
+    const notDeployed = /not.?found|404/i.test(`${failure.code ?? ''} ${failure.message}`);
+    if (notDeployed || failure.code === 'not_set_up') {
+      if (__DEV__) {
+        console.warn(
+          notDeployed
+            ? 'retail-invoices: the Edge Function isn’t deployed. Run: npx supabase functions deploy retail-invoices'
+            : 'retail-invoices: ANTHROPIC_API_KEY isn’t set. Run: npx supabase secrets set ANTHROPIC_API_KEY=...',
+        );
+      }
+      state = { status: 'error', message: 'Finding invoices is still being switched on. Please try again later.' };
+    } else {
+      state = { status: 'error', message: failure.message };
+    }
   } else if (data.status === 'ok') {
     state = { status: 'ok', found: data.found ?? 0, at: Date.now() };
   } else if (data.status === 'not_connected' || data.status === 'needs_permission' || data.status === 'no_suppliers') {

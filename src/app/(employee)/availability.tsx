@@ -15,10 +15,13 @@ import {
   WEEKDAY_NAMES,
   type WeeklyAvailability,
 } from '@/data/availability';
+import { useBusiness } from '@/data/business';
 import { useCurrentEmployee } from '@/data/current-employee';
+import { systemOf } from '@/data/systems';
 import { format12h } from '@/data/employee-roster';
 import { dateToTime, timeToDate, toMinutes } from '@/data/time';
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
+import { UnavailableDatesCard } from '@/systems/hospitality/components/employee/unavailable-dates-card';
 
 const PICKER_THEME = {
   sheet: C.card,
@@ -34,6 +37,8 @@ export default function AvailabilityScreen() {
   const currentEmployee = useCurrentEmployee();
   const insets = useSafeAreaInsets();
   const employeeId = currentEmployee?.id ?? null;
+  // NexGain Hospitality only: dates they can't work (the other systems don't show this).
+  const hospitality = systemOf(useBusiness()) === 'hospitality';
   const saved = availabilityFor(useAvailability(), employeeId);
   const [week, setWeek] = useState<WeeklyAvailability>(() => saved ?? defaultAvailability());
 
@@ -96,6 +101,7 @@ export default function AvailabilityScreen() {
             </View>
           ))}
         </Card>
+        {hospitality && <UnavailableDatesCard employeeId={employeeId} />}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>

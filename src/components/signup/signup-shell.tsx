@@ -2,8 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +10,8 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 
 import { SignupColors as C } from '@/components/signup/fields';
 
@@ -48,12 +48,8 @@ export function SignupShell({
   const wide = width >= WIDE;
 
   const content = (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <ScrollView
-        key={step}
-        style={styles.flex}
-        contentContainerStyle={[styles.contentScroll, wide && styles.contentScrollWide]}
-        keyboardShouldPersistTaps="handled">
+    // The text box being typed in stays above the keyboard (see components/keyboard).
+    <KeyboardAwareScrollView key={step} style={styles.flex} contentContainerStyle={[styles.contentScroll, wide && styles.contentScrollWide]}>
         <View style={styles.contentInner}>
           {!complete && (
             <View style={styles.contentHeader}>
@@ -74,8 +70,7 @@ export function SignupShell({
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
           <View style={styles.body}>{children}</View>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
   );
 
   return (

@@ -22,7 +22,7 @@ const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-acc
  * invoices...). A shared screen linking to one of these opens the
  * hospitality home page instead of a "page not found".
  */
-const NOT_IN_HOSPITALITY = ['/invoices', '/job', '/jobs', '/job-report', '/reminders', '/services', '/revenue', '/analytics', '/calendar', '/roster', '/ai-assistant'];
+const NOT_IN_HOSPITALITY = ['/invoices', '/job', '/jobs', '/job-report', '/reminders', '/services', '/revenue', '/analytics', '/calendar', '/ai-assistant'];
 
 const EMPLOYEE_PAGES = ['/home', '/more', '/my-roster', '/my-invoices', '/paid', '/payslips', '/notifications', '/notification', '/payslip', '/profile', '/account', '/availability', '/qualifications', '/add-qualification', '/super-details', '/contractor-invoice'];
 

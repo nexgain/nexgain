@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { router, systemHref } from '@/lib/nav';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -157,7 +158,7 @@ function Editor({ invoice, me }: { invoice: ContractorInvoice; me: Employee }) {
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: invoice.number }} />
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
         <View style={styles.statusRow}>
           <InvoiceStatusPill status={invoice.status} />
           <Text style={styles.muted}>{me.gstRegistered ? 'Tax invoice · GST registered' : 'Not registered for GST'}</Text>
@@ -308,7 +309,7 @@ function Editor({ invoice, me }: { invoice: ContractorInvoice; me: Employee }) {
               <Text style={styles.remove}>Delete draft</Text>
             </Pressable>
           ))}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         <Pressable

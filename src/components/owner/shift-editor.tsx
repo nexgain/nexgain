@@ -11,6 +11,7 @@ import {
   TextField,
   TimeField,
 } from '@/components/owner/form';
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { Badge, Button, Icon, OwnerIcons, TabRow } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import {
@@ -133,197 +134,199 @@ export function ShiftEditor({
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
-        {step === 'jobs' ? (
-          <SelectJob
-            jobs={[...(linkedJob ? [linkedJob] : []), ...unassignedJobs(jobs).filter((j) => j.id !== linkedJob?.id)]}
-            selectedId={draft.jobId ?? null}
-            clientName={jobClient}
-            onBack={() => setStep('form')}
-            onSelect={applyJob}
-          />
-        ) : step === 'employees' ? (
-          <SelectEmployees
-            draft={draft}
-            employees={employees}
-            availability={availability}
-            onBack={() => setStep('form')}
-            onConfirm={(employeeIds) => {
-              update({ employeeIds });
-              setStep('form');
-            }}
-          />
-        ) : (
-          <>
-            <Header title={draft.id ? 'Edit Shift' : 'Create Shift'} onClose={onClose} closeIcon="close" />
-            <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-              <FormField label="Date">
-                <DateField label="Date" value={draft.date} onChange={(date) => update({ date })} />
-              </FormField>
-
-              <View style={styles.row}>
-                <FormField label="Start Time" style={styles.flex}>
-                  <TimeField
-                    label="Start Time"
-                    value={draft.start}
-                    onChange={(start) => update({ start })}
-                    hasError={submitted && !!timeError}
-                  />
+      <KeyboardAvoider>
+        <View style={[styles.screen, { paddingTop: insets.top }]}>
+          {step === 'jobs' ? (
+            <SelectJob
+              jobs={[...(linkedJob ? [linkedJob] : []), ...unassignedJobs(jobs).filter((j) => j.id !== linkedJob?.id)]}
+              selectedId={draft.jobId ?? null}
+              clientName={jobClient}
+              onBack={() => setStep('form')}
+              onSelect={applyJob}
+            />
+          ) : step === 'employees' ? (
+            <SelectEmployees
+              draft={draft}
+              employees={employees}
+              availability={availability}
+              onBack={() => setStep('form')}
+              onConfirm={(employeeIds) => {
+                update({ employeeIds });
+                setStep('form');
+              }}
+            />
+          ) : (
+            <>
+              <Header title={draft.id ? 'Edit Shift' : 'Create Shift'} onClose={onClose} closeIcon="close" />
+              <KeyboardAwareScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+                <FormField label="Date">
+                  <DateField label="Date" value={draft.date} onChange={(date) => update({ date })} />
                 </FormField>
-                <FormField label="End Time" style={styles.flex}>
-                  <TimeField
-                    label="End Time"
-                    value={draft.end}
-                    onChange={(end) => update({ end })}
-                    hasError={submitted && !!timeError}
-                  />
-                </FormField>
-              </View>
-              {submitted && timeError ? <Text style={styles.error}>{timeError}</Text> : null}
 
-              <FormField label="Employees">
-                <FieldButton
-                  value={
-                    selectedNames.length === 0
-                      ? null
-                      : selectedNames.length <= 3
-                        ? selectedNames.join(', ')
-                        : `${selectedNames.slice(0, 3).join(', ')} +${selectedNames.length - 3}`
-                  }
-                  placeholder="Select employees (optional)"
-                  icon={OwnerIcons.people}
-                  onPress={() => setStep('employees')}
-                  accessibilityLabel="Employees"
-                />
-              </FormField>
-
-              <FormField label="Job Type" error={submitted ? jobError : undefined}>
-                <FieldButton
-                  value={draft.jobType}
-                  placeholder="Select a job type"
-                  icon={OwnerIcons.chevronDown}
-                  onPress={() => setJobSheetOpen(true)}
-                  accessibilityLabel="Job Type"
-                  hasError={submitted && !!jobError}
-                />
-              </FormField>
-
-              <FormField label="Address / Location">
-                <View style={styles.addressRow}>
-                  <View style={styles.flex}>
-                    <TextField
-                      value={draft.location}
-                      onChangeText={(location) => update({ location })}
-                      placeholder="e.g. 12 Smith St, Newtown"
-                      accessibilityLabel="Address / Location"
+                <View style={styles.row}>
+                  <FormField label="Start Time" style={styles.flex}>
+                    <TimeField
+                      label="Start Time"
+                      value={draft.start}
+                      onChange={(start) => update({ start })}
+                      hasError={submitted && !!timeError}
                     />
-                  </View>
-                  <Pressable
-                    onPress={() => setStep('jobs')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Select Job"
-                    style={({ pressed }) => [styles.selectJob, pressed && styles.pressed]}>
-                    <Icon name={{ ios: 'briefcase.fill', android: 'work', web: 'work' }} color={C.accent} size={14} />
-                    <Text style={styles.selectJobText}>Select Job</Text>
-                  </Pressable>
+                  </FormField>
+                  <FormField label="End Time" style={styles.flex}>
+                    <TimeField
+                      label="End Time"
+                      value={draft.end}
+                      onChange={(end) => update({ end })}
+                      hasError={submitted && !!timeError}
+                    />
+                  </FormField>
                 </View>
-                {linkedJob && (
-                  <View style={styles.linkedJob}>
-                    <Icon name={{ ios: 'link', android: 'link', web: 'link' }} color={C.accent} size={14} />
-                    <Text style={styles.linkedJobText} numberOfLines={2}>
-                      Job: {[jobClient(linkedJob), linkedJob.title].filter(Boolean).join(' · ')}
-                    </Text>
+                {submitted && timeError ? <Text style={styles.error}>{timeError}</Text> : null}
+
+                <FormField label="Employees">
+                  <FieldButton
+                    value={
+                      selectedNames.length === 0
+                        ? null
+                        : selectedNames.length <= 3
+                          ? selectedNames.join(', ')
+                          : `${selectedNames.slice(0, 3).join(', ')} +${selectedNames.length - 3}`
+                    }
+                    placeholder="Select employees (optional)"
+                    icon={OwnerIcons.people}
+                    onPress={() => setStep('employees')}
+                    accessibilityLabel="Employees"
+                  />
+                </FormField>
+
+                <FormField label="Job Type" error={submitted ? jobError : undefined}>
+                  <FieldButton
+                    value={draft.jobType}
+                    placeholder="Select a job type"
+                    icon={OwnerIcons.chevronDown}
+                    onPress={() => setJobSheetOpen(true)}
+                    accessibilityLabel="Job Type"
+                    hasError={submitted && !!jobError}
+                  />
+                </FormField>
+
+                <FormField label="Address / Location">
+                  <View style={styles.addressRow}>
+                    <View style={styles.flex}>
+                      <TextField
+                        value={draft.location}
+                        onChangeText={(location) => update({ location })}
+                        placeholder="e.g. 12 Smith St, Newtown"
+                        accessibilityLabel="Address / Location"
+                      />
+                    </View>
                     <Pressable
-                      onPress={() => update({ jobId: null })}
-                      hitSlop={8}
+                      onPress={() => setStep('jobs')}
                       accessibilityRole="button"
-                      accessibilityLabel="Unlink job">
-                      <Text style={styles.unlinkText}>Unlink</Text>
+                      accessibilityLabel="Select Job"
+                      style={({ pressed }) => [styles.selectJob, pressed && styles.pressed]}>
+                      <Icon name={{ ios: 'briefcase.fill', android: 'work', web: 'work' }} color={C.accent} size={14} />
+                      <Text style={styles.selectJobText}>Select Job</Text>
                     </Pressable>
                   </View>
-                )}
-              </FormField>
-
-              <FormField label="Tasks">
-                <View style={styles.tasks}>
-                  {draft.tasks.map((task, i) => (
-                    <View key={`${task}-${i}`} style={styles.taskRow}>
-                      <Icon name={{ ios: 'checklist', android: 'task_alt', web: 'task_alt' }} color={C.accent} size={16} />
-                      <Text style={styles.taskText}>{task}</Text>
+                  {linkedJob && (
+                    <View style={styles.linkedJob}>
+                      <Icon name={{ ios: 'link', android: 'link', web: 'link' }} color={C.accent} size={14} />
+                      <Text style={styles.linkedJobText} numberOfLines={2}>
+                        Job: {[jobClient(linkedJob), linkedJob.title].filter(Boolean).join(' · ')}
+                      </Text>
                       <Pressable
-                        onPress={() => update({ tasks: draft.tasks.filter((_, j) => j !== i) })}
+                        onPress={() => update({ jobId: null })}
                         hitSlop={8}
-                        accessibilityLabel={`Remove task ${task}`}>
-                        <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={C.textSecondary} size={14} />
+                        accessibilityRole="button"
+                        accessibilityLabel="Unlink job">
+                        <Text style={styles.unlinkText}>Unlink</Text>
                       </Pressable>
                     </View>
-                  ))}
-                  <View style={styles.addTaskRow}>
-                    <TextInput
-                      value={newTask}
-                      onChangeText={setNewTask}
-                      onSubmitEditing={addTask}
-                      placeholder="New task"
-                      placeholderTextColor={C.textMuted}
-                      returnKeyType="done"
-                      style={styles.addTaskInput}
-                      accessibilityLabel="New task"
-                    />
-                    <Pressable
-                      onPress={addTask}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [styles.addTaskButton, pressed && styles.pressed]}>
-                      <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} color={C.accent} size={14} />
-                      <Text style={styles.addTaskText}>Add task</Text>
-                    </Pressable>
+                  )}
+                </FormField>
+
+                <FormField label="Tasks">
+                  <View style={styles.tasks}>
+                    {draft.tasks.map((task, i) => (
+                      <View key={`${task}-${i}`} style={styles.taskRow}>
+                        <Icon name={{ ios: 'checklist', android: 'task_alt', web: 'task_alt' }} color={C.accent} size={16} />
+                        <Text style={styles.taskText}>{task}</Text>
+                        <Pressable
+                          onPress={() => update({ tasks: draft.tasks.filter((_, j) => j !== i) })}
+                          hitSlop={8}
+                          accessibilityLabel={`Remove task ${task}`}>
+                          <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={C.textSecondary} size={14} />
+                        </Pressable>
+                      </View>
+                    ))}
+                    <View style={styles.addTaskRow}>
+                      <TextInput
+                        value={newTask}
+                        onChangeText={setNewTask}
+                        onSubmitEditing={addTask}
+                        placeholder="New task"
+                        placeholderTextColor={C.textMuted}
+                        returnKeyType="done"
+                        style={styles.addTaskInput}
+                        accessibilityLabel="New task"
+                      />
+                      <Pressable
+                        onPress={addTask}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.addTaskButton, pressed && styles.pressed]}>
+                        <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} color={C.accent} size={14} />
+                        <Text style={styles.addTaskText}>Add task</Text>
+                      </Pressable>
+                    </View>
                   </View>
+                </FormField>
+
+                <FormField label="Notes (optional)">
+                  <TextField
+                    value={draft.notes}
+                    onChangeText={(notes) => update({ notes })}
+                    placeholder="Anything the team should know"
+                    multiline
+                    accessibilityLabel="Notes"
+                  />
+                </FormField>
+
+                {draft.id && (
+                  <Pressable
+                    onPress={() => {
+                      deleteShift(draft.id!);
+                      onClose();
+                    }}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
+                    <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={C.danger} size={16} />
+                    <Text style={styles.deleteText}>Delete shift</Text>
+                  </Pressable>
+                )}
+              </KeyboardAwareScrollView>
+
+              <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+                <View style={styles.flex}>
+                  <Button fill label="Cancel" variant="secondary" onPress={onClose} />
                 </View>
-              </FormField>
-
-              <FormField label="Notes (optional)">
-                <TextField
-                  value={draft.notes}
-                  onChangeText={(notes) => update({ notes })}
-                  placeholder="Anything the team should know"
-                  multiline
-                  accessibilityLabel="Notes"
-                />
-              </FormField>
-
-              {draft.id && (
-                <Pressable
-                  onPress={() => {
-                    deleteShift(draft.id!);
-                    onClose();
-                  }}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
-                  <Icon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={C.danger} size={16} />
-                  <Text style={styles.deleteText}>Delete shift</Text>
-                </Pressable>
-              )}
-            </ScrollView>
-
-            <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-              <View style={styles.flex}>
-                <Button fill label="Cancel" variant="secondary" onPress={onClose} />
+                <View style={styles.flex}>
+                  <Button fill label="Save Shift" icon={OwnerIcons.check} onPress={save} />
+                </View>
               </View>
-              <View style={styles.flex}>
-                <Button fill label="Save Shift" icon={OwnerIcons.check} onPress={save} />
-              </View>
-            </View>
 
-            <OptionSheet
-              visible={jobSheetOpen}
-              title="Job Type"
-              options={JOB_TYPES}
-              value={(draft.jobType as (typeof JOB_TYPES)[number]) ?? null}
-              onSelect={(jobType) => update({ jobType })}
-              onClose={() => setJobSheetOpen(false)}
-            />
-          </>
-        )}
-      </View>
+              <OptionSheet
+                visible={jobSheetOpen}
+                title="Job Type"
+                options={JOB_TYPES}
+                value={(draft.jobType as (typeof JOB_TYPES)[number]) ?? null}
+                onSelect={(jobType) => update({ jobType })}
+                onClose={() => setJobSheetOpen(false)}
+              />
+            </>
+          )}
+        </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

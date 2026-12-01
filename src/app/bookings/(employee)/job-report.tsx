@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { Card, Icon, IconBadge, Icons } from '@/systems/bookings/components/employee/ui';
 import { EmployeeColors as C } from '@/constants/employee-theme';
 import { Radius, Spacing } from '@/constants/theme';
@@ -129,7 +130,7 @@ export default function JobReportScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
         <Card style={styles.summary}>
           <IconBadge name={Icons.work} />
           <View style={styles.flex}>
@@ -230,7 +231,7 @@ export default function JobReportScreen() {
             />
           </Card>
         </Section>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         <Pressable onPress={submit} accessibilityRole="button" style={({ pressed }) => [styles.submit, pressed && styles.pressed]}>

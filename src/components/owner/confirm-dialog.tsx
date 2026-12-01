@@ -11,6 +11,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   destructive = true,
+  cancelLabel = 'Cancel',
 }: {
   visible: boolean;
   message: string;
@@ -18,6 +19,8 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   destructive?: boolean;
+  /** The other button (default "Cancel"). */
+  cancelLabel?: string;
 }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
@@ -26,7 +29,7 @@ export function ConfirmDialog({
           <Text style={styles.message}>{message}</Text>
           <View style={styles.buttons}>
             <View style={styles.flex}>
-              <Button fill label="Cancel" variant="secondary" onPress={onCancel} />
+              <Button fill label={cancelLabel} variant="secondary" onPress={onCancel} />
             </View>
             <Pressable
               onPress={onConfirm}

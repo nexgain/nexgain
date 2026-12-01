@@ -139,7 +139,7 @@ function RosterRow({
           <>
             <Text style={styles.shiftTime}>{formatShiftTime(shift)}</Text>
             <Text style={styles.shiftMeta}>
-              {shift.role} · {shift.location}
+              {[shift.role, shift.location].filter(Boolean).join(' · ')}
             </Text>
           </>
         ) : (

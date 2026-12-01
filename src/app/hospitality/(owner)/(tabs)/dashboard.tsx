@@ -11,6 +11,7 @@ import { MenuIcons, MenuItemRow } from '@/systems/hospitality/components/owner/m
 import { MoneyInsightsCard } from '@/systems/hospitality/components/owner/money-cards';
 import { invoiceAmounts, paidInvoicesIn } from '@/systems/hospitality/data/invoice-status';
 import { useMenuItems, useSales } from '@/systems/hospitality/data/menu';
+import { orderCounts, useFoodOrders, useHasOrdering } from '@/systems/hospitality/data/ordering';
 import { addDays, dateKey, isSpecialNow, itemSales, salesIn, salesPeriods, salesTotals, specialEnded } from '@/systems/hospitality/data/sales-stats';
 
 /** "+12%" against the period before (null when there's nothing to compare). */
@@ -20,8 +21,10 @@ function change(now: number, before: number) {
   return `${pct >= 0 ? '+' : ''}${pct}%`;
 }
 
-// The hospitality Dashboard: today's and this week's sales, best sellers,
-// today's specials, and quick links to record sales and edit the menu.
+// The hospitality Dashboard: today's and this month's sales (and this week's,
+// or for restaurants and cafes an Orders tile: "3 pending · 2 on the way", with
+// a red number for unpaid supplier invoices), best sellers, today's specials,
+// and quick links to record sales and edit the menu.
 export default function HospitalityDashboard() {
   const business = useBusiness();
   const sales = useSales();
@@ -48,6 +51,9 @@ export default function HospitalityDashboard() {
   const specials = items.filter((i) => isSpecialNow(i, today));
   const ended = items.filter((i) => i.active && specialEnded(i, today));
   const hidden = items.filter((i) => !i.active).length;
+  // Restaurants and cafes: orders to suppliers instead of "This week".
+  const ordering = useHasOrdering();
+  const counts = orderCounts(useFoodOrders());
 
   return (
     <OwnerScreen>
@@ -55,8 +61,20 @@ export default function HospitalityDashboard() {
 
       <StatGrid columns={3}>
         <StatCard icon={OwnerIcons.money} label="Sales today" value={formatMoney(todayTotals.revenue)} change={change(todayTotals.revenue, sameDayLastWeek.revenue)} changeLabel="vs same day last week" />
-        <StatCard icon={OwnerIcons.trendingUp} label="This week" value={formatMoney(weekTotals.revenue)} change={change(weekTotals.revenue, lastWeekTotals.revenue)} changeLabel="vs last week" />
-        <StatCard icon={OwnerIcons.calendar} label="This month" value={formatMoney(monthTotals.revenue)} change={null} changeLabel={`${monthTotals.itemsSold} items sold`} />
+        {ordering ? (
+          <StatCard
+            icon={{ ios: 'shippingbox.fill', android: 'local_shipping', web: 'local_shipping' }}
+            label="Orders"
+            value={`${counts.pending} pending`}
+            detail={`${counts.onTheWay} on the way`}
+            badge={counts.unpaid}
+            onPress={() => router.push({ pathname: '/hospitality/orders', params: { from: 'dashboard' } })}
+            accessibilityLabel={`Orders: ${counts.pending} pending, ${counts.onTheWay} on the way${counts.unpaid ? `, ${counts.unpaid} unpaid invoice${counts.unpaid === 1 ? '' : 's'}` : ''}. Open orders.`}
+          />
+        ) : (
+          <StatCard icon={OwnerIcons.trendingUp} label="This week" value={formatMoney(weekTotals.revenue)} change={change(weekTotals.revenue, lastWeekTotals.revenue)} changeLabel="vs last week" />
+        )}
+        <StatCard icon={OwnerIcons.calendar} label="Revenue this month" value={formatMoney(monthTotals.revenue)} change={null} changeLabel={`${monthTotals.itemsSold} items sold`} />
       </StatGrid>
 
       <Card>
@@ -64,6 +82,22 @@ export default function HospitalityDashboard() {
           <ActionRow icon={MenuIcons.sale} label="Record a sale" onPress={() => router.push('/hospitality/record-sale')} />
           <ActionRow icon={MenuIcons.day} label="End of day sales" onPress={() => router.push('/hospitality/end-of-day')} showDivider />
           <ActionRow icon={MenuIcons.plus} label="Add a menu item" onPress={() => router.push({ pathname: '/hospitality/menu-item/[id]', params: { id: 'new' } })} showDivider />
+          {/* Restaurants and cafes: the existing New Order page (pick a supplier, amounts, send). */}
+          {ordering && (
+            <ActionRow
+              icon={{ ios: 'shippingbox.fill', android: 'local_shipping', web: 'local_shipping' }}
+              label="Add Order"
+              onPress={() => router.push({ pathname: '/hospitality/order/[id]', params: { id: 'new' } })}
+              showDivider
+            />
+          )}
+          {/* The same Roster page as in More. */}
+          <ActionRow
+            icon={OwnerIcons.calendar}
+            label="Roster"
+            onPress={() => router.push({ pathname: '/hospitality/roster', params: { from: 'dashboard' } })}
+            showDivider
+          />
         </View>
       </Card>
 

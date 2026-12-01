@@ -3,6 +3,7 @@ import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { downloadContractorInvoice } from '@/components/contractor-invoice-pdf';
 import { InvoiceStatusPill } from '@/systems/retail/components/employee/invoice-ui';
 import { Card, Icon } from '@/systems/retail/components/employee/ui';
@@ -156,7 +157,7 @@ function Editor({ invoice, me }: { invoice: ContractorInvoice; me: Employee }) {
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: invoice.number }} />
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
         <View style={styles.statusRow}>
           <InvoiceStatusPill status={invoice.status} />
           <Text style={styles.muted}>{me.gstRegistered ? 'Tax invoice · GST registered' : 'Not registered for GST'}</Text>
@@ -307,7 +308,7 @@ function Editor({ invoice, me }: { invoice: ContractorInvoice; me: Employee }) {
               <Text style={styles.remove}>Delete draft</Text>
             </Pressable>
           ))}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         <Pressable
