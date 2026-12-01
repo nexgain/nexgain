@@ -5,7 +5,7 @@ import { Card, EmptyState, OwnerIcons } from '@/systems/bookings/components/owne
 import { Colors as C, Spacing } from '@/constants/theme';
 import { formatTimeIn, todayIn } from '@/systems/bookings/data/booking-time';
 import { plural, titleCase } from '@/systems/bookings/constants/booking-business-types';
-import { bookingsOnDay, formatPrice, useBookings, useBookingStaff, useBookingWords, useBusinessTimeZone } from '@/systems/bookings/data/bookings';
+import { awaitingDeposit, bookingsOnDay, formatPrice, useBookings, useBookingStaff, useBookingWords, useBusinessTimeZone } from '@/systems/bookings/data/bookings';
 
 /** Dashboard (NexGain Bookings): today's appointments, earliest first. */
 export function TodayBookings() {
@@ -44,7 +44,7 @@ export function TodayBookings() {
                     {b.customerName}
                   </Text>
                   <Text style={styles.muted} numberOfLines={1}>
-                    {[b.serviceName, nameOf(b.staffId), b.status === 'no_show' ? 'No-show' : b.status === 'completed' ? 'Completed' : null]
+                    {[b.serviceName, nameOf(b.staffId), b.status === 'no_show' ? 'No-show' : b.status === 'completed' ? 'Completed' : awaitingDeposit(b) ? 'Awaiting deposit' : null]
                       .filter(Boolean)
                       .join(' · ')}
                   </Text>
