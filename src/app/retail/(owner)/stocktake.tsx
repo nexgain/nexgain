@@ -9,7 +9,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 
 import { BarcodeScanner } from '@/systems/retail/components/barcode-scanner';
 import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog';
-import { Chips, itemName, StockIcons, stockStyles } from '@/systems/retail/components/owner/stock-ui';
+import { Chips, itemName, ProductPicker, StockIcons, stockStyles } from '@/systems/retail/components/owner/stock-ui';
 import { Button, Card, EmptyState, goBack, Icon, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { formatMoney } from '@/data/payroll';
@@ -26,6 +26,8 @@ import {
   useStockLevels,
   variantLabel,
   variantStock,
+  type Product,
+  type Variant,
 } from '@/systems/retail/data/stock';
 
 type Phase = 'choose' | 'counting' | 'review';
@@ -42,6 +44,8 @@ export default function StocktakeScreen() {
   const [query, setQuery] = useState('');
   const [scanning, setScanning] = useState(false);
   const [lastScan, setLastScan] = useState<string | null>(null);
+  // A scanned product barcode with several sizes: pick which size was counted.
+  const [pickFor, setPickFor] = useState<Product | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'approve' | 'cancel' | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -78,9 +82,19 @@ export default function StocktakeScreen() {
   function onScan(code: string) {
     const found = findBarcode(products, code);
     if (!found) return setLastScan(`Not found: ${code}`);
-    const now = (counts.get(found.variant.id) ?? 0) + 1;
-    setCount(found.variant.id, now);
-    setLastScan(`${itemName(found.product, found.variant)}: ${now} counted`);
+    if (!found.variant) {
+      // One barcode for every size: ask which size this one is.
+      setScanning(false);
+      setPickFor(found.product);
+      return;
+    }
+    countOne(found.product, found.variant);
+  }
+
+  function countOne(product: Product, variant: Variant) {
+    const now = (counts.get(variant.id) ?? 0) + 1;
+    setCount(variant.id, now);
+    setLastScan(`${itemName(product, variant)}: ${now} counted`);
   }
 
   const shown = searchProducts(products, query);
@@ -234,6 +248,20 @@ export default function StocktakeScreen() {
       )}
 
       <BarcodeScanner visible={scanning} title="Scan to count" hint="Each scan adds one to that item's count." keepOpen lastScan={lastScan} onScan={onScan} onClose={() => setScanning(false)} />
+      <ProductPicker
+        key={pickFor?.id ?? 'none'}
+        visible={!!pickFor}
+        products={products}
+        levels={levels}
+        storeId={store}
+        startProduct={pickFor}
+        onPick={(p, v) => {
+          countOne(p, v);
+          // Back to scanning the rest.
+          setScanning(true);
+        }}
+        onClose={() => setPickFor(null)}
+      />
       <ConfirmDialog
         visible={confirm === 'approve'}
         message={`Approve the stocktake? ${differences.length} item${differences.length === 1 ? '' : 's'} will change to what you counted. This is saved in the stock history.`}

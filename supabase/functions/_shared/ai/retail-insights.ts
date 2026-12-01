@@ -23,6 +23,8 @@ export type RetailVariant = { id: string; size: string; colour: string; sku: str
 export type RetailProduct = StockProduct & {
   name: string;
   sku: string;
+  /** The product's one barcode (for every size). */
+  barcode?: string;
   brand: string;
   /** The category's name ('' = none). */
   category: string;
@@ -163,6 +165,41 @@ export function retailInsights(d: RetailData, now = new Date()): Insight[] {
         suggestion: 'Open Home › Review & Order Stock: the order for each supplier is filled in for you.',
         estimatedSaving: null,
         metrics: { items: advice.length, units: advice.reduce((s, a) => s + a.recommended, 0) },
+      }),
+    );
+  }
+
+  // 1b. Low stock: every size / colour at or below its low stock level (orange),
+  // or at 0 / under half of it (red). "Black Hoodie (M) is low – 4 left".
+  const low = live
+    .flatMap((p) =>
+      (p.variants as RetailVariant[]).map((v) => {
+        const qty = stockOf(v.id);
+        const option = [v.size, v.colour].map((x) => x.trim()).filter(Boolean).join(' / ');
+        const name = option ? `${p.name} (${option})` : p.name;
+        const red = qty <= 0 || qty < p.lowStockLevel / 2;
+        return { qty, red, low: qty <= p.lowStockLevel, text: qty <= 0 ? `${name} is out of stock` : `${name} is low – ${qty} left` };
+      }),
+    )
+    .filter((x) => x.low || x.red)
+    .sort((a, b) => Number(b.red) - Number(a.red) || a.qty - b.qty);
+  if (low.length > 0) {
+    const reds = low.filter((x) => x.red).length;
+    out.push(
+      insight({
+        key: 'retail_low_stock',
+        check: 'retail_low_stock',
+        area: 'spending',
+        severity: reds > 0 ? 'high' : 'medium',
+        placements: ['attention', 'analytics'],
+        title: `${plural(low.length, 'item')} low on stock`,
+        summary: `${low
+          .slice(0, 3)
+          .map((x) => x.text)
+          .join('. ')}.${low.length > 3 ? ` And ${low.length - 3} more.` : ''}`,
+        suggestion: 'Tap Order More on Home’s low stock alerts, or on the product, to send the supplier an order.',
+        estimatedSaving: null,
+        metrics: { items: low.length, veryLow: reds },
       }),
     );
   }
@@ -522,7 +559,7 @@ function runInner(d: RetailData, name: string, input: Input, now: Date): unknown
       const rows: unknown[] = [];
       for (const p of live) {
         for (const v of p.variants) {
-          const text = [p.name, p.brand, p.category, p.sku, v.sku, v.barcode, v.size, v.colour].join(' ').toLowerCase();
+          const text = [p.name, p.brand, p.category, p.sku, p.barcode ?? '', v.sku, v.barcode, v.size, v.colour].join(' ').toLowerCase();
           const tokens = text.split(/[^a-z0-9.-]+/);
           // Each word must match: a whole size (so "10" isn't "100"), or the start of another word.
           if (!words.every((w) => tokens.some((tok) => tok === w || (w.length > 2 && tok.startsWith(w))))) continue;

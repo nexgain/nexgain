@@ -1,7 +1,8 @@
 // Scanner tab (NexGain Retail staff): scan a product's barcode (or type it, or
-// search by name) to see its photo, name, size, colour, price and how many are
-// left, plus stock for the other sizes / colours ("we have it in a medium").
-// Then record what happened: Sold, Received, Returned, Damaged or Count (only
+// search by name) to see its photo, name, category and price, and every size /
+// colour with how many are left ("S – 12, M – 8, L – 0"). Each product has one
+// barcode for all its sizes, so staff tap the size they're holding, then
+// record what happened: Sold, Received, Returned, Damaged or Count (only
 // the ones the owner allows). Each updates stock straight away and shows in
 // the owner's stock history and sales. A barcode that isn't in NexGain can be
 // sent to the owner to add. Staff never see cost prices or margins.
@@ -48,7 +49,8 @@ const WARNING = { ios: 'exclamationmark.triangle.fill', android: 'warning', web:
 const MINUS = { ios: 'minus', android: 'remove', web: 'remove' } as const;
 const PLUS = { ios: 'plus', android: 'add', web: 'add' } as const;
 
-type Result = { kind: 'found'; product: StaffProduct; variant: StaffVariant } | { kind: 'missing'; code: string } | null;
+/** A found product, and the size chosen (null until staff pick one, for a product with several). */
+type Result = { kind: 'found'; product: StaffProduct; variant: StaffVariant | null } | { kind: 'missing'; code: string } | null;
 
 export default function ScannerScreen() {
   const catalogue = useStaffCatalogue();
@@ -106,8 +108,8 @@ export default function ScannerScreen() {
     await loadStaffCatalogue();
     if (result?.kind !== 'found') return;
     const product = staffCatalogueStore.get().find((p) => p.id === result.product.id);
-    const variant = product?.variants.find((v) => v.id === result.variant.id);
-    if (product && variant) setResult({ kind: 'found', product, variant });
+    const variant = product?.variants.find((v) => v.id === result.variant?.id) ?? null;
+    if (product) setResult({ kind: 'found', product, variant });
   }
 
   const matches = query.trim() ? searchStaffProducts(catalogue, query).slice(0, 20) : [];
@@ -147,7 +149,7 @@ export default function ScannerScreen() {
         <Card style={styles.list}>
           {matches.map((p, i) => {
             // The sizes / colours that match the search (a typed barcode gives just its one), with their stock.
-            const hits = matchingVariants([p.name, p.sku, p.brand, p.category], p.variants, query);
+            const hits = matchingVariants([p.name, p.sku, p.barcode, p.brand, p.category], p.variants, query);
             const sized = hits.filter((v) => variantLabel(v));
             return (
               <Pressable
@@ -155,7 +157,9 @@ export default function ScannerScreen() {
                 onPress={() => {
                   setQuery('');
                   setDone(null);
-                  setResult({ kind: 'found', product: p, variant: hits[0] ?? p.variants[0] });
+                  // A search for a size / colour picks it; otherwise staff pick (one size: chosen).
+                  const picked = hits.length > 0 && hits.length < p.variants.length ? hits[0] : p.variants.length === 1 ? p.variants[0] : null;
+                  setResult({ kind: 'found', product: p, variant: picked });
                 }}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.matchRow, i > 0 && styles.divider, pressed && styles.pressed]}>
@@ -185,7 +189,9 @@ export default function ScannerScreen() {
       {result?.kind === 'found' && (
         <>
           <ProductResult product={result.product} variant={result.variant} manyStores={manyStores} stores={stores} onPick={(variant) => setResult({ ...result, variant })} />
-          {allowed.length > 0 ? (
+          {!result.variant ? (
+            <Text style={styles.pickHint}>Tap the size you’re holding to {allowed.length > 0 ? 'update its stock' : 'see its stock'}.</Text>
+          ) : allowed.length > 0 ? (
             <View style={styles.actions}>
               {allowed.map((a) => (
                 <Pressable
@@ -238,7 +244,7 @@ export default function ScannerScreen() {
         <Text style={styles.hint}>Scan a tag to see the price, how many are left, and which other sizes and colours are in stock.</Text>
       )}
 
-      {acting && result?.kind === 'found' && (
+      {acting && result?.kind === 'found' && result.variant && (
         <ActionSheet
           action={acting}
           product={result.product}
@@ -263,12 +269,13 @@ function ProductResult({
   onPick,
 }: {
   product: StaffProduct;
-  variant: StaffVariant;
+  /** The size chosen (null: none yet, so the whole product's stock shows). */
+  variant: StaffVariant | null;
   manyStores: boolean;
   stores: { id: string; name: string }[];
   onPick: (variant: StaffVariant) => void;
 }) {
-  const qty = staffStock(variant);
+  const qty = variant ? staffStock(variant) : product.variants.reduce((s, v) => s + staffStock(v), 0);
   const low = qty <= product.lowStockLevel;
   return (
     <>
@@ -277,24 +284,27 @@ function ProductResult({
           <ProductPhoto path={product.photo} size={96} />
           <View style={styles.flex}>
             <Text style={styles.name}>{product.name}</Text>
-            {variantLabel(variant) ? <Text style={styles.option}>{variantLabel(variant)}</Text> : null}
+            {product.category ? <Text style={styles.muted}>{product.category}</Text> : null}
+            {variant && variantLabel(variant) ? <Text style={styles.option}>{variantLabel(variant)}</Text> : null}
             {product.sellPrice !== null && <Text style={styles.price}>{formatMoney(product.sellPrice)}</Text>}
           </View>
         </View>
-        <View style={[styles.stockBox, qty === 0 ? styles.stockOut : low ? styles.stockLow : styles.stockOk]}>
-          <Text style={[styles.stockNumber, qty === 0 ? styles.textOut : low ? styles.textLow : styles.textOk]}>{qty}</Text>
-          <Text style={styles.stockLabel}>{qty === 0 ? 'Out of stock' : low ? 'Low stock: left' : 'left in stock'}</Text>
+        <View style={[styles.stockBox, qty === 0 ? styles.stockOut : low && variant ? styles.stockLow : styles.stockOk]}>
+          <Text style={[styles.stockNumber, qty === 0 ? styles.textOut : low && variant ? styles.textLow : styles.textOk]}>{qty}</Text>
+          <Text style={styles.stockLabel}>
+            {qty === 0 ? 'Out of stock' : !variant ? 'in stock (all sizes)' : low ? 'Low stock: left' : 'left in stock'}
+          </Text>
         </View>
-        {manyStores && <Text style={styles.muted}>{stores.map((s) => `${s.name}: ${staffStock(variant, s.id)}`).join(' · ')}</Text>}
-        <Text style={styles.muted}>{[product.sku || variant.sku, variant.barcode].filter(Boolean).join(' · ')}</Text>
+        {manyStores && variant && <Text style={styles.muted}>{stores.map((s) => `${s.name}: ${staffStock(variant, s.id)}`).join(' · ')}</Text>}
+        <Text style={styles.muted}>{[product.sku || variant?.sku, product.barcode || variant?.barcode].filter(Boolean).join(' · ')}</Text>
       </Card>
 
       {product.variants.length > 1 && (
         <Card style={styles.list}>
-          <Text style={styles.sectionTitle}>Other sizes & colours</Text>
+          <Text style={styles.sectionTitle}>{variant ? 'Sizes & colours' : 'Pick a size'}</Text>
           {product.variants.map((v, i) => {
             const n = staffStock(v);
-            const on = v.id === variant.id;
+            const on = v.id === variant?.id;
             return (
               <Pressable
                 key={v.id}
@@ -303,7 +313,7 @@ function ProductResult({
                 accessibilityState={{ selected: on }}
                 style={({ pressed }) => [styles.variantRow, i > 0 && styles.divider, on && styles.variantOn, pressed && styles.pressed]}>
                 <Text style={[styles.variantName, styles.flex]}>{variantLabel(v) || 'One size'}</Text>
-                <Text style={[styles.variantQty, n === 0 ? styles.textOut : n <= product.lowStockLevel ? styles.textLow : null]}>{n === 0 ? 'None left' : `${n} in stock`}</Text>
+                <Text style={[styles.variantQty, n === 0 ? styles.textOut : n <= product.lowStockLevel ? styles.textLow : null]}>{n <= 0 ? '0 (out of stock)' : `${n} in stock`}</Text>
               </Pressable>
             );
           })}
@@ -418,6 +428,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   muted: { color: C.textSecondary, fontSize: 14 },
+  pickHint: { color: C.primary, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   hint: { color: C.textSecondary, fontSize: 14, textAlign: 'center', paddingHorizontal: Spacing.three, lineHeight: 20 },
   error: { color: C.danger, fontSize: 14, fontWeight: '600' },
   ok: { color: C.success, fontSize: 15, fontWeight: '700', textAlign: 'center' },

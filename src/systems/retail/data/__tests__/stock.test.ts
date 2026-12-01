@@ -10,6 +10,10 @@ import {
   combineOptions,
   countDifferences,
   findBarcode,
+  lowStockAlerts,
+  productColour,
+  stockColour,
+  suggestedOrderQty,
   matchingVariants,
   newBarcode,
   marginPercent,
@@ -48,6 +52,8 @@ const product = (id: string, name: string, variants: ReturnType<typeof variant>[
   id,
   name,
   sku: '',
+  barcode: `NXP-${id}`,
+  barcodeGenerated: true,
   categoryId: null,
   brand: '',
   description: '',
@@ -153,8 +159,17 @@ describe('finding products', () => {
     expect(searchProducts([tee, gel], '')).toHaveLength(2);
   });
 
+  it('opens the product, with no size chosen, from its one barcode', () => {
+    const found = findBarcode([tee, gel], 'NXP-tee');
+    expect(found?.product.id).toBe('tee');
+    expect(found?.variant).toBeNull();
+    // One size only: that size is chosen.
+    expect(findBarcode([tee, gel], 'NXP-gel')?.variant?.id).toBe('gel-1');
+    expect(searchProducts([tee, gel], 'nxp-tee').map((p) => p.id)).toEqual(['tee']);
+  });
+
   it('opens the exact variant for a barcode', () => {
-    expect(findBarcode([tee, gel], '9312345678901')?.variant.id).toBe('tee-m');
+    expect(findBarcode([tee, gel], '9312345678901')?.variant?.id).toBe('tee-m');
     expect(findBarcode([tee, gel], ' NXgel-1 ')?.product.id).toBe('gel');
     expect(findBarcode([tee, gel], 'nope')).toBeNull();
   });
@@ -233,7 +248,11 @@ describe('CSV import', () => {
       { size: 'S', colour: 'Black', sku: 'TEE-S-BLK', barcode: '', stock: 10 },
       { size: 'M', colour: 'Black', sku: 'TEE-M-BLK', barcode: '', stock: 12 },
     ]);
-    expect(products[1].variants[0].barcode).toBe('9312345678901');
+    // One row: its barcode is the product's (one barcode per product).
+    expect(products[1].barcode).toBe('9312345678901');
+    expect(products[1].variants[0].barcode).toBe('');
+    // No barcode given: NexGain makes one for the product.
+    expect(products[0].barcode).toBe('');
   });
 
   it('matches headings in any order and spelling, and skips bad rows with a reason', () => {
@@ -253,9 +272,22 @@ describe('CSV import', () => {
     expect(importProducts(parseCsv('Price,Stock\n5,1')).problems[0]).toMatch(/no Name column/);
   });
 
-  it('keeps each barcode once', () => {
+  it('gives a product one barcode when every row has the same one', () => {
     const { products, problems } = importProducts(parseCsv('Name,Size,Barcode\nTee,S,123\nTee,M,123'));
-    expect(products[0].variants.map((v) => v.barcode)).toEqual(['123', '']);
+    expect(products[0].barcode).toBe('123');
+    expect(products[0].variants.map((v) => v.barcode)).toEqual(['', '']);
+    expect(problems).toEqual([]);
+  });
+
+  it('keeps a supplier’s different per-size barcodes on the sizes (they still scan)', () => {
+    const { products } = importProducts(parseCsv('Name,Size,Barcode\nTee,S,111\nTee,M,222'));
+    expect(products[0].barcode).toBe('');
+    expect(products[0].variants.map((v) => v.barcode)).toEqual(['111', '222']);
+  });
+
+  it('keeps each barcode once', () => {
+    const { products, problems } = importProducts(parseCsv('Name,Size,Barcode\nTee,S,123\nCap,,123'));
+    expect(products.map((p) => p.barcode)).toEqual(['123', '']);
     expect(problems[0]).toMatch(/used twice/);
   });
 });
@@ -277,8 +309,9 @@ describe('Created barcodes ("No barcode? Create one")', () => {
 
   it('is found by a scan, like any barcode', () => {
     const code = newBarcode([]);
-    const product = { id: 'p1', name: 'Tee', sku: '', variants: [{ id: 'v1', size: 'M', colour: 'Black', sku: '', barcode: code }] };
-    expect(findBarcode([product] as never, code)?.variant.id).toBe('v1');
+    const product = { id: 'p1', name: 'Tee', sku: '', barcode: code, variants: [{ id: 'v1', size: 'M', colour: 'Black', sku: '', barcode: '' }] };
+    // One size: it's chosen straight away.
+    expect(findBarcode([product] as never, code)?.variant?.id).toBe('v1');
   });
 
   it('prints one label with the name, size / colour and the code', () => {
@@ -305,5 +338,55 @@ describe('Search: matching sizes and colours', () => {
   });
   it('gives just the one variant for a typed barcode', () => {
     expect(matchingVariants(['Hoodie'], variants, 'nx0000000002').map((v) => v.id)).toEqual(['b']);
+  });
+});
+
+describe('Stock colours and low stock alerts', () => {
+  it('green above the level, orange at or below it, red at 0 or under half', () => {
+    expect(stockColour(11, 10)).toBe('green');
+    expect(stockColour(10, 10)).toBe('orange');
+    expect(stockColour(5, 10)).toBe('orange');
+    expect(stockColour(4, 10)).toBe('red');
+    expect(stockColour(0, 10)).toBe('red');
+    expect(stockColour(-2, 10)).toBe('red');
+  });
+
+  const hoodie = {
+    id: 'p1',
+    name: 'Black Hoodie',
+    sku: '',
+    archived: false,
+    lowStockLevel: 10,
+    variants: [
+      { id: 'm', size: 'M', colour: '', sku: '', barcode: 'NX1' },
+      { id: 'l', size: 'L', colour: '', sku: '', barcode: 'NX2' },
+      { id: 's', size: 'S', colour: '', sku: '', barcode: 'NX3' },
+    ],
+  };
+  const levels = new Map([
+    ['m', new Map([['', 4]])],
+    ['l', new Map([['', 30]])],
+    ['s', new Map([['', 8]])],
+  ]);
+
+  it('shows the worst size on the product', () => {
+    expect(productColour(levels as never, hoodie as never)).toBe('red');
+    expect(productColour(new Map([['l', new Map([['', 30]])]]) as never, { ...hoodie, variants: [hoodie.variants[1]] } as never)).toBe('green');
+  });
+
+  it('writes the alerts, worst first', () => {
+    const alerts = lowStockAlerts([hoodie] as never, levels as never);
+    expect(alerts.map((a) => [a.text, a.colour])).toEqual([
+      ['Black Hoodie (M) is low – 4 left', 'red'],
+      ['Black Hoodie (S) is low – 8 left', 'orange'],
+    ]);
+    expect(lowStockAlerts([{ ...hoodie, archived: true }] as never, levels as never)).toEqual([]);
+  });
+
+  it('suggests enough to get back to twice the low stock level', () => {
+    expect(suggestedOrderQty(4, 10)).toBe(16);
+    expect(suggestedOrderQty(0, 10)).toBe(20);
+    expect(suggestedOrderQty(-3, 10)).toBe(20);
+    expect(suggestedOrderQty(0, 0)).toBe(2);
   });
 });

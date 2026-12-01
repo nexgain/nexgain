@@ -1,16 +1,15 @@
 // NexGain Retail: orders to suppliers and manufacturers ("purchase orders").
 // Draft (saved, not sent) -> Sent (emailed to the supplier) -> Pending (the
-// supplier has it, waiting for delivery) -> Delivered (the stock is added
-// automatically, once). Or Cancelled. Stored in Supabase (see
+// supplier has it, waiting for delivery) -> Received ("delivered" in the
+// database: the stock is added automatically, once). Or Cancelled. Stored in Supabase (see
 // supabase/migrations/20261127000300_retail_orders.sql).
 import { useEffect } from 'react';
 
 import { businessStore, useBusiness } from '@/data/business';
-import { formatMoney } from '@/data/payroll';
 import { createStore } from '@/data/store';
 import { systemOf } from '@/data/systems';
 import { supabase } from '@/lib/supabase';
-import { refreshStock, stockError, variantLabel, type Product, type Supplier } from '@/systems/retail/data/stock';
+import { isConnected, refreshStock, stockError, type Product, type Supplier } from '@/systems/retail/data/stock';
 
 export type OrderStatus = 'draft' | 'sent' | 'pending' | 'delivered' | 'cancelled';
 
@@ -18,7 +17,8 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   draft: 'Draft',
   sent: 'Sent',
   pending: 'Pending',
-  delivered: 'Delivered',
+  // Shown as "Received": the stock has arrived and been added.
+  delivered: 'Received',
   cancelled: 'Cancelled',
 };
 
@@ -143,41 +143,43 @@ export function formatOrderDate(dateKey: string | null) {
   return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/** The email that goes to the supplier: every item, size and quantity, delivery details and notes. */
-export function orderEmail(order: PurchaseOrder, products: Product[], supplier: Supplier | null, businessName: string) {
-  const find = (variantId: string) => {
-    for (const p of products) {
-      const v = p.variants.find((x) => x.id === variantId);
-      if (v) return { p, v };
+/** "Please send the invoice for these products to owner@shop.com." */
+export const invoiceRequestLine = (ownerEmail: string) => `Please send the invoice for these products to ${ownerEmail.trim()}.`;
+
+/** Every item on the order with its product and size / colour (items deleted since are skipped). */
+export function orderItems(order: Pick<PurchaseOrder, 'lines'>, products: Product[]) {
+  return order.lines.flatMap((l) => {
+    for (const product of products) {
+      const variant = product.variants.find((v) => v.id === l.variantId);
+      if (variant) return [{ line: l, product, variant }];
     }
-    return null;
-  };
-  const items = order.lines.map((l) => {
-    const f = find(l.variantId);
-    if (!f) return `• Item no longer in NexGain × ${l.quantity}`;
-    const sku = f.v.sku || f.p.sku;
-    const option = variantLabel(f.v);
-    return `• ${f.p.name}${option ? ` – ${option}` : ''}${sku ? ` (${sku})` : ''} × ${l.quantity}${l.unitCost !== null ? ` @ ${formatMoney(l.unitCost)}` : ''}`;
+    return [];
   });
-  const total = orderTotal(order.lines);
+}
+
+/**
+ * The email that goes to the supplier with the purchase order PDF attached:
+ * a short, polite note asking them to confirm the order and the delivery date,
+ * and to send the invoice to the owner's email (from their NexGain account),
+ * signed with the owner's name and the business. The PDF has the details.
+ */
+export function orderEmail(order: PurchaseOrder, supplier: Supplier | null, business: { businessName: string; ownerName: string; ownerEmail: string }) {
+  const businessName = business.businessName.trim() || 'NexGain';
+  const units = order.lines.reduce((s, l) => s + l.quantity, 0);
   const body = [
-    `Hi${supplier?.contactName ? ` ${supplier.contactName.split(' ')[0]}` : ''},`,
+    `Hi${supplier?.contactName.trim() ? ` ${supplier.contactName.trim().split(' ')[0]}` : ''},`,
     '',
-    `Please supply the following for order ${order.number}:`,
+    `Please find attached our purchase order ${order.number} (${units} item${units === 1 ? '' : 's'}).`,
+    ...(order.requestedDate ? [`We’d like it delivered by ${formatOrderDate(order.requestedDate)}.`] : []),
     '',
-    ...items,
+    'Could you please reply to confirm the order and the delivery date?',
+    ...(business.ownerEmail.trim() ? ['', invoiceRequestLine(business.ownerEmail)] : []),
     '',
-    ...(total > 0 ? [`Order total: ${formatMoney(total)}`, ''] : []),
-    `Deliver to: ${order.deliveryAddress || 'please confirm with us'}`,
-    `Requested delivery: ${formatOrderDate(order.requestedDate)}`,
-    ...(order.notes.trim() ? ['', `Notes: ${order.notes.trim()}`] : []),
-    '',
-    'Please reply to confirm the order and the delivery date.',
-    '',
-    'Thanks,',
+    'Thank you,',
+    ...(business.ownerName.trim() ? [business.ownerName.trim()] : []),
     businessName,
   ].join('\n');
-  return { to: supplier?.email ?? '', subject: `Order ${order.number} from ${businessName}`, body };
+  return { to: supplier?.email.trim() ?? '', subject: `Purchase Order ${order.number} – ${businessName}`, body };
 }
 
 // ---------------------------------------------------------------------------
@@ -191,9 +193,18 @@ export type OrderDraft = Omit<PurchaseOrder, 'id' | 'number' | 'sentAt' | 'deliv
 
 /** What's stopping the order from being saved, or null. */
 export function orderProblem(d: Pick<OrderDraft, 'lines' | 'supplierId'>) {
-  if (!d.supplierId) return 'Choose who you’re ordering from.';
-  if (d.lines.length === 0) return 'Add at least one item.';
-  if (d.lines.some((l) => !Number.isInteger(l.quantity) || l.quantity < 1)) return 'Each item needs a quantity of 1 or more.';
+  if (!d.supplierId) return 'Choose a supplier first.';
+  if (d.lines.length === 0) return 'Add at least one item to the order.';
+  if (d.lines.some((l) => !Number.isInteger(l.quantity) || l.quantity < 1)) return 'Every item needs a quantity of 1 or more. Change or remove any set to 0.';
+  return null;
+}
+
+/** What's stopping the order from being sent (saving checks, plus the supplier's email), or null. */
+export function sendProblem(d: Pick<OrderDraft, 'lines' | 'supplierId'>, supplier: Pick<Supplier, 'name' | 'email'> | null) {
+  const problem = orderProblem(d);
+  if (problem) return problem;
+  if (!supplier) return 'Choose a supplier first.';
+  if (!isConnected(supplier)) return `${supplier.name} has no email address. Add it in Suppliers (orders are emailed there), then send.`;
   return null;
 }
 

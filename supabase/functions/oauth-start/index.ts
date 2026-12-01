@@ -1,6 +1,7 @@
 // Supabase Edge Function: starts connecting an owner's account (Gmail, Outlook...).
 //
-// POST { provider: "google" | "microsoft", redirect: <app address> }
+// POST { provider: "google" | "microsoft", redirect: <app address>, access?: "invoices" }
+//   access "invoices" (NexGain Retail only): also asks to read the inbox, to find supplier invoices.
 //   -> { url: <Google / Microsoft login page> }
 //
 // The app opens the returned page in an in-app browser. (The function returns the
@@ -17,6 +18,7 @@ import {
   callbackUrl,
   CORS,
   env,
+  INBOX_READ_SCOPES,
   isAppAddress,
   isProvider,
   ownerBusinessId,
@@ -64,12 +66,17 @@ Deno.serve(async (req) => {
     });
     if (error) throw error;
 
+    // NexGain Retail's supplier invoices (access: "invoices"): also read the inbox,
+    // so invoices from the owner's suppliers can be found. Asked for only then;
+    // every other connection stays send-only.
+    const readScope = body.access === 'invoices' ? (INBOX_READ_SCOPES[providerId] ?? '') : '';
+
     const url = new URL(provider.authUrl);
     url.search = new URLSearchParams({
       client_id: env(provider.clientIdEnv),
       redirect_uri: callbackUrl(),
       response_type: 'code',
-      scope: provider.scopes,
+      scope: readScope ? `${provider.scopes} ${readScope}` : provider.scopes,
       state,
       ...(provider.pkce === false ? {} : { code_challenge: challenge, code_challenge_method: 'S256' }),
       ...provider.authParams,

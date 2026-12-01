@@ -1,9 +1,9 @@
 // Add Product / Edit Product (NexGain Retail). Everything about a product:
 // photos, name, category, brand, description, supplier, cost and sell price
-// (with its profit margin), GST, sizes and colours (each combination is its own
-// variant with its own barcode, optional SKU and starting stock), the low
-// stock alert level and, with more than one store, its store.
-// A variant without a barcode gets one made automatically when it's saved, or
+// (with its profit margin), GST, its ONE barcode (for every size), sizes and
+// colours (each combination is its own variant with its own stock and
+// optional SKU), the low stock level and, with more than one store, its store.
+// A product without a barcode gets one made automatically when it's saved, or
 // "No barcode? Create one" makes it straight away and shows its printable label.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,12 +23,14 @@ import { PRESET_SIZES } from '@/systems/retail/constants/retail-business-types';
 import { hasManyStores, useCategories, useRetailType, useStores } from '@/systems/retail/data/retail';
 import {
   combineOptions,
+  DEFAULT_LOW_STOCK_LEVEL,
   marginPercent,
   newBarcode,
   productProblem,
   saveProduct,
   saveSupplier,
   shopBarcodes,
+  sizesText,
   uploadProductPhoto,
   useProducts,
   useStockLevels,
@@ -58,11 +60,13 @@ function draftOf(p: Product | undefined, barcode?: string): ProductDraft {
       costPrice: null,
       sellPrice: null,
       gstIncluded: true,
-      lowStockLevel: 5,
+      lowStockLevel: DEFAULT_LOW_STOCK_LEVEL,
       storeId: null,
       photos: [],
       // Opened from a scan of an unknown barcode: it's filled in.
-      variants: [{ id: null, size: '', colour: '', sku: '', barcode: barcode?.trim() ?? '', startingStock: 0 }],
+      barcode: barcode?.trim() ?? '',
+      barcodeGenerated: false,
+      variants: [{ id: null, size: '', colour: '', sku: '', barcode: '', startingStock: 0 }],
     };
   }
   return {
@@ -110,8 +114,8 @@ export default function ProductEditorScreen() {
   const [startingStore, setStartingStore] = useState<string | null>(existing?.storeId ?? stores[0]?.id ?? null);
   const [sheet, setSheet] = useState<'category' | 'supplier' | null>(null);
   const [newSupplier, setNewSupplier] = useState<string | null>(null);
-  const [scanFor, setScanFor] = useState<number | null>(null);
-  const [labelFor, setLabelFor] = useState<number | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [labelOpen, setLabelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,14 +144,15 @@ export default function ProductEditorScreen() {
     });
   }
 
-  /** "No barcode? Create one": a new NexGain code that no other product (or variant here) has. */
-  function createBarcode(i: number) {
+  /** "No barcode? Create one": ONE new NexGain code for the whole product, that no other product has. */
+  function createBarcode() {
     const code = newBarcode([...shopBarcodes(), ...draft.variants.map((v) => v.barcode)]);
-    setVariant(i, { barcode: code, barcodeGenerated: true });
-    setLabelFor(i);
+    update({ barcode: code, barcodeGenerated: true });
+    setLabelOpen(true);
   }
 
-  const labelVariant = labelFor !== null ? draft.variants[labelFor] : undefined;
+  // Sizes that already had their own barcode (a supplier's, or a label printed before products had one).
+  const sizeCodes = draft.variants.filter((v) => v.barcode.trim());
 
   const addSize = (s: string) => {
     const v = s.trim().slice(0, 40);
@@ -206,7 +211,7 @@ export default function ProductEditorScreen() {
   async function addSupplier() {
     const name = (newSupplier ?? '').trim();
     if (!name) return;
-    const result = await saveSupplier({ id: null, name, contactName: '', phone: '', email: '', website: '', notes: '', leadTimeDays: 7 });
+    const result = await saveSupplier({ id: null, name, contactName: '', phone: '', email: '', website: '', notes: '', address: '', leadTimeDays: 7 });
     if ('error' in result) return setError(result.error);
     update({ supplierId: result.supplier.id });
     setNewSupplier(null);
@@ -280,6 +285,40 @@ export default function ProductEditorScreen() {
             maxLength={60}
             accessibilityLabel="SKU"
           />
+        </FormField>
+        <FormField label="Barcode (one for every size)">
+          <View style={styles.inline}>
+            <TextInput
+              value={draft.barcode}
+              onChangeText={(code) => update({ barcode: code, barcodeGenerated: false })}
+              placeholder={existing ? 'Barcode' : 'Scan, type, or leave blank (NexGain makes one)'}
+              placeholderTextColor={C.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={64}
+              accessibilityLabel="Barcode"
+              style={[stockStyles.input, styles.flex]}
+            />
+            <Pressable onPress={() => setScanning(true)} accessibilityRole="button" accessibilityLabel="Scan the barcode" style={({ pressed }) => [styles.scan, pressed && styles.pressed]}>
+              <Icon name={StockIcons.barcode} color={C.accent} size={18} />
+            </Pressable>
+          </View>
+          {!draft.barcode.trim() ? (
+            <Pressable onPress={createBarcode} accessibilityRole="button" accessibilityLabel="No barcode? Create one" style={({ pressed }) => [styles.createCode, pressed && styles.pressed]}>
+              <Icon name={StockIcons.plus} color={C.accent} size={14} />
+              <Text style={styles.createCodeText}>No barcode? Create one</Text>
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => setLabelOpen(true)} accessibilityRole="button" accessibilityLabel="View or print the label" style={({ pressed }) => [styles.createCode, pressed && styles.pressed]}>
+              <Icon name={StockIcons.printer} color={C.accent} size={14} />
+              <Text style={styles.createCodeText}>{draft.barcodeGenerated ? 'Code created · View / print label' : 'View / print label'}</Text>
+            </Pressable>
+          )}
+          {sizeCodes.length > 0 && (
+            <Text style={stockStyles.muted}>
+              Older size barcodes still scan: {sizeCodes.map((v) => `${variantLabel(v) || 'One size'} ${v.barcode}`).join(' · ')}
+            </Text>
+          )}
         </FormField>
         <FormField label="Category">
           <Pressable onPress={() => setSheet('category')} accessibilityRole="button" style={({ pressed }) => [stockStyles.input, styles.select, pressed && styles.pressed]}>
@@ -402,41 +441,6 @@ export default function ProductEditorScreen() {
               </View>
               <View style={styles.inline}>
                 <TextInput
-                  value={v.barcode}
-                  onChangeText={(barcode) => setVariant(i, { barcode, barcodeGenerated: false })}
-                  placeholder={v.id ? 'Barcode' : 'Barcode (blank = NexGain makes one)'}
-                  placeholderTextColor={C.textMuted}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  maxLength={64}
-                  accessibilityLabel={`Barcode for ${variantLabel(v) || 'this product'}`}
-                  style={[stockStyles.input, styles.flex]}
-                />
-                <Pressable onPress={() => setScanFor(i)} accessibilityRole="button" accessibilityLabel="Scan the barcode" style={({ pressed }) => [styles.scan, pressed && styles.pressed]}>
-                  <Icon name={StockIcons.barcode} color={C.accent} size={18} />
-                </Pressable>
-              </View>
-              {!v.barcode.trim() ? (
-                <Pressable
-                  onPress={() => createBarcode(i)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`No barcode? Create one for ${variantLabel(v) || 'this product'}`}
-                  style={({ pressed }) => [styles.createCode, pressed && styles.pressed]}>
-                  <Icon name={StockIcons.plus} color={C.accent} size={14} />
-                  <Text style={styles.createCodeText}>No barcode? Create one</Text>
-                </Pressable>
-              ) : v.barcodeGenerated ? (
-                <Pressable
-                  onPress={() => setLabelFor(i)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Show the label for ${variantLabel(v) || 'this product'}`}
-                  style={({ pressed }) => [styles.createCode, pressed && styles.pressed]}>
-                  <Icon name={StockIcons.printer} color={C.accent} size={14} />
-                  <Text style={styles.createCodeText}>Code created · View / print label</Text>
-                </Pressable>
-              ) : null}
-              <View style={styles.inline}>
-                <TextInput
                   value={v.sku}
                   onChangeText={(sku) => setVariant(i, { sku })}
                   placeholder="SKU (optional)"
@@ -466,13 +470,13 @@ export default function ProductEditorScreen() {
         })}
       </Card>
 
-      <Card title="Reorder Point & Store" icon={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}>
+      <Card title="Low Stock Level & Store" icon={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}>
         <View style={[styles.inline, styles.between]}>
           <View style={styles.flex}>
-            <Text style={styles.label}>Reorder point</Text>
-            <Text style={stockStyles.muted}>Order more (and tell me) when any size or colour drops to this many.</Text>
+            <Text style={styles.label}>Low stock level</Text>
+            <Text style={stockStyles.muted}>At or below this many, a size or colour shows orange and you get a low stock alert. Red means 0, or under half this number.</Text>
           </View>
-          <QuantityBox value={draft.lowStockLevel} onChange={(lowStockLevel) => update({ lowStockLevel })} label="reorder point" />
+          <QuantityBox value={draft.lowStockLevel} onChange={(lowStockLevel) => update({ lowStockLevel })} label="low stock level" />
         </View>
         {manyStores && (
           <>
@@ -517,16 +521,16 @@ export default function ProductEditorScreen() {
         onClose={() => setSheet(null)}
       />
       <BarcodeScanner
-        visible={scanFor !== null}
+        visible={scanning}
         title="Scan the product's barcode"
-        hint="The barcode the supplier printed on the product or its tag."
-        onScan={(code) => scanFor !== null && setVariant(scanFor, { barcode: code, barcodeGenerated: false })}
-        onClose={() => setScanFor(null)}
+        hint="The barcode the supplier printed on the product or its tag. One barcode covers every size."
+        onScan={(code) => update({ barcode: code, barcodeGenerated: false })}
+        onClose={() => setScanning(false)}
       />
       <LabelPreview
-        label={labelVariant ? { name: draft.name.trim(), option: variantLabel(labelVariant), price: '', barcode: labelVariant.barcode } : null}
-        note={`Tap ${existing ? 'Save Product' : 'Add Product'} when you’re done so this code is saved to the product.`}
-        onClose={() => setLabelFor(null)}
+        label={labelOpen && draft.barcode.trim() ? { name: draft.name.trim(), option: sizesText(draft), price: '', barcode: draft.barcode.trim() } : null}
+        note={`Tap ${existing ? 'Save Product' : 'Add Product'} when you’re done so this barcode is saved to the product.`}
+        onClose={() => setLabelOpen(false)}
       />
     </OwnerScreen>
   );

@@ -1,6 +1,6 @@
-// Orders tab (NexGain Retail): every order to a supplier or manufacturer with
-// its status: Draft, Sent, Pending, Delivered (or Cancelled). Tap one to open
-// it; when it's marked Delivered, its items go into stock automatically.
+// Orders tab / Order History (NexGain Retail): every order to a supplier or manufacturer with
+// its status: Draft, Sent, Pending, Received (or Cancelled). Tap one to open
+// it; when it's marked received, its items go into stock automatically.
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -25,7 +25,7 @@ export default function OrdersScreen() {
   return (
     <OwnerScreen>
       <PageHeader
-        title="Orders"
+        title="Order History"
         subtitle="Orders to your suppliers and manufacturers."
         right={<Button label="New" icon={StockIcons.plus} onPress={() => router.push({ pathname: '/retail/order/[id]', params: { id: 'new' } } as Href)} />}
       />
@@ -38,7 +38,7 @@ export default function OrdersScreen() {
           { value: 'draft', label: `Draft (${count('draft')})` },
           { value: 'sent', label: `Sent (${count('sent')})` },
           { value: 'pending', label: `Pending (${count('pending')})` },
-          { value: 'delivered', label: `Delivered (${count('delivered')})` },
+          { value: 'delivered', label: `Received (${count('delivered')})` },
           ...(count('cancelled') > 0 ? [{ value: 'cancelled' as const, label: `Cancelled (${count('cancelled')})` }] : []),
         ]}
       />
@@ -46,7 +46,7 @@ export default function OrdersScreen() {
         {shown.length === 0 ? (
           <EmptyState
             icon={StockIcons.cart}
-            message={orders.length === 0 ? 'No orders yet. Tap New, or use “Order from Manufacturer” on a product.' : 'No orders with this status.'}
+            message={orders.length === 0 ? 'No orders yet. Tap New, or use “Order More” on a product.' : 'No orders with this status.'}
           />
         ) : (
           shown.map((o, i) => {
@@ -68,7 +68,7 @@ export default function OrdersScreen() {
                   </Text>
                   <Text style={stockStyles.muted}>
                     {o.status === 'delivered' && o.deliveredAt
-                      ? `Delivered ${formatOrderDate(o.deliveredAt.slice(0, 10))}`
+                      ? `Received ${formatOrderDate(o.deliveredAt.slice(0, 10))}`
                       : o.requestedDate && o.status !== 'cancelled'
                         ? `Wanted by ${formatOrderDate(o.requestedDate)}`
                         : `Made ${formatOrderDate(o.createdAt.slice(0, 10))}`}

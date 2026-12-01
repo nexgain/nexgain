@@ -94,6 +94,7 @@ export async function loadRetailData(db: SupabaseClient, businessId: string): Pr
       id: p.id as string,
       name: p.name as string,
       sku: (p.sku as string) ?? '',
+      barcode: (p.barcode as string) ?? '',
       brand: (p.brand as string) ?? '',
       category: p.category_id ? (categoryName.get(p.category_id as string) ?? '') : '',
       supplierId: (p.supplier_id as string | null) ?? null,

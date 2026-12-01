@@ -119,12 +119,13 @@ export type ConnectResult =
 /**
  * Opens the Google or Microsoft login inside the app. The owner logs in and taps
  * Allow, and the account is connected. Works in Expo Go and in real builds.
+ * access "invoices" (NexGain Retail only): also asks to read the inbox, to find supplier invoices.
  */
-export async function connectAccount(provider: Provider): Promise<ConnectResult> {
+export async function connectAccount(provider: Provider, options: { access?: 'invoices' } = {}): Promise<ConnectResult> {
   const name = PROVIDER_NAME[provider];
   // e.g. nexgain://oauth-return (real builds) or exp://192.168.1.5:8081/--/oauth-return (Expo Go).
   const redirect = Linking.createURL('oauth-return');
-  const { data, error } = await supabase.functions.invoke<{ url: string }>('oauth-start', { body: { provider, redirect } });
+  const { data, error } = await supabase.functions.invoke<{ url: string }>('oauth-start', { body: { provider, redirect, ...(options.access ? { access: options.access } : {}) } });
   if (error || !data?.url) {
     const failure = await functionError(error, `Couldn't open the ${name} login. Please try again.`);
     // Not ready on the server yet (no keys added, or an older server that doesn't know this app).

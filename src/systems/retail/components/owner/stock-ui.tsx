@@ -17,6 +17,7 @@ import {
   variantStock,
   type Movement,
   type Product,
+  type StockColour,
   type StockLevels,
   type StockStatus,
   type Variant,
@@ -159,6 +160,20 @@ export function QuantityBox({
   );
 }
 
+const DOT_COLOURS: Record<StockColour, string> = { green: C.success, orange: C.warning, red: C.danger };
+const DOT_WORDS: Record<StockColour, string> = { green: 'In stock', orange: 'Low stock', red: 'Very low' };
+
+/** The stock colour: a small green, orange or red dot (with its word when `showLabel`). */
+export function StockDot({ colour, showLabel = false, quantity }: { colour: StockColour; showLabel?: boolean; quantity?: number }) {
+  const word = colour === 'red' && quantity !== undefined && quantity <= 0 ? 'Out of stock' : DOT_WORDS[colour];
+  return (
+    <View style={styles.dotRow} accessible accessibilityLabel={word}>
+      <View style={[styles.dot, { backgroundColor: DOT_COLOURS[colour] }]} />
+      {showLabel && <Text style={[styles.dotText, { color: colour === 'green' ? C.success : colour === 'orange' ? '#B45309' : C.danger }]}>{word}</Text>}
+    </View>
+  );
+}
+
 /** "Black Tee · M / Black" */
 export function itemName(product: Pick<Product, 'name'>, variant: Pick<Variant, 'size' | 'colour'>) {
   const option = variantLabel(variant);
@@ -212,6 +227,8 @@ export function ProductPicker({
   storeId,
   onPick,
   onClose,
+  categories,
+  startProduct,
 }: {
   visible: boolean;
   products: Product[];
@@ -219,14 +236,27 @@ export function ProductPicker({
   storeId: string | null;
   onPick: (product: Product, variant: Variant) => void;
   onClose: () => void;
+  /** Show category buttons to narrow the list (New Order). */
+  categories?: { id: string; name: string }[];
+  /** Open straight on this product's sizes (a scanned product barcode). Give the picker a new `key` to change it. */
+  startProduct?: Product | null;
 }) {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
-  const [product, setProduct] = useState<Product | null>(null);
+  const [category, setCategory] = useState('all');
+  const [product, setProduct] = useState<Product | null>(startProduct ?? null);
+  const live = products.filter((p) => !p.archived);
   const shown = searchProducts(
-    products.filter((p) => !p.archived),
+    live.filter((p) => category === 'all' || (category === 'none' ? !p.categoryId : p.categoryId === category)),
     query,
   ).slice(0, 60);
+  const categoryOptions = categories
+    ? [
+        { value: 'all', label: 'All' },
+        ...categories.filter((c) => live.some((p) => p.categoryId === c.id)).map((c) => ({ value: c.id, label: c.name })),
+        ...(live.some((p) => !p.categoryId) ? [{ value: 'none', label: 'No category' }] : []),
+      ]
+    : [];
 
   const close = () => {
     setProduct(null);
@@ -264,6 +294,11 @@ export function ProductPicker({
               accessibilityLabel="Search products"
               style={styles.searchInput}
             />
+          </View>
+        )}
+        {!product && categoryOptions.length > 2 && (
+          <View style={styles.pickerChips}>
+            <Chips label="Category" value={category} onChange={setCategory} options={categoryOptions} />
           </View>
         )}
         <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + Spacing.four }]} keyboardShouldPersistTaps="handled">
@@ -395,6 +430,10 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
   },
   searchInput: { flex: 1, minHeight: 44, color: C.text, fontSize: 15 },
+  pickerChips: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
+  dotRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  dotText: { fontSize: 12, fontWeight: '700' },
   list: { paddingHorizontal: Spacing.three, gap: Spacing.two },
   pickRow: {
     flexDirection: 'row',

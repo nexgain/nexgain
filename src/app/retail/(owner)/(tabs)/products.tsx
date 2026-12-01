@@ -2,15 +2,15 @@
 // you type), a filter button (stock level, sort, store, and the stock tools),
 // category chips from the business type picked at sign-up, and a card for
 // each product: photo, name, SKU, a red "Low stock" tag, and the stock number.
-import { router, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BarcodeScanner } from '@/systems/retail/components/barcode-scanner';
 import { shareLabels } from '@/systems/retail/components/owner/barcode-labels';
-import { Panel, Pill } from '@/systems/retail/components/owner/retail-ui';
-import { Chips, ProductPhoto, StockIcons } from '@/systems/retail/components/owner/stock-ui';
+import { Panel } from '@/systems/retail/components/owner/retail-ui';
+import { Chips, ProductPhoto, StockDot, StockIcons } from '@/systems/retail/components/owner/stock-ui';
 import { ActionRow, Button, EmptyState, Icon, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { formatMoney } from '@/data/payroll';
@@ -18,7 +18,9 @@ import { hasManyStores, useCategories, useStores } from '@/systems/retail/data/r
 import {
   findBarcode,
   matchingVariants,
+  productColour,
   productSku,
+  sizesText,
   productStatus,
   productStock,
   searchProducts,
@@ -50,6 +52,13 @@ export default function ProductsScreen() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>(ALL);
   const [status, setStatus] = useState<StatusFilter>('all');
+  // Opened from Home's "See all" low stock alerts: show the low stock ones.
+  const { low } = useLocalSearchParams<{ low?: string }>();
+  const [seenLow, setSeenLow] = useState<string | undefined>(undefined);
+  if (low !== seenLow) {
+    setSeenLow(low);
+    if (low) setStatus('low');
+  }
   const [sort, setSort] = useState<StockSort>('name');
   const [store, setStore] = useState<string>(ALL);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -60,7 +69,7 @@ export default function ProductsScreen() {
   const statusOf = (p: Product) => productStatus(levels, p, storeId);
   const filtered = sortProducts(
     searchProducts(products, query).filter(
-      (p) => (category === ALL || (category === 'none' ? !p.categoryId : p.categoryId === category)) && (status === 'all' || statusOf(p) === status),
+      (p) => (category === ALL || (category === 'none' ? !p.categoryId : p.categoryId === category)) && (status === 'all' || (status === 'low' ? statusOf(p) !== 'ok' : statusOf(p) === status)),
     ),
     sort,
     levels,
@@ -74,7 +83,7 @@ export default function ProductsScreen() {
     const found = findBarcode(products, code);
     if (found) {
       setMessage(null);
-      router.push({ pathname: '/retail/stock-item/[id]', params: { id: found.product.id, variant: found.variant.id } } as Href);
+      router.push({ pathname: '/retail/stock-item/[id]', params: { id: found.product.id, ...(found.variant && found.product.variants.length > 1 ? { variant: found.variant.id } : {}) } } as Href);
     } else {
       router.push({ pathname: '/retail/product/[id]', params: { id: 'new', barcode: code } } as Href);
     }
@@ -82,9 +91,10 @@ export default function ProductsScreen() {
 
   async function printLabels() {
     setFiltersOpen(false);
-    const labels = filtered.flatMap((p) =>
-      p.variants.map((v) => ({ name: p.name, option: variantLabel(v), price: p.sellPrice !== null ? formatMoney(p.sellPrice) : '', barcode: v.barcode })),
-    );
+    // One label per product: its one barcode covers every size.
+    const labels = filtered
+      .filter((p) => p.barcode)
+      .map((p) => ({ name: p.name, option: sizesText(p), price: p.sellPrice !== null ? formatMoney(p.sellPrice) : '', barcode: p.barcode }));
     if (labels.length === 0) return setMessage('No products to print labels for.');
     try {
       await shareLabels(labels);
@@ -132,6 +142,26 @@ export default function ProductsScreen() {
         </Pressable>
       </View>
 
+      {/* Low stock filter: orange and red products (at or below their low stock level). */}
+      <View style={styles.stockFilter}>
+        <Pressable
+          onPress={() => setStatus('all')}
+          accessibilityRole="button"
+          accessibilityState={{ selected: status !== 'low' }}
+          style={({ pressed }) => [styles.stockChip, status !== 'low' && styles.stockChipOn, pressed && styles.pressed]}>
+          <Text style={[styles.stockChipText, status !== 'low' && styles.stockChipTextOn]}>All ({products.length})</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setStatus(status === 'low' ? 'all' : 'low')}
+          accessibilityRole="button"
+          accessibilityState={{ selected: status === 'low' }}
+          accessibilityLabel={`Low stock, ${lowCount} product${lowCount === 1 ? '' : 's'}`}
+          style={({ pressed }) => [styles.stockChip, status === 'low' && styles.lowChipOn, pressed && styles.pressed]}>
+          <Icon name={WARNING} color={status === 'low' ? C.onAccent : lowCount > 0 ? C.danger : C.textSecondary} size={14} />
+          <Text style={[styles.stockChipText, lowCount > 0 && styles.lowChipText, status === 'low' && styles.stockChipTextOn]}>Low stock ({lowCount})</Text>
+        </Pressable>
+      </View>
+
       <Chips
         label="Category"
         value={category}
@@ -139,18 +169,9 @@ export default function ProductsScreen() {
         options={[{ value: ALL, label: 'All' }, ...categories.map((c) => ({ value: c.id, label: c.name })), ...(products.some((p) => !p.categoryId) ? [{ value: 'none', label: 'No category' }] : [])]}
       />
 
-      {lowCount > 0 && status === 'all' && (
-        <Pressable onPress={() => setStatus('low')} accessibilityRole="button" style={({ pressed }) => [styles.lowBanner, pressed && styles.pressed]}>
-          <Icon name={WARNING} color={C.danger} size={16} />
-          <Text style={styles.lowText}>
-            {lowCount} product{lowCount === 1 ? ' is' : 's are'} low or out of stock
-          </Text>
-          <Text style={styles.lowLink}>Show</Text>
-        </Pressable>
-      )}
-      {status !== 'all' && (
+      {status === 'out' && (
         <Pressable onPress={() => setStatus('all')} accessibilityRole="button" style={styles.clear}>
-          <Text style={styles.lowLink}>Showing {status === 'low' ? 'low stock' : 'out of stock'} only · Show all</Text>
+          <Text style={styles.lowLink}>Showing out of stock only · Show all</Text>
         </Pressable>
       )}
       {message && (
@@ -177,7 +198,7 @@ export default function ProductsScreen() {
             const st = statusOf(p);
             const sku = productSku(p);
             // Searching: the sizes / colours that match, with their stock; tapping opens the first of them.
-            const hits = query.trim() ? matchingVariants([p.name, p.sku, p.brand], p.variants, query) : [];
+            const hits = query.trim() ? matchingVariants([p.name, p.sku, p.barcode, p.brand], p.variants, query) : [];
             const sized = hits.filter((v) => variantLabel(v));
             const focus = hits.length > 0 && hits.length < p.variants.length ? hits[0].id : undefined;
             return (
@@ -202,7 +223,7 @@ export default function ProductsScreen() {
                       {sized.length > 4 ? ` · +${sized.length - 4} more` : ''}
                     </Text>
                   )}
-                  {st !== 'ok' && <Pill label={st === 'out' ? 'Out of stock' : 'Low stock'} tone="danger" icon={WARNING} />}
+                  <StockDot colour={productColour(levels, p, storeId)} quantity={qty} showLabel />
                 </View>
                 <View style={styles.qtyBox}>
                   <Text style={[styles.qty, st === 'out' && styles.qtyOut]}>{qty}</Text>
@@ -294,8 +315,23 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
   },
   filterButtonOn: { backgroundColor: C.accent, borderColor: C.accent },
-  lowBanner: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, padding: Spacing.three - 4, borderRadius: Radius.medium, backgroundColor: C.dangerSoft },
-  lowText: { flex: 1, color: C.text, fontSize: 14, fontWeight: '600' },
+  stockFilter: { flexDirection: 'row', gap: Spacing.two },
+  stockChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: Spacing.three - 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+  },
+  stockChipOn: { backgroundColor: C.accent, borderColor: C.accent },
+  lowChipOn: { backgroundColor: C.danger, borderColor: C.danger },
+  stockChipText: { color: C.text, fontSize: 14, fontWeight: '600' },
+  lowChipText: { color: C.danger },
+  stockChipTextOn: { color: C.onAccent },
   lowLink: { color: C.accent, fontSize: 14, fontWeight: '700' },
   clear: { paddingVertical: 4 },
   message: { color: C.warning, fontSize: 14, fontWeight: '600' },

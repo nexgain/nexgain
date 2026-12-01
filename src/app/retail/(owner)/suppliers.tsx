@@ -2,7 +2,10 @@
 // orders from. "Connected" means NexGain can send them orders (they have an
 // email address). Each card shows the contact, how long deliveries take and
 // what they supply, with buttons to order, call, email or edit.
-import { router, type Href } from 'expo-router';
+// Opened as /retail/suppliers?add=1&back=1 from New Order's "Add supplier":
+// the Add form opens straight away, and saving goes back to the order.
+// Every supplier needs an email address: orders are sent there.
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -13,12 +16,13 @@ import { Button, EmptyState, goBack, OwnerScreen, PageHeader } from '@/systems/r
 import { Colors as C, Spacing } from '@/constants/theme';
 import { deleteSupplier, isConnected, saveSupplier, useProducts, useSuppliers, type Supplier, type SupplierDraft } from '@/systems/retail/data/stock';
 
-const EMPTY: SupplierDraft = { id: null, name: '', contactName: '', phone: '', email: '', website: '', notes: '', leadTimeDays: 7 };
+const EMPTY: SupplierDraft = { id: null, name: '', contactName: '', phone: '', email: '', website: '', notes: '', address: '', leadTimeDays: 7 };
 
 export default function SuppliersScreen() {
+  const params = useLocalSearchParams<{ add?: string; back?: string }>();
   const suppliers = useSuppliers();
   const products = useProducts().filter((p) => !p.archived);
-  const [draft, setDraft] = useState<SupplierDraft | null>(null);
+  const [draft, setDraft] = useState<SupplierDraft | null>(() => (params.add ? EMPTY : null));
   const [deleting, setDeleting] = useState<Supplier | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -26,15 +30,19 @@ export default function SuppliersScreen() {
 
   async function save() {
     if (!draft) return;
+    if (!draft.name.trim()) return setMessage({ tone: 'error', text: 'Enter the supplier’s business name.' });
+    if (!isConnected(draft)) return setMessage({ tone: 'error', text: 'Enter the supplier’s email address. Your orders are sent there.' });
     setBusy(true);
     const r = await saveSupplier(draft);
     setBusy(false);
     if ('error' in r) return setMessage({ tone: 'error', text: r.error });
-    setMessage({ tone: 'ok', text: `${r.supplier.name} saved${isConnected(r.supplier) ? ' and connected' : ''}.` });
+    // Opened from New Order: back to the order, with this supplier chosen.
+    if (params.back && !draft.id) return goBack('/retail/orders' as Href);
+    setMessage({ tone: 'ok', text: `${r.supplier.name} saved.` });
     setDraft(null);
   }
 
-  const field = (key: 'name' | 'contactName' | 'phone' | 'email' | 'website' | 'notes', placeholder: string, extra: Partial<ComponentProps<typeof TextInput>> = {}) => (
+  const field = (key: 'name' | 'contactName' | 'phone' | 'email' | 'website' | 'notes' | 'address', placeholder: string, extra: Partial<ComponentProps<typeof TextInput>> = {}) => (
     <TextInput
       value={draft?.[key] ?? ''}
       onChangeText={(v) => setDraft((d) => (d ? { ...d, [key]: v } : d))}
@@ -67,9 +75,10 @@ export default function SuppliersScreen() {
           <Text style={styles.formTitle}>{draft.id ? 'Edit Supplier' : 'Add a Supplier'}</Text>
           {field('name', 'Business name, e.g. Apparel Manufacturing Co.', { maxLength: 100 })}
           {field('contactName', 'Contact person (optional)', { maxLength: 100 })}
-          {field('email', 'Email (to send orders to)', { keyboardType: 'email-address', autoCapitalize: 'none', maxLength: 200 })}
+          {field('email', 'Email (required: orders are sent here)', { keyboardType: 'email-address', autoCapitalize: 'none', autoCorrect: false, maxLength: 200 })}
           {field('phone', 'Phone (optional)', { keyboardType: 'phone-pad', maxLength: 40 })}
           {field('website', 'Website (optional)', { autoCapitalize: 'none', maxLength: 200 })}
+          {field('address', 'Address (optional)', { multiline: true, maxLength: 300 })}
           <View style={styles.leadRow}>
             <View style={styles.flex}>
               <Text style={styles.label}>Delivery time (days)</Text>
@@ -78,13 +87,13 @@ export default function SuppliersScreen() {
             <QuantityBox value={draft.leadTimeDays} onChange={(leadTimeDays) => setDraft((d) => (d ? { ...d, leadTimeDays } : d))} label="delivery days" />
           </View>
           {field('notes', 'Notes, e.g. account number or minimum order (optional)', { multiline: true, maxLength: 1000 })}
-          <Text style={stockStyles.muted}>With an email address, the supplier is Connected: orders you place are emailed to them from your email.</Text>
+          <Text style={stockStyles.muted}>Orders you send open in your own email app, addressed to this email, with the purchase order PDF attached.</Text>
           <View style={styles.buttons}>
             <View style={styles.flex}>
-              <Button fill label="Cancel" variant="secondary" onPress={() => setDraft(null)} />
+              <Button fill label="Cancel" variant="secondary" onPress={() => (params.back && !draft.id ? goBack('/retail/orders' as Href) : setDraft(null))} />
             </View>
             <View style={styles.flex}>
-              <Button fill label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={busy || !draft.name.trim()} />
+              <Button fill label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={busy || !draft.name.trim() || !draft.email.trim()} />
             </View>
           </View>
         </Panel>
@@ -110,6 +119,7 @@ export default function SuppliersScreen() {
               <Text style={stockStyles.muted}>
                 {[s.contactName, s.email, s.phone].filter(Boolean).join(' · ') || 'No contact details yet.'}
               </Text>
+              {s.address ? <Text style={stockStyles.muted}>{s.address}</Text> : null}
               <Text style={stockStyles.muted}>
                 Delivers in about {s.leadTimeDays} day{s.leadTimeDays === 1 ? '' : 's'} · {theirs.length} product{theirs.length === 1 ? '' : 's'}
                 {theirs.length > 0 ? `: ${theirs.slice(0, 3).map((p) => p.name).join(', ')}${theirs.length > 3 ? '…' : ''}` : ''}

@@ -3,6 +3,7 @@
 // prices, margins or suppliers (only the owner sees those).
 import { createStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
+import { lookupBarcode } from '@/systems/retail/data/stock';
 
 export type StaffVariant = {
   id: string;
@@ -18,6 +19,8 @@ export type StaffProduct = {
   id: string;
   name: string;
   sku: string;
+  /** The product's barcode (one for all its sizes). */
+  barcode: string;
   brand: string;
   category: string;
   sellPrice: number | null;
@@ -42,7 +45,7 @@ export async function loadStaffCatalogue() {
     return;
   }
   staffCatalogueStore.set(
-    ((data ?? []) as StaffProduct[]).map((p) => ({ ...p, sellPrice: p.sellPrice === null ? null : Number(p.sellPrice), variants: p.variants ?? [] })),
+    ((data ?? []) as StaffProduct[]).map((p) => ({ ...p, barcode: p.barcode ?? '', sellPrice: p.sellPrice === null ? null : Number(p.sellPrice), variants: p.variants ?? [] })),
   );
   staffCatalogueLoadStore.set('ready');
 }
@@ -51,16 +54,12 @@ export async function loadStaffCatalogue() {
 export const staffStock = (v: StaffVariant, storeId?: string | null) =>
   storeId === undefined ? Object.values(v.stock).reduce((a, b) => a + b, 0) : (v.stock[storeId ?? ''] ?? 0);
 
-/** The product and variant for a barcode (or SKU). */
+/**
+ * The product (and size) for a scanned code. The product's barcode gives the
+ * product with no size chosen (unless it has only one): staff pick the size.
+ */
 export function findStaffBarcode(products: StaffProduct[], code: string) {
-  const c = code.trim();
-  if (!c) return null;
-  for (const product of products) {
-    const variant = product.variants.find((v) => v.barcode === c || (v.sku && v.sku.toLowerCase() === c.toLowerCase()));
-    if (variant) return { product, variant };
-    if (product.sku && product.sku.toLowerCase() === c.toLowerCase() && product.variants[0]) return { product, variant: product.variants[0] };
-  }
-  return null;
+  return lookupBarcode(products, code);
 }
 
 /** Products matching every word of the search (name, brand, SKU, barcode, size, colour). */
@@ -68,7 +67,7 @@ export function searchStaffProducts(products: StaffProduct[], query: string) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return products;
   return products.filter((p) => {
-    const text = [p.name, p.sku, p.brand, p.category, ...p.variants.flatMap((v) => [v.sku, v.barcode, v.size, v.colour])].join(' ').toLowerCase();
+    const text = [p.name, p.sku, p.barcode, p.brand, p.category, ...p.variants.flatMap((v) => [v.sku, v.barcode, v.size, v.colour])].join(' ').toLowerCase();
     return words.every((w) => text.includes(w));
   });
 }

@@ -66,6 +66,9 @@ export const OWNER_TYPES = {
   // see 20261129000000_hospitality_invoices.sql). The customer is only emailed when the owner taps.
   invoice_overdue: { category: 'Finance', icon: ICONS.dollar, tone: 'red', actions: ['Open invoice', 'Send reminder email'] },
   stock_low: { category: 'System', icon: ICONS.box, tone: 'amber', actions: ['Reorder stock'] },
+  // NexGain Retail only: a supplier's invoice arrived, is due soon or is overdue
+  // (see 20261202000100_retail_supplier_invoices.sql and the retail-invoices function).
+  supplier_invoice: { category: 'Finance', icon: ICONS.document, tone: 'blue', actions: ['Open supplier invoice'] },
   // Urgent findings from the AI health check (see src/data/ai-insights.ts).
   ai_alert_finance: { category: 'Finance', icon: ICONS.sparkles, tone: 'blue', actions: ['Open AI Assistant'] },
   ai_alert_jobs: { category: 'Jobs', icon: ICONS.sparkles, tone: 'blue', actions: ['Open AI Assistant'] },
