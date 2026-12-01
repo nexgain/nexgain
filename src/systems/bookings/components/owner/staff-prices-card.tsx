@@ -2,19 +2,28 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SaveNote } from '@/systems/bookings/components/owner/booking-ui';
-import { Checkbox, TextField } from '@/systems/bookings/components/owner/form';
+import { Checkbox, FormField, TextField } from '@/systems/bookings/components/owner/form';
+import { Segmented } from '@/systems/bookings/components/owner/invoices-ui';
 import { Card, OwnerIcons } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
 import { formatDuration } from '@/systems/bookings/data/booking-time';
 import {
   currencyCode,
+  currencySymbol,
+  depositExample,
+  depositRuleFor,
+  depositRuleText,
   doesService,
   formatPrice,
+  parseDepositText,
   priceKey,
+  setStaffDeposit,
   setStaffService,
   sortedServices,
   useBookingServices,
+  useBookingSettings,
   useStaffPrices,
+  type StaffDepositType,
   type BookingService,
   type BookingStaff,
 } from '@/systems/bookings/data/bookings';
@@ -42,31 +51,139 @@ export function StaffPricesCard({ person, mine = false }: { person: BookingStaff
   const ticked = services.filter((s) => doesService(person.id, s.id, prices)).length;
 
   return (
-    <Card title={mine ? 'My Services & Prices' : 'Services & Prices'} icon={OwnerIcons.money}>
+    <>
+      <Card title={mine ? 'My Services & Prices' : 'Services & Prices'} icon={OwnerIcons.money}>
+        <Text style={styles.muted}>
+          {mine ? 'Tick the services you do and set your price.' : `Tick the services ${first} does and set ${person.isOwner ? 'your' : 'their'} price.`} Leave a price blank
+          to use the usual price. Customers only see the ticked services when they pick {mine || person.isOwner ? 'you' : first}.
+        </Text>
+        {services.length === 0 ? (
+          <Text style={styles.muted}>There are no services yet. {mine ? 'Ask the owner to add them' : 'Add them'} in Services & Prices.</Text>
+        ) : (
+          <>
+            {ticked === 0 && (
+              <Text style={styles.warn}>{mine ? 'You don’t' : `${first} doesn’t`} do any services yet, so customers can’t book {mine ? 'you' : 'them'}.</Text>
+            )}
+            {services.map((s, i) => (
+              <ServiceRow
+                key={s.id}
+                service={s}
+                person={person}
+                does={doesService(person.id, s.id, prices)}
+                own={prices.get(priceKey(person.id, s.id)) ?? null}
+                first={i === 0}
+                onDone={setMessage}
+              />
+            ))}
+          </>
+        )}
+        <SaveNote message={message} />
+      </Card>
+      <StaffDepositCard person={person} mine={mine} />
+    </>
+  );
+}
+
+/**
+ * A person's own deposit: the business default, or their own flat amount or
+ * percentage. Customers who book this person pay it (see private.staff_deposit).
+ */
+function StaffDepositCard({ person, mine }: { person: BookingStaff; mine: boolean }) {
+  const settings = useBookingSettings();
+  const services = sortedServices(useBookingServices()).filter((s) => s.active);
+  const prices = useStaffPrices();
+  const [choice, setChoice] = useState<StaffDepositType | null>(null);
+  const [text, setText] = useState<string | null>(null);
+  const [message, setMessage] = useState<Note | null>(null);
+  const [busy, setBusy] = useState(false);
+  const type = choice ?? person.depositType;
+  const first = person.name.split(' ')[0];
+  const business = settings ? { depositType: settings.depositType, depositValue: settings.depositValue } : { depositType: 'none' as const, depositValue: 0 };
+
+  // A live example with one of their own services, at their price.
+  const priceFor = (s: BookingService) => prices.get(priceKey(person.id, s.id)) ?? s.price;
+  const sample = services.find((s) => doesService(person.id, s.id, prices) && priceFor(s) !== null) ?? null;
+  const typed = text === null || type === 'default' ? null : parseDepositText(text, type);
+  const rule =
+    type === 'default'
+      ? business
+      : typed && 'value' in typed
+        ? { depositType: type, depositValue: typed.value }
+        : depositRuleFor(person.depositType === type ? person : null, business);
+  const showExample = type === 'default' || person.depositType === type || (!!typed && 'value' in typed);
+  const example = sample && showExample ? depositExample(sample.name, priceFor(sample)!, rule) : null;
+
+  async function store(depositType: StaffDepositType, value: number) {
+    setBusy(true);
+    const error = await setStaffDeposit(person.id, depositType, value);
+    setBusy(false);
+    if (error) return setMessage({ tone: 'error', text: error });
+    setChoice(null);
+    setText(null);
+    setMessage({
+      tone: 'ok',
+      text: depositType === 'default' ? 'Saved: using the business deposit.' : `Saved: ${depositRuleText({ depositType, depositValue: value })} deposit.`,
+    });
+  }
+
+  function pick(next: StaffDepositType) {
+    setText(null);
+    setMessage(null);
+    if (next === 'default') {
+      setChoice(null);
+      if (person.depositType !== 'default') store('default', 0);
+      return;
+    }
+    // Already had their own amount: keep it (a % can't go over 100).
+    if (person.depositType !== 'default') {
+      store(next, next === 'percent' ? Math.min(person.depositValue, 100) : person.depositValue);
+      return;
+    }
+    // No amount yet: wait for them to type one.
+    setChoice(next);
+    setMessage({ tone: 'ok', text: next === 'percent' ? 'Now type the percentage below.' : 'Now type the amount below.' });
+  }
+
+  function saveAmount() {
+    if (type === 'default' || text === null) return;
+    const checked = parseDepositText(text, type);
+    if ('error' in checked) return setMessage({ tone: 'error', text: checked.error });
+    if (checked.value === person.depositValue && type === person.depositType) return setText(null);
+    store(type, checked.value);
+  }
+
+  const shown = text ?? (type !== 'default' && person.depositType === type ? String(person.depositValue) : '');
+
+  return (
+    <Card title={mine ? 'My Deposit' : 'Deposit'} icon={OwnerIcons.wallet}>
       <Text style={styles.muted}>
-        {mine ? 'Tick the services you do and set your price.' : `Tick the services ${first} does and set ${person.isOwner ? 'your' : 'their'} price.`} Leave a price blank
-        to use the usual price. Customers only see the ticked services when they pick {mine || person.isOwner ? 'you' : first}.
+        The deposit customers pay when they book {mine || person.isOwner ? 'you' : first}. Business default: {depositRuleText(business)}.
       </Text>
-      {services.length === 0 ? (
-        <Text style={styles.muted}>There are no services yet. {mine ? 'Ask the owner to add them' : 'Add them'} in Services & Prices.</Text>
-      ) : (
-        <>
-          {ticked === 0 && (
-            <Text style={styles.warn}>{mine ? 'You don’t' : `${first} doesn’t`} do any services yet, so customers can’t book {mine ? 'you' : 'them'}.</Text>
-          )}
-          {services.map((s, i) => (
-            <ServiceRow
-              key={s.id}
-              service={s}
-              person={person}
-              does={doesService(person.id, s.id, prices)}
-              own={prices.get(priceKey(person.id, s.id)) ?? null}
-              first={i === 0}
-              onDone={setMessage}
-            />
-          ))}
-        </>
+      <Segmented
+        options={[
+          { value: 'default', label: 'Use business default' },
+          { value: 'fixed', label: `Flat amount (${currencySymbol()})` },
+          { value: 'percent', label: 'Percentage (%)' },
+        ]}
+        value={type}
+        onChange={(next) => !busy && pick(next)}
+      />
+      {type !== 'default' && (
+        <FormField label={type === 'percent' ? 'Deposit (% of the price, 1 to 100)' : `Deposit amount (${currencyCode()})`}>
+          <TextField
+            value={shown}
+            onChangeText={setText}
+            onBlur={saveAmount}
+            onSubmitEditing={saveAmount}
+            placeholder={type === 'percent' ? 'e.g. 25' : 'e.g. 20 or 12.50'}
+            keyboardType="decimal-pad"
+            returnKeyType="done"
+            maxLength={12}
+            accessibilityLabel={type === 'percent' ? 'Deposit percentage' : 'Deposit amount'}
+          />
+        </FormField>
       )}
+      {example && <Text style={styles.example}>{example}</Text>}
       <SaveNote message={message} />
     </Card>
   );
@@ -164,4 +281,5 @@ const styles = StyleSheet.create({
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   flex: { flex: 1 },
   input: { width: 104 },
+  example: { color: C.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
 });

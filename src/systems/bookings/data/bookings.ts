@@ -61,7 +61,12 @@ export type BookingStaff = {
   hoursRequestedAt: string | null;
   /** The hours they asked for (null with a request = "the opening hours"). */
   requestedHours: StaffDay[] | null;
+  /** Their own deposit: 'default' = the business's (Bookings Settings › Deposits), or their own flat amount / %. */
+  depositType: StaffDepositType;
+  depositValue: number;
 };
+
+export type StaffDepositType = 'default' | 'fixed' | 'percent';
 
 export type BookingService = {
   id: string;
@@ -188,6 +193,8 @@ type StaffRow = {
   sort: number;
   requested_hours?: StaffDay[] | null;
   hours_requested_at?: string | null;
+  deposit_type?: StaffDepositType | null;
+  deposit_value?: number | string | null;
 };
 
 const daysOf = (v: unknown): StaffDay[] | null =>
@@ -271,6 +278,8 @@ const staffFromRow = (r: StaffRow): BookingStaff => ({
   sort: r.sort,
   hoursRequestedAt: r.hours_requested_at ?? null,
   requestedHours: daysOf(r.requested_hours),
+  depositType: r.deposit_type ?? 'default',
+  depositValue: Number(r.deposit_value ?? 0),
 });
 
 const serviceFromRow = (r: ServiceRow): BookingService => ({
@@ -711,6 +720,12 @@ export function currencyCode(currency = businessStore.get()?.currency) {
   return /^[A-Z]{3}$/.test(code) ? code : 'AUD';
 }
 
+/** "$", "£" or "€": the business's money sign. */
+export function currencySymbol(currency?: string) {
+  const sign = formatPrice(0, { whole: true, currency }).replace(/[\d\s.,]/g, '');
+  return sign || currencyCode(currency);
+}
+
 /** "$40.00", "£40.00" or "$40" (whole: no cents), in the business's currency. */
 export function formatPrice(amount: number, { whole = false, currency }: { whole?: boolean; currency?: string } = {}) {
   const code = currencyCode(currency);
@@ -887,13 +902,75 @@ export async function saveBookingSignup(
 // Deposits and cancellation fees (same rules as the database)
 // ---------------------------------------------------------------------------
 
-/** The deposit for a price: none, a fixed amount (never more than the price) or a percentage. */
-export function depositFor(price: number | null, settings: Pick<BookingSettings, 'depositType' | 'depositValue'>) {
-  const v = settings.depositValue;
-  if (settings.depositType === 'fixed') return Math.round((price === null ? v : Math.min(v, price)) * 100) / 100;
-  if (settings.depositType === 'percent') return Math.round((price ?? 0) * v) / 100;
-  if (settings.depositType === 'full') return price ?? 0;
+type DepositRule = Pick<BookingSettings, 'depositType' | 'depositValue'>;
+
+/**
+ * The deposit for a price: none, a flat amount (any amount, even more than the
+ * price) or a percentage. Worked out in cents so it matches private.deposit_for
+ * in the database (and docs/book/index.html) to the cent.
+ */
+export function depositFor(price: number | null, rule: DepositRule) {
+  const v = Math.max(Number(rule.depositValue) || 0, 0);
+  if (rule.depositType === 'fixed') return Math.round(v * 100) / 100;
+  const priceCents = Math.round((price ?? 0) * 100);
+  if (rule.depositType === 'percent') return Math.round((priceCents * Math.round(Math.min(v, 100) * 100)) / 10000) / 100;
+  if (rule.depositType === 'full') return priceCents / 100;
   return 0;
+}
+
+/** The deposit rule when this person does the work: their own, or the business's. */
+export function depositRuleFor(person: Pick<BookingStaff, 'depositType' | 'depositValue'> | null | undefined, settings: DepositRule): DepositRule {
+  if (person && (person.depositType === 'fixed' || person.depositType === 'percent')) {
+    return { depositType: person.depositType, depositValue: person.depositValue };
+  }
+  return { depositType: settings.depositType, depositValue: settings.depositValue };
+}
+
+/** What's left to pay on the day (never below 0, e.g. when the deposit is more than the price). */
+export const remainingAfterDeposit = (price: number | null, deposit: number) => Math.max(Math.round(((price ?? 0) - deposit) * 100) / 100, 0);
+
+/** "$10.00 flat", "25% of the price" or "No deposit". */
+export function depositRuleText(rule: DepositRule) {
+  if (rule.depositType === 'fixed') return `${formatPrice(rule.depositValue)} flat`;
+  if (rule.depositType === 'percent') return `${Number(rule.depositValue)}% of the price`;
+  if (rule.depositType === 'full') return 'The full price';
+  return 'No deposit';
+}
+
+/** e.g. "A $40.00 Haircut = $10.00 deposit ($30.00 on the day)." */
+export function depositExample(name: string, price: number, rule: DepositRule) {
+  const deposit = depositFor(price, rule);
+  if (deposit <= 0) return `A ${formatPrice(price)} ${name} = no deposit.`;
+  return `A ${formatPrice(price)} ${name} = ${formatPrice(deposit)} deposit (${formatPrice(remainingAfterDeposit(price, deposit))} on the day).`;
+}
+
+/**
+ * Checks a typed deposit: "12.50", "$12.50", "12.5%". Returns the number, or a
+ * friendly message. Only empty, zero, minus, not-a-number and over 100% are refused.
+ */
+export function parseDepositText(text: string, type: 'fixed' | 'percent'): { value: number } | { error: string } {
+  const t = text.trim().replace(/^[$£€]\s*/, '').replace(/\s*%$/, '').replace(/,/g, '');
+  if (!t) return { error: type === 'percent' ? 'Please type a percentage, e.g. 25.' : 'Please type an amount, e.g. 20 or 12.50.' };
+  if (t.startsWith('-')) return { error: 'The deposit can’t be a minus amount.' };
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(t)) return { error: 'Please type numbers only, e.g. 20 or 12.50.' };
+  const value = Math.round(Number(t) * 100) / 100;
+  if (!Number.isFinite(value) || value <= 0) return { error: 'The deposit must be more than 0.' };
+  if (type === 'percent' && value > 100) return { error: 'A percentage can’t be more than 100%.' };
+  if (value > 99_999_999) return { error: 'That amount is too big. Please check it.' };
+  return { value };
+}
+
+/** A staff member's own deposit ('default' = use the business's). Staff can set their own; the owner anyone's. */
+export async function setStaffDeposit(staffId: string, depositType: StaffDepositType, depositValue: number): Promise<string | null> {
+  const before = bookingStaffStore.get();
+  const value = depositType === 'default' ? 0 : depositValue;
+  bookingStaffStore.set(before.map((s) => (s.id === staffId ? { ...s, depositType, depositValue: value } : s)));
+  const { error } = await supabase.rpc('booking_set_staff_deposit', { p_staff: staffId, p_type: depositType, p_value: value });
+  if (!error) return null;
+  bookingStaffStore.set(before);
+  if (error.code === 'PGRST202' || error.code === '42883') return 'Staff deposits aren’t set up yet. Run the database file first.';
+  // Our own checks (e.g. "Enter a deposit amount above 0.") are already friendly.
+  return error.code === 'P0001' ? error.message : friendly(error.message);
 }
 
 /** The cancellation fee for a price, if cancelled inside the window. */

@@ -21,6 +21,9 @@ import {
   cleanSlug,
   currencyCode,
   depositFor,
+  depositRuleFor,
+  parseDepositText,
+  remainingAfterDeposit,
   formatPrice,
   priceFor,
   priceKey,
@@ -135,9 +138,35 @@ describe('deposits and cancellation fees', () => {
   it('works out the deposit like the database does', () => {
     expect(depositFor(40, off)).toBe(0);
     expect(depositFor(40, { depositType: 'fixed', depositValue: 15 })).toBe(15);
-    expect(depositFor(10, { depositType: 'fixed', depositValue: 15 })).toBe(10); // never more than the price
+    expect(depositFor(10, { depositType: 'fixed', depositValue: 15 })).toBe(15); // no cap: can be more than the price
+    expect(depositFor(40, { depositType: 'fixed', depositValue: 12.5 })).toBe(12.5);
     expect(depositFor(60, { depositType: 'percent', depositValue: 25 })).toBe(15);
     expect(depositFor(45, { depositType: 'percent', depositValue: 12.5 })).toBe(5.63);
+    expect(depositFor(19.99, { depositType: 'percent', depositValue: 15 })).toBe(3); // 2.9985 -> 3.00
+    expect(depositFor(40, { depositType: 'percent', depositValue: 100 })).toBe(40);
+  });
+  it('uses the staff member’s own deposit, or the business’s', () => {
+    const business = { depositType: 'fixed' as const, depositValue: 10 };
+    expect(depositRuleFor({ depositType: 'default', depositValue: 0 }, business)).toEqual(business);
+    expect(depositRuleFor({ depositType: 'percent', depositValue: 50 }, business)).toEqual({ depositType: 'percent', depositValue: 50 });
+    expect(depositRuleFor({ depositType: 'fixed', depositValue: 30 }, off)).toEqual({ depositType: 'fixed', depositValue: 30 });
+    expect(depositRuleFor(null, business)).toEqual(business);
+  });
+  it('shows what’s left on the day, never below 0', () => {
+    expect(remainingAfterDeposit(40, 10)).toBe(30);
+    expect(remainingAfterDeposit(40, 55)).toBe(0);
+    expect(remainingAfterDeposit(null, 10)).toBe(0);
+  });
+  it('checks typed deposits with friendly messages', () => {
+    expect(parseDepositText('12.50', 'fixed')).toEqual({ value: 12.5 });
+    expect(parseDepositText('$1000', 'fixed')).toEqual({ value: 1000 });
+    expect(parseDepositText('12.5%', 'percent')).toEqual({ value: 12.5 });
+    expect(parseDepositText('100', 'percent')).toEqual({ value: 100 });
+    expect('error' in parseDepositText('', 'fixed')).toBe(true);
+    expect('error' in parseDepositText('0', 'fixed')).toBe(true);
+    expect('error' in parseDepositText('-5', 'fixed')).toBe(true);
+    expect('error' in parseDepositText('ten', 'fixed')).toBe(true);
+    expect('error' in parseDepositText('101', 'percent')).toBe(true);
   });
   it('works out the cancellation fee', () => {
     const fee = { cancellationFeeEnabled: true, cancellationFeeType: 'fixed' as const, cancellationFeeValue: 20 };

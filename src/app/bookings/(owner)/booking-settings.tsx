@@ -21,6 +21,7 @@ import {
   addTimeOff,
   bookingLink,
   cleanSlug,
+  depositRuleText,
   removeTimeOff,
   setOwnerWorks,
   updateBookingSettings,
@@ -273,7 +274,7 @@ export default function BookingSettingsScreen() {
           title={
             settings.depositType === 'none' && !settings.cancellationFeeEnabled
               ? 'No deposit or cancellation fee'
-              : [settings.depositType === 'none' ? null : 'Deposit on', settings.cancellationFeeEnabled ? 'Cancellation fee on' : null].filter(Boolean).join(' · ')
+              : [settings.depositType === 'none' ? null : `Deposit: ${depositRuleText(settings)}`, settings.cancellationFeeEnabled ? 'Cancellation fee on' : null].filter(Boolean).join(' · ')
           }
           subtitle="Take a deposit when customers book, and charge a fee for late cancellations"
           onPress={() => router.navigate('/bookings/deposits')}

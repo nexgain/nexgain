@@ -26,7 +26,7 @@
 import { bookingPageUrl, EMAIL, money, whenText } from '../_shared/booking-mail.ts';
 import { adminDb } from '../_shared/connections.ts';
 import { sendEmail, sendSms } from '../_shared/messaging.ts';
-import { chargeCancellationFee, refundDeposit, takeDeposit } from '../_shared/paymentService.ts';
+import { chargeCancellationFee, PAYMENTS_LIVE, refundDeposit, takeDeposit } from '../_shared/paymentService.ts';
 
 type Db = ReturnType<typeof adminDb>;
 
@@ -116,6 +116,11 @@ function depositLine(view: View) {
   const amount = money(deposit, view.business.currency);
   if (view.paymentStatus === 'refunded') return Number(view.cancellationFee ?? 0) > 0 ? `${amount} paid (the rest refunded)` : `${amount} refunded`;
   if (view.paymentStatus === 'paid') return `${amount} paid`;
+  // Card payments not switched on yet: the deposit is due, and what's left is paid on the day.
+  if (view.paymentStatus === 'pending' && view.status !== 'cancelled') {
+    const rest = Math.max(Math.round((Number(view.price ?? 0) - deposit) * 100) / 100, 0);
+    return `${amount} due (${money(rest, view.business.currency)} remaining on the day)`;
+  }
   return null;
 }
 
@@ -377,7 +382,8 @@ Deno.serve(async (req) => {
       await db.from('bookings').update({ confirm_by: 'both' }).eq('manage_token', booking.token);
       booking = { ...booking, confirmBy: 'both' };
     }
-    if (kind === 'booked' && Number(booking.depositAmount ?? 0) > 0) {
+    // Until card payments are switched on, the deposit stays 'pending' (due, not charged).
+    if (kind === 'booked' && PAYMENTS_LIVE && Number(booking.depositAmount ?? 0) > 0) {
       const paid = await settleDeposit(db, booking, typeof body.paymentToken === 'string' ? body.paymentToken : null);
       if (!paid) return reply(402, { error: 'payment', message: MESSAGES.payment });
       booking = (await rpc(db, 'booking_by_token', { p_token: booking.token })) ?? booking;

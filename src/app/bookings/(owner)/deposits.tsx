@@ -10,8 +10,12 @@ import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import {
   cancellationFeeFor,
   currencyCode,
+  currencySymbol,
+  depositExample,
   depositFor,
   formatPrice,
+  parseDepositText,
+  remainingAfterDeposit,
   updateBookingSettings,
   useBookingServices,
   useBookingSettings,
@@ -22,6 +26,11 @@ const AMOUNT_TYPES = [
   { value: 'fixed', label: 'Fixed amount' },
   { value: 'percent', label: '% of the price' },
 ] as const;
+const depositTypes = () =>
+  [
+    { value: 'fixed', label: `Flat amount (${currencySymbol()})` },
+    { value: 'percent', label: 'Percentage (%)' },
+  ] as const;
 const WINDOW_CHOICES = [1, 2, 4, 6, 12, 24, 48, 72].map((h) => ({ value: h, label: `Less than ${h} hour${h === 1 ? '' : 's'} before` }));
 
 type Message = { tone: 'ok' | 'error'; text: string } | null;
@@ -53,8 +62,20 @@ export default function DepositsScreen() {
     setMessage(error ? { tone: 'error', text: error } : { tone: 'ok', text: 'Saved. Customers see this on your booking page straight away.' });
   }
 
-  /** Saves a typed amount (dollars, or a % up to 100). */
-  async function saveAmount(text: string | null, type: 'fixed' | 'percent', key: 'depositValue' | 'cancellationFeeValue', reset: () => void) {
+  /** Saves the typed deposit (any amount above 0, or a % up to 100). */
+  async function saveDeposit(type: 'fixed' | 'percent') {
+    if (depositText === null) return;
+    const checked = parseDepositText(depositText, type);
+    if ('error' in checked) {
+      setMessage({ tone: 'error', text: checked.error });
+      return;
+    }
+    await save({ depositValue: checked.value });
+    setDepositText(null);
+  }
+
+  /** Saves a typed cancellation fee (dollars, or a % up to 100). */
+  async function saveAmount(text: string | null, type: 'fixed' | 'percent', key: 'cancellationFeeValue', reset: () => void) {
     if (text === null) return;
     const value = parsePriceText(text);
     if (value === undefined || value === null || (type === 'percent' && value > 100)) {
@@ -69,6 +90,10 @@ export default function DepositsScreen() {
   const depositType = settings.depositType === 'percent' ? 'percent' : 'fixed';
   const unit = (type: 'fixed' | 'percent') => (type === 'percent' ? '%' : currencyCode());
   const exampleDeposit = example ? depositFor(example.price, settings) : 0;
+  // The live example while typing: "A $40.00 Haircut = $10.00 deposit ($30.00 on the day)."
+  const typed = depositText === null ? null : parseDepositText(depositText, depositType);
+  const exampleRule: Pick<BookingSettings, 'depositType' | 'depositValue'> = typed && 'value' in typed ? { depositType, depositValue: typed.value } : settings;
+  const exampleLine = example && depositsOn ? depositExample(example.name, example.price!, exampleRule) : null;
   const exampleFee = example ? cancellationFeeFor(example.price, settings) : 0;
 
   return (
@@ -88,31 +113,43 @@ export default function DepositsScreen() {
         </Text>
       </View>
 
-      <Card title="Deposit" icon={OwnerIcons.wallet}>
+      <Card title="Deposits" icon={OwnerIcons.wallet}>
         <SwitchRow
           label="Take a deposit when customers book"
-          hint={depositsOn ? 'Paid by card on your booking page. It comes off the price on the day.' : 'Off: customers book without paying.'}
+          hint={depositsOn ? 'Customers see the deposit before they confirm. It comes off the price on the day.' : 'Off: customers book without a deposit.'}
           value={depositsOn}
-          onChange={(on) => save(on ? { depositType: 'fixed', depositValue: settings.depositValue || 20 } : { depositType: 'none' })}
+          onChange={(on) => {
+            setDepositText(null);
+            save(on ? { depositType: 'fixed', depositValue: settings.depositValue > 0 ? settings.depositValue : 20 } : { depositType: 'none' });
+          }}
         />
         {depositsOn && (
           <>
             <Segmented
-              options={AMOUNT_TYPES}
+              options={depositTypes()}
               value={depositType}
-              onChange={(type) => save({ depositType: type, depositValue: type === 'percent' ? Math.min(settings.depositValue, 100) : settings.depositValue })}
+              onChange={(type) => {
+                setDepositText(null);
+                save({ depositType: type, depositValue: type === 'percent' ? Math.min(settings.depositValue, 100) : settings.depositValue });
+              }}
             />
-            <FormField label={depositType === 'percent' ? 'Deposit (% of the price)' : `Deposit amount (${unit('fixed')})`}>
+            <FormField label={depositType === 'percent' ? 'Deposit (% of the price, 1 to 100)' : `Deposit amount (${currencyCode()})`}>
               <TextField
                 value={depositText ?? String(settings.depositValue)}
                 onChangeText={setDepositText}
-                onBlur={() => saveAmount(depositText, depositType, 'depositValue', () => setDepositText(null))}
+                onBlur={() => saveDeposit(depositType)}
+                onSubmitEditing={() => saveDeposit(depositType)}
                 keyboardType="decimal-pad"
-                maxLength={10}
-                accessibilityLabel="Deposit amount"
+                returnKeyType="done"
+                maxLength={12}
+                accessibilityLabel={depositType === 'percent' ? 'Deposit percentage' : 'Deposit amount'}
               />
             </FormField>
-            {depositType === 'fixed' && <Text style={styles.muted}>Never more than the price of the service.</Text>}
+            {exampleLine && <Text style={styles.example}>{exampleLine}</Text>}
+            <Text style={styles.muted}>
+              {depositType === 'fixed' ? 'Any amount, with cents if you like (e.g. 12.50). ' : 'Any percentage up to 100 (e.g. 12.5). '}
+              This is the business default. Staff can set their own deposit in My Services & Prices.
+            </Text>
           </>
         )}
       </Card>
@@ -166,9 +203,10 @@ export default function DepositsScreen() {
               For {example.name} ({formatPrice(example.price!)}):
             </Text>
             {exampleDeposit > 0 && (
-              <Text style={styles.previewLine}>
-                A deposit of {formatPrice(exampleDeposit)} is paid now to secure your booking. It comes off the price on the day.
-              </Text>
+              <>
+                <Text style={styles.previewLine}>Deposit due today: {formatPrice(exampleDeposit)}</Text>
+                <Text style={styles.previewLine}>Remaining on the day: {formatPrice(remainingAfterDeposit(example.price, exampleDeposit))}</Text>
+              </>
             )}
             {exampleFee > 0 ? (
               <Text style={styles.previewLine}>
@@ -196,4 +234,5 @@ const styles = StyleSheet.create({
   preview: { gap: Spacing.two, padding: Spacing.three, borderRadius: Radius.medium, backgroundColor: C.warningSoft },
   previewTitle: { color: C.text, fontSize: 14, fontWeight: '700' },
   previewLine: { color: C.text, fontSize: 14, lineHeight: 20 },
+  example: { color: C.text, fontSize: 16, lineHeight: 22, fontWeight: '700' },
 });

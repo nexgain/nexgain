@@ -113,6 +113,9 @@
     .plain { background: #f3f4f6; color: var(--text); }
     .solid-danger { background: var(--red); color: #fff; }
     .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 20px; }
+    .deposit-due { border: 2px solid var(--amber, #f59e0b); border-radius: 12px; padding: 12px 16px; margin-top: 14px; font-size: 17px; }
+    .deposit-due div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+    .deposit-due div span:last-child { font-weight: 700; text-align: right; }
     .terms { background: var(--amber-soft); color: #78350f; border-radius: 12px; padding: 12px 14px; margin-top: 14px; font-size: 14px; }
     .terms strong { display: block; margin-bottom: 4px; }
     .terms p { margin: 4px 0 0; }
@@ -376,22 +379,43 @@
       var lo = Math.min.apply(null, list), hi = Math.max.apply(null, list);
       return lo === hi ? money(lo) : 'from ' + money(lo);
     }
-    /** The deposit for a price (same rules as the server): none, fixed (never more than the price) or a percentage. */
-    function depositFor(price) {
-      var d = page && page.deposit;
-      if (!d || d.type === 'none' || !Number(d.value)) return 0;
-      if (d.type === 'fixed') return price === null || price === undefined ? Number(d.value) : Math.min(Number(d.value), Number(price));
-      if (d.type === 'percent') return Math.round(Number(price || 0) * Number(d.value)) / 100;
-      if (d.type === 'full') return Number(price || 0);
+    /**
+     * The deposit when this person does the work (same rules as private.staff_deposit
+     * on the server): their own deposit if they set one, otherwise the business's.
+     * A flat amount can be more than the price (no cap); a percentage is of the price.
+     * Worked out in cents so it matches the server to the cent.
+     */
+    function depositFor(price, staffId) {
+      var person = staffId ? page.staff.filter(function (x) { return x.id === staffId; })[0] : null;
+      var d = (person && person.deposit) || (page && page.deposit);
+      var v = Math.max(Number(d && d.value) || 0, 0);
+      if (!d || d.type === 'none' || !v) return 0;
+      if (d.type === 'fixed') return Math.round(v * 100) / 100;
+      var cents = Math.round(Number(price || 0) * 100);
+      if (d.type === 'percent') return Math.round(cents * Math.round(Math.min(v, 100) * 100) / 10000) / 100;
+      if (d.type === 'full') return cents / 100;
       return 0;
     }
-    /** "$10", or "$10–$13.75" for "Anyone available" with different prices. */
-    function depositText(service, staffId) {
-      if (staffId) return depositFor(priceOf(service, staffId)) ? money(depositFor(priceOf(service, staffId))) : '';
-      var list = staffFor(service).map(function (x) { return depositFor(priceOf(service, x.id)); });
+    /** What's left to pay on the day: the price less the deposit, never below 0. */
+    function remainingFor(price, deposit) {
+      return Math.max(Math.round((Number(price || 0) - deposit) * 100) / 100, 0);
+    }
+    /** "$10", or "$10–$13.75" for "Anyone available" when people differ. f(x) works out one person's amount. */
+    function rangeText(service, staffId, f) {
+      if (staffId) return money(f(staffId));
+      var list = staffFor(service).map(function (x) { return f(x.id); });
+      if (!list.length) return money(0);
       var lo = Math.min.apply(null, list), hi = Math.max.apply(null, list);
-      if (!hi) return '';
       return lo === hi ? money(lo) : money(lo) + '–' + money(hi);
+    }
+    /** The deposit due today ("" with no deposit), and what's left on the day. */
+    function depositText(service, staffId) {
+      var any = staffId ? depositFor(priceOf(service, staffId), staffId) : Math.max.apply(null, [0].concat(staffFor(service).map(function (x) { return depositFor(priceOf(service, x.id), x.id); })));
+      if (!any) return '';
+      return rangeText(service, staffId, function (id) { return depositFor(priceOf(service, id), id); });
+    }
+    function remainingText(service, staffId) {
+      return rangeText(service, staffId, function (id) { var price = priceOf(service, id); return remainingFor(price, depositFor(price, id)); });
     }
     /** "a $20 cancellation fee" / "a cancellation fee of 50% of the price". */
     function feeText(f) {
@@ -401,7 +425,7 @@
     function termsBox(service, staffId, cancelNoticeHours, policyText, fee) {
       var lines = [];
       var dep = service ? depositText(service, staffId) : '';
-      if (dep) lines.push('A deposit of ' + dep + ' is paid now to secure your booking. It comes off the price on the day.');
+      if (dep) lines.push('The deposit secures your booking and comes off the price on the day.');
       if (fee && fee.enabled && Number(fee.value) > 0) {
         lines.push('Cancelling less than ' + fee.hours + ' hours before your ' + words().booking + ': ' + feeText(fee) + (dep ? ', taken from your deposit. Cancel earlier and your deposit is refunded in full.' : '.'));
         lines.push('You can cancel online up to the start of your ' + words().booking + '.');
@@ -521,9 +545,13 @@
       var notes = field('notes', 'Anything we should know? (optional)', 'textarea', { maxlength: 1000 });
       notes[1].value = details.notes;
       var deposit = depositText(pickedService, pickedStaff);
+      // "Anyone available" with different deposits: whoever is free decides it (shown on the confirmation).
+      var depends = !pickedStaff && deposit.indexOf('–') >= 0 ? ' (depends who’s free)' : '';
       var payArea = el('div');
-      if (deposit) window.NexGainPayment.renderCardForm(payArea, deposit);
-      var button = el('button', { class: 'primary', type: 'submit', text: deposit ? 'Pay ' + deposit + ' deposit & book' : 'Confirm booking' });
+      // Card payments aren't switched on yet: the deposit is shown and saved as due, nothing is charged.
+      var paying = !!deposit && window.NexGainPayment.live;
+      if (paying) window.NexGainPayment.renderCardForm(payArea, deposit);
+      var button = el('button', { class: 'primary', type: 'submit', text: paying ? 'Pay ' + deposit + ' deposit & book' : 'Confirm booking' });
       var form = el('form', { novalidate: true, onsubmit: function (e) { e.preventDefault(); confirmBooking(button); } }, [
         summary([
           ['Service', pickedService.name],
@@ -533,6 +561,10 @@
           // "Anyone available" with different prices: the price of whoever is free shows on the confirmation.
           ['Price', pickedStaff || priceText(pickedService, null).indexOf('from') < 0 ? priceText(pickedService, pickedStaff) : priceText(pickedService, null) + ' (depends who’s free)'],
         ]),
+        deposit ? el('div', { class: 'deposit-due' }, [
+          el('div', {}, [el('span', { text: 'Deposit due today' }), el('span', { text: deposit + depends })]),
+          el('div', {}, [el('span', { text: 'Remaining on the day' }), el('span', { text: remainingText(pickedService, pickedStaff) + depends })]),
+        ]) : null,
       ].concat(
         field('name', 'Your name', 'text', { autocomplete: 'name', maxlength: 100, required: true }),
         field('email', 'Email', 'email', { autocomplete: 'email', maxlength: 200, required: true }),
@@ -542,7 +574,7 @@
         [
           errorText ? el('div', { class: 'error', role: 'alert', text: errorText }) : null,
           termsBox(pickedService, pickedStaff, page.cancelNoticeHours, page.cancellationPolicy, page.cancellationFee),
-          deposit ? payArea : null,
+          paying ? payArea : null,
           button,
         ]
       ));
@@ -558,7 +590,7 @@
       if (details.phone && phoneDigits < 6) return enterDetails('Please check your mobile number.');
       if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(details.email)) return enterDetails('Please enter a valid email address.');
       button.disabled = true;
-      var hasDeposit = !!depositText(pickedService, pickedStaff);
+      var hasDeposit = !!depositText(pickedService, pickedStaff) && window.NexGainPayment.live;
       button.textContent = hasDeposit ? 'Paying…' : 'Booking…';
       (hasDeposit ? window.NexGainPayment.confirm() : Promise.resolve({ ok: true, token: null }))
         .then(function (paid) {
@@ -586,7 +618,8 @@
         ['Date', dateOf(b.start, true)],
         ['Time', timeOf(b.start) + ' (' + minutes(b.duration) + ')'],
         ['Price', b.status === 'cancelled' ? '' : money(b.price)],
-        ['Deposit', Number(b.depositAmount) > 0 ? money(b.depositAmount) + (b.paymentStatus === 'paid' ? ' paid' : b.paymentStatus === 'refunded' ? (Number(b.cancellationFee) > 0 ? ' paid (rest refunded)' : ' refunded') : '') : ''],
+        ['Deposit', Number(b.depositAmount) > 0 ? money(b.depositAmount) + (b.paymentStatus === 'paid' ? ' paid' : b.paymentStatus === 'refunded' ? (Number(b.cancellationFee) > 0 ? ' paid (rest refunded)' : ' refunded') : b.paymentStatus === 'pending' ? ' due' : '') : ''],
+        ['Remaining on the day', Number(b.depositAmount) > 0 && b.status !== 'cancelled' ? money(remainingFor(b.price, Number(b.depositAmount))) : ''],
         ['Cancellation fee', Number(b.cancellationFee) > 0 ? money(b.cancellationFee) : ''],
         ['Name', b.customerName],
       ]);
