@@ -3,7 +3,8 @@
 // (with its profit margin), GST, sizes and colours (each combination is its own
 // variant with its own barcode, optional SKU and starting stock), the low
 // stock alert level and, with more than one store, its store.
-// A variant without a barcode gets one made automatically when it's saved.
+// A variant without a barcode gets one made automatically when it's saved, or
+// "No barcode? Create one" makes it straight away and shows its printable label.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
@@ -12,6 +13,7 @@ import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'r
 
 import { BarcodeScanner } from '@/systems/retail/components/barcode-scanner';
 import { FormField, OptionSheet, SwitchRow, TextField } from '@/systems/retail/components/owner/form';
+import { LabelPreview } from '@/systems/retail/components/owner/label-preview';
 import { Chips, ProductPhoto, QuantityBox, StockIcons, stockStyles } from '@/systems/retail/components/owner/stock-ui';
 import { Button, Card, goBack, Icon, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
@@ -22,9 +24,11 @@ import { hasManyStores, useCategories, useRetailType, useStores } from '@/system
 import {
   combineOptions,
   marginPercent,
+  newBarcode,
   productProblem,
   saveProduct,
   saveSupplier,
+  shopBarcodes,
   uploadProductPhoto,
   useProducts,
   useStockLevels,
@@ -107,6 +111,7 @@ export default function ProductEditorScreen() {
   const [sheet, setSheet] = useState<'category' | 'supplier' | null>(null);
   const [newSupplier, setNewSupplier] = useState<string | null>(null);
   const [scanFor, setScanFor] = useState<number | null>(null);
+  const [labelFor, setLabelFor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +139,15 @@ export default function ProductEditorScreen() {
       return { ...d, variants: [...next, ...kept] };
     });
   }
+
+  /** "No barcode? Create one": a new NexGain code that no other product (or variant here) has. */
+  function createBarcode(i: number) {
+    const code = newBarcode([...shopBarcodes(), ...draft.variants.map((v) => v.barcode)]);
+    setVariant(i, { barcode: code, barcodeGenerated: true });
+    setLabelFor(i);
+  }
+
+  const labelVariant = labelFor !== null ? draft.variants[labelFor] : undefined;
 
   const addSize = (s: string) => {
     const v = s.trim().slice(0, 40);
@@ -389,7 +403,7 @@ export default function ProductEditorScreen() {
               <View style={styles.inline}>
                 <TextInput
                   value={v.barcode}
-                  onChangeText={(barcode) => setVariant(i, { barcode })}
+                  onChangeText={(barcode) => setVariant(i, { barcode, barcodeGenerated: false })}
                   placeholder={v.id ? 'Barcode' : 'Barcode (blank = NexGain makes one)'}
                   placeholderTextColor={C.textMuted}
                   autoCapitalize="characters"
@@ -402,6 +416,25 @@ export default function ProductEditorScreen() {
                   <Icon name={StockIcons.barcode} color={C.accent} size={18} />
                 </Pressable>
               </View>
+              {!v.barcode.trim() ? (
+                <Pressable
+                  onPress={() => createBarcode(i)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`No barcode? Create one for ${variantLabel(v) || 'this product'}`}
+                  style={({ pressed }) => [styles.createCode, pressed && styles.pressed]}>
+                  <Icon name={StockIcons.plus} color={C.accent} size={14} />
+                  <Text style={styles.createCodeText}>No barcode? Create one</Text>
+                </Pressable>
+              ) : v.barcodeGenerated ? (
+                <Pressable
+                  onPress={() => setLabelFor(i)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Show the label for ${variantLabel(v) || 'this product'}`}
+                  style={({ pressed }) => [styles.createCode, pressed && styles.pressed]}>
+                  <Icon name={StockIcons.printer} color={C.accent} size={14} />
+                  <Text style={styles.createCodeText}>Code created · View / print label</Text>
+                </Pressable>
+              ) : null}
               <View style={styles.inline}>
                 <TextInput
                   value={v.sku}
@@ -487,8 +520,13 @@ export default function ProductEditorScreen() {
         visible={scanFor !== null}
         title="Scan the product's barcode"
         hint="The barcode the supplier printed on the product or its tag."
-        onScan={(code) => scanFor !== null && setVariant(scanFor, { barcode: code })}
+        onScan={(code) => scanFor !== null && setVariant(scanFor, { barcode: code, barcodeGenerated: false })}
         onClose={() => setScanFor(null)}
+      />
+      <LabelPreview
+        label={labelVariant ? { name: draft.name.trim(), option: variantLabel(labelVariant), price: '', barcode: labelVariant.barcode } : null}
+        note={`Tap ${existing ? 'Save Product' : 'Add Product'} when you’re done so this code is saved to the product.`}
+        onClose={() => setLabelFor(null)}
       />
     </OwnerScreen>
   );
@@ -553,5 +591,7 @@ const styles = StyleSheet.create({
   variantTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   variantName: { color: C.text, fontSize: 15, fontWeight: '700' },
   scan: { width: 44, height: 44, borderRadius: Radius.medium - 2, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft },
+  createCode: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 32 },
+  createCodeText: { color: C.accent, fontSize: 14, fontWeight: '700' },
   remove: { width: 44, height: 44, borderRadius: Radius.medium - 2, alignItems: 'center', justifyContent: 'center', backgroundColor: C.dangerSoft },
 });

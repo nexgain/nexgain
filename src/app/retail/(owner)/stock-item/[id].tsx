@@ -15,6 +15,7 @@ import { shareLabels, type Label } from '@/systems/retail/components/owner/barco
 import { ChangeStock } from '@/systems/retail/components/owner/change-stock';
 import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog';
 import { OptionSheet } from '@/systems/retail/components/owner/form';
+import { LabelPreview } from '@/systems/retail/components/owner/label-preview';
 import { IconSquare, InfoRow, Panel, Pill, Segmented, StatBox, TableHead, retailStyles } from '@/systems/retail/components/owner/retail-ui';
 import { MovementRow, ProductPhoto, QuantityBox, StockIcons, stockStyles } from '@/systems/retail/components/owner/stock-ui';
 import { Button, EmptyState, goBack, Icon, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
@@ -64,6 +65,8 @@ export default function ProductDetailsScreen() {
   const [reorder, setReorder] = useState<Record<string, number>>({});
   const [changing, setChanging] = useState<Variant | null>(null);
   const [labelsOpen, setLabelsOpen] = useState(false);
+  // One size's label on its own, to reprint a lost or damaged one.
+  const [labelOf, setLabelOf] = useState<Variant | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   // When the page was opened: sales are counted back from here.
@@ -367,6 +370,15 @@ export default function ProductDetailsScreen() {
                   {v.barcode}
                   {v.sku ? ` · ${v.sku}` : ''}
                 </Text>
+                <Pressable
+                  onPress={() => setLabelOf(v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Print label for ${variantLabel(v) || product.name}`}
+                  hitSlop={6}
+                  style={({ pressed }) => [styles.labelButton, pressed && styles.pressed]}>
+                  <Icon name={StockIcons.printer} color={C.accent} size={13} />
+                  <Text style={styles.link}>Print label</Text>
+                </Pressable>
               </View>
             ))}
             <Button label="Print barcode labels" variant="secondary" icon={StockIcons.printer} onPress={() => setLabelsOpen(true)} />
@@ -406,6 +418,10 @@ export default function ProductDetailsScreen() {
         value={null}
         onSelect={(choice) => printLabels(choice === LABEL_CHOICES[1])}
         onClose={() => setLabelsOpen(false)}
+      />
+      <LabelPreview
+        label={labelOf ? { name: product.name, option: variantLabel(labelOf), price: '', barcode: labelOf.barcode } : null}
+        onClose={() => setLabelOf(null)}
       />
       <ConfirmDialog
         visible={confirmArchive}
@@ -459,6 +475,7 @@ const styles = StyleSheet.create({
   lineLabel: { color: C.textSecondary, fontSize: 15 },
   lineValue: { color: C.text, fontSize: 15, fontWeight: '600' },
   barcodeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two },
+  labelButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, paddingLeft: Spacing.one },
   archive: { alignItems: 'center', paddingVertical: Spacing.three },
   archiveText: { color: C.danger, fontSize: 15, fontWeight: '600' },
 });

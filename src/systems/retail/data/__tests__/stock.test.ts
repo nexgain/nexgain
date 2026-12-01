@@ -5,11 +5,13 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { canEncode128, code128Codes, code128Svg, code128Widths } from '@/systems/retail/data/code128';
 import { CSV_TEMPLATE, importProducts, parseCsv } from '@/systems/retail/data/csv-import';
-import { labelsHtml } from '@/systems/retail/components/owner/barcode-labels';
+import { labelsHtml, singleLabelHtml } from '@/systems/retail/components/owner/barcode-labels';
 import {
   combineOptions,
   countDifferences,
   findBarcode,
+  matchingVariants,
+  newBarcode,
   marginPercent,
   productProblem,
   productStatus,
@@ -255,5 +257,53 @@ describe('CSV import', () => {
     const { products, problems } = importProducts(parseCsv('Name,Size,Barcode\nTee,S,123\nTee,M,123'));
     expect(products[0].variants.map((v) => v.barcode)).toEqual(['123', '']);
     expect(problems[0]).toMatch(/used twice/);
+  });
+});
+
+describe('Created barcodes ("No barcode? Create one")', () => {
+  it('makes NX and 10 digits, never one already used', () => {
+    const code = newBarcode([]);
+    expect(code).toMatch(/^NX\d{10}$/);
+    expect(canEncode128(code)).toBe(true);
+    // A random source that first gives a taken code, then a free one.
+    const seq = [...Array(10).fill(0), ...Array(10).fill(0.15)];
+    let i = 0;
+    expect(newBarcode(['NX0000000000'], () => seq[i++])).toBe('NX1111111111');
+  });
+
+  it('never looks like a supplier barcode (those are all digits)', () => {
+    for (let n = 0; n < 50; n++) expect(newBarcode([])).not.toMatch(/^\d+$/);
+  });
+
+  it('is found by a scan, like any barcode', () => {
+    const code = newBarcode([]);
+    const product = { id: 'p1', name: 'Tee', sku: '', variants: [{ id: 'v1', size: 'M', colour: 'Black', sku: '', barcode: code }] };
+    expect(findBarcode([product] as never, code)?.variant.id).toBe('v1');
+  });
+
+  it('prints one label with the name, size / colour and the code', () => {
+    const html = singleLabelHtml({ name: 'Classic <Tee>', option: 'M · Black', price: '', barcode: 'NX0123456789' });
+    expect(html).toContain('Classic &lt;Tee&gt;');
+    expect(html).toContain('M · Black');
+    expect(html).toContain('<div class="code">NX0123456789</div>');
+    expect(html).toMatch(/<svg/);
+  });
+});
+
+describe('Search: matching sizes and colours', () => {
+  const variants = [
+    { id: 'a', size: 'S', colour: 'Black', sku: '', barcode: 'NX0000000001' },
+    { id: 'b', size: 'M', colour: 'Black', sku: '', barcode: 'NX0000000002' },
+    { id: 'c', size: 'M', colour: 'White', sku: '', barcode: '9300000000001' },
+  ];
+  it('gives every variant when only the name matches', () => {
+    expect(matchingVariants(['Hoodie'], variants, 'hoodie').map((v) => v.id)).toEqual(['a', 'b', 'c']);
+  });
+  it('narrows to the colour or size typed', () => {
+    expect(matchingVariants(['Hoodie'], variants, 'hoodie black').map((v) => v.id)).toEqual(['a', 'b']);
+    expect(matchingVariants(['Hoodie'], variants, 'white').map((v) => v.id)).toEqual(['c']);
+  });
+  it('gives just the one variant for a typed barcode', () => {
+    expect(matchingVariants(['Hoodie'], variants, 'nx0000000002').map((v) => v.id)).toEqual(['b']);
   });
 });
