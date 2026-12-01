@@ -55,6 +55,18 @@ export default function HospitalityMoreScreen() {
             onPress={() => router.navigate('/hospitality/roster')}
             showDivider
           />
+          <ActionRow
+            icon={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
+            label="Insights"
+            onPress={() => router.navigate('/hospitality/insights')}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'creditcard.fill', android: 'payments', web: 'payments' }}
+            label="Expenses"
+            onPress={() => router.navigate('/hospitality/expenses' as Href)}
+            showDivider
+          />
           {ordering && (
             <>
               <ActionRow

@@ -22,7 +22,7 @@ const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-acc
  * invoices...). A shared screen linking to one of these opens the
  * hospitality home page instead of a "page not found".
  */
-const NOT_IN_HOSPITALITY = ['/invoices', '/job', '/jobs', '/job-report', '/reminders', '/services', '/revenue', '/analytics', '/calendar', '/ai-assistant'];
+const NOT_IN_HOSPITALITY = ['/invoices', '/job', '/jobs', '/job-report', '/reminders', '/services', '/revenue', '/analytics', '/calendar'];
 
 const EMPLOYEE_PAGES = ['/home', '/more', '/my-roster', '/my-invoices', '/paid', '/payslips', '/notifications', '/notification', '/payslip', '/profile', '/account', '/availability', '/qualifications', '/add-qualification', '/super-details', '/contractor-invoice'];
 
@@ -36,6 +36,8 @@ export function systemPath(path: string, system = systemOf(businessStore.get()))
   const [pathname, query = ''] = path.split('?');
   // A shared screen opening one invoice (e.g. from GST): hospitality's own invoice page.
   if (pathname === '/invoices/[id]') return `/hospitality/invoice/[id]${query ? `?${query}` : ''}`;
+  // The AI Assistant is the hospitality AI tab.
+  if (pathname === '/ai-assistant') return `/hospitality/ai${query ? `?${query}` : ''}`;
   if (under(pathname, NOT_IN_HOSPITALITY)) {
     console.warn(`"${pathname}" isn't part of NexGain Hospitality; opening the home page instead.`);
     return under(pathname, ['/job-report']) ? '/hospitality/home' : '/hospitality/dashboard';

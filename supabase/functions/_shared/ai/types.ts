@@ -248,6 +248,9 @@ export type BankAccountInfo = {
 
 export type CardType = 'job' | 'invoice' | 'client' | 'team_member' | 'transaction' | 'insight';
 
+/** Changes the AI can offer to make (NexGain Hospitality). Nothing is saved until the owner taps Yes on the card. */
+export type ActionKind = 'add_menu_item' | 'change_price' | 'add_expense' | 'add_supplier';
+
 /** A small card with real data and buttons that open the real screens. */
 export type ResultCard =
   | { type: 'job'; id: string; title: string; reference: string | null; address: string; startsAt: string; status: string; clientName: string; staffNames: string[] }
@@ -267,6 +270,13 @@ export type ResultCard =
       direction?: 'in' | 'out';
     }
   | { type: 'insight'; id: string; title: string; summary: string; severity: Severity };
+
+/**
+ * A change waiting for the owner (NexGain Hospitality): "Add Chicken Burger –
+ * $18.50?" with Yes / No. Sent beside the result cards. The app makes the
+ * change itself (with the owner's own login) only on Yes.
+ */
+export type ActionCard = { id: string; kind: ActionKind; question: string; details: string[]; payload: Record<string, string | number | null> };
 
 // ---------------------------------------------------------------------------
 // Insights ("business health check")

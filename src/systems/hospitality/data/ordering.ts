@@ -16,7 +16,7 @@
 //     way and Received (labels the owner moves along: the supplier doesn't use
 //     the app). Each can have the supplier's invoice (a photo or PDF, amount,
 //     due date): Unpaid, Overdue or Paid. "Mark as paid" records an expense
-//     (Food & Supplies). Bank payments are never matched to it automatically.
+//     (Ingredients/Food), linked to the supplier. Bank payments are never matched to it automatically.
 // Saved in the hospitality_* tables (supabase/migrations/20261203000000_hospitality_ordering.sql).
 import { useEffect } from 'react';
 
@@ -85,7 +85,7 @@ export type OrderInvoice = {
   dueDate: string | null;
   paid: boolean;
   paidAt: string | null;
-  /** The expense "Mark as paid" recorded (Food & Supplies). */
+  /** The expense "Mark as paid" recorded (Ingredients/Food). */
   expenseId: string | null;
 };
 
@@ -94,7 +94,7 @@ export type InvoiceState = 'none' | 'unpaid' | 'overdue' | 'paid';
 export const INVOICE_STATE_LABELS: Record<InvoiceState, string> = { none: 'No invoice', unpaid: 'Unpaid', overdue: 'Overdue', paid: 'Paid' };
 
 /** The category a paid supplier invoice is recorded under in Transactions. */
-export const SUPPLIER_INVOICE_CATEGORY = 'Food & Supplies';
+export const SUPPLIER_INVOICE_CATEGORY = 'Ingredients/Food';
 
 export type FoodOrderItem = { ingredientId: string | null; productId?: string | null; name: string; unit: Unit; quantity: number };
 
@@ -752,6 +752,11 @@ export async function markOrderInvoicePaid(order: FoodOrder, supplierName: strin
       category: SUPPLIER_INVOICE_CATEGORY,
       description: `Supplier invoice – ${supplierName} (${order.number})`.slice(0, 200),
       receipt_path: inv.path,
+      // Linked to the supplier, so the Expenses page, Insights and the AI know who it was paid to.
+      payee: supplierName.slice(0, 120),
+      supplier_id: order.supplierId,
+      source: 'invoice',
+      payment_method: 'invoice',
       updated_at: now.toISOString(),
     })
     .select('id')

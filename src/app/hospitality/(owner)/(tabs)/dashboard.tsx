@@ -1,5 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { InsightsPreviewCard } from '@/systems/hospitality/components/owner/insights-preview';
+
 import { ActionRow, Card, EmptyState, OwnerIcons, OwnerScreen, PageHeader, StatCard, StatGrid } from '@/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
@@ -11,6 +13,7 @@ import { MenuIcons, MenuItemRow } from '@/systems/hospitality/components/owner/m
 import { MoneyInsightsCard } from '@/systems/hospitality/components/owner/money-cards';
 import { invoiceAmounts, paidInvoicesIn } from '@/systems/hospitality/data/invoice-status';
 import { useMenuItems, useSales } from '@/systems/hospitality/data/menu';
+import { useInsightsAutoRefresh } from '@/systems/hospitality/data/insights-refresh';
 import { orderCounts, useFoodOrders, useHasOrdering } from '@/systems/hospitality/data/ordering';
 import { addDays, dateKey, isSpecialNow, itemSales, salesIn, salesPeriods, salesTotals, specialEnded } from '@/systems/hospitality/data/sales-stats';
 
@@ -54,6 +57,8 @@ export default function HospitalityDashboard() {
   // Restaurants and cafes: orders to suppliers instead of "This week".
   const ordering = useHasOrdering();
   const counts = orderCounts(useFoodOrders());
+  // The AI's insights: refreshed when new sales or expenses come in (and daily on the server).
+  useInsightsAutoRefresh();
 
   return (
     <OwnerScreen>
@@ -102,6 +107,9 @@ export default function HospitalityDashboard() {
       </Card>
 
       {/* Card payouts vs sales, delivery share, card fees, overdue invoices. */}
+      {/* A preview of what the AI found; tap it to open the full Insights page. */}
+      <InsightsPreviewCard />
+
       <MoneyInsightsCard feed={feed} />
 
       <Card title="Best sellers this week" icon={MenuIcons.trophy}>

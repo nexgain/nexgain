@@ -46,6 +46,24 @@ export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
           match: ['/sales', '/sale/', '/record-sale', '/end-of-day'],
         },
         {
+          label: 'AI',
+          icon: { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' },
+          href: '/hospitality/ai',
+          match: ['/ai'],
+        },
+        {
+          label: 'Insights',
+          icon: { ios: 'lightbulb.fill', android: 'lightbulb', web: 'lightbulb' },
+          href: '/hospitality/insights',
+          match: ['/insights'],
+        },
+        {
+          label: 'Expenses',
+          icon: { ios: 'creditcard.fill', android: 'payments', web: 'payments' },
+          href: '/hospitality/expenses' as Href,
+          match: ['/expenses'],
+        },
+        {
           label: 'Roster',
           icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
           href: '/hospitality/roster',

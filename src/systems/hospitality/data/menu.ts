@@ -34,7 +34,24 @@ export type MenuItem = {
   sort: number;
 };
 
-export type SaleSource = 'sale' | 'day' | 'import';
+/**
+ * Where a sale came from. Every sale lives in the one menu_sales table, so the
+ * Sales tab, Dashboard, Expenses page (profit) and the AI all count it:
+ *   sale / day / import: recorded in the app
+ *   pos:    the card machine / POS (coming)
+ *   stripe: card payments taken through NexGain (coming)
+ *   online: online orders (coming)
+ */
+export type SaleSource = 'sale' | 'day' | 'import' | 'pos' | 'stripe' | 'online';
+
+export const SALE_SOURCE_LABEL: Record<SaleSource, string> = {
+  sale: 'Sale',
+  day: 'End of day',
+  import: 'Imported',
+  pos: 'Card machine',
+  stripe: 'Card payment',
+  online: 'Online order',
+};
 
 export type SaleLine = {
   menuItemId: string | null;

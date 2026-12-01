@@ -7,7 +7,7 @@ import { Button, Card, goBack, OwnerScreen, PageHeader } from '@/components/owne
 import { Colors as C, Spacing } from '@/constants/theme';
 import { formatMoney } from '@/data/payroll';
 import { saleWhen } from '@/systems/hospitality/components/owner/menu-ui';
-import { deleteSale, useSales } from '@/systems/hospitality/data/menu';
+import { deleteSale, SALE_SOURCE_LABEL, useSales } from '@/systems/hospitality/data/menu';
 
 // One sale: its items, quantities and the prices they sold at. It can be
 // deleted (e.g. recorded by mistake).
@@ -38,7 +38,7 @@ export default function SaleScreen() {
 
   return (
     <OwnerScreen>
-      <PageHeader title={sale.source === 'day' ? 'End of day sales' : 'Sale'} subtitle={saleWhen(sale)} onBack={() => goBack('/hospitality/sales')} />
+      <PageHeader title={sale.source === 'day' ? 'End of day sales' : SALE_SOURCE_LABEL[sale.source] ?? 'Sale'} subtitle={saleWhen(sale)} onBack={() => goBack('/hospitality/sales')} />
       <Card>
         <View>
           {sale.lines.map((l, i) => (

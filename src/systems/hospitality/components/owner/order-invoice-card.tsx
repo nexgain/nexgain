@@ -4,7 +4,7 @@
 //     then (optionally) the amount and due date.
 //   - "View invoice" opens it. "Overdue" (red) once the due date has passed.
 //   - "Mark as paid": a green tick and the date. It's recorded as an expense
-//     (Food & Supplies) in Transactions. NexGain never pays anything, and
+//     (Ingredients/Food) in Expenses and Transactions. NexGain never pays anything, and
 //     never matches bank payments to the invoice by itself.
 // Everything happens in this card (no pop-ups on top of pop-ups).
 import * as DocumentPicker from 'expo-document-picker';

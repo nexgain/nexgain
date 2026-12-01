@@ -19,12 +19,33 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { CORS, env, reply } from '../_shared/connections.ts';
 import { todayKey } from '../_shared/ai/dates.ts';
+import { HOSPITALITY_PROMPT, HOSPITALITY_TOOL_DEFINITIONS, hospitalityHealthCheck, runHospitalityTool } from '../_shared/ai/hospitality.ts';
+import { runHealthCheck } from '../_shared/ai/insights.ts';
+import { loadHospitalityData } from '../_shared/ai/hospitality-data.ts';
 import { SYSTEM_PROMPT, withToday } from '../_shared/ai/prompt.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { RETAIL_PROMPT, RETAIL_TOOL_DEFINITIONS, runRetailTool } from '../_shared/ai/retail-insights.ts';
 import { loadSnapshot } from '../_shared/ai/snapshot.ts';
 import { runTool, TOOL_DEFINITIONS } from '../_shared/ai/tools.ts';
-import type { ResultCard } from '../_shared/ai/types.ts';
+import type { ActionCard, Insight, ResultCard } from '../_shared/ai/types.ts';
+
+/** A health check in the same shape get_business_insights gives the AI. */
+function healthCheckResult(insights: Insight[], transactionsConnected: boolean) {
+  return {
+    count: insights.length,
+    transactions_connected: transactionsConnected,
+    insights: insights.map((i) => ({
+      id: i.key,
+      severity: i.severity,
+      area: i.area,
+      title: i.title,
+      summary: i.summary,
+      suggestion: i.suggestion,
+      estimated_saving: i.estimatedSaving,
+      related: i.related,
+    })),
+  };
+}
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 /** Groq model. Supports looking things up (tool calling). */
@@ -38,6 +59,8 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 
 /** Lookups a retail shop doesn't have (no jobs, quotes, customer invoices or clients; its revenue is its sales). */
 const NOT_FOR_RETAIL = new Set(['search_jobs', 'search_invoices', 'search_clients', 'get_revenue_and_profit']);
+/** Lookups a cafe or restaurant doesn't use (no jobs; its revenue is its sales: hospitality_money instead). */
+const NOT_FOR_HOSPITALITY = new Set(['search_jobs', 'get_revenue_and_profit']);
 
 type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 type Message =
@@ -149,11 +172,17 @@ Deno.serve(async (req) => {
   if (!snapshot) return reply(500, { error: 'no_data', message: "Couldn't load your business data. Please try again." });
   // NexGain Retail shops: their stock and sales, and the retail lookups (null for anyone else).
   const retail = await loadRetailData(db, business.id as string);
+  // NexGain Hospitality cafes and restaurants: sales, menu, expenses and suppliers, and their lookups (null for anyone else).
+  const hospitality = retail ? null : await loadHospitalityData(db, business.id as string, snapshot);
   const toolDefs = (
-    retail ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS] : TOOL_DEFINITIONS
+    retail
+      ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS]
+      : hospitality
+        ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_HOSPITALITY.has(t.name)), ...HOSPITALITY_TOOL_DEFINITIONS]
+        : TOOL_DEFINITIONS
   ) as readonly ToolDefinition[];
   const tools = toGroqTools(toolDefs);
-  const system = retail ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}` : SYSTEM_PROMPT;
+  const system = retail ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}` : hospitality ? `${SYSTEM_PROMPT}\n\n${HOSPITALITY_PROMPT}` : SYSTEM_PROMPT;
 
   const now = new Date();
   const question: Message = {
@@ -163,6 +192,7 @@ Deno.serve(async (req) => {
   // The chat as saved in the app (no system message; that's added fresh each time).
   const chat: Message[] = [...history, question];
   const cards: ResultCard[] = [];
+  const actions: ActionCard[] = [];
   let text = '';
 
   const waiting = { waitedMs: 0 };
@@ -206,8 +236,20 @@ Deno.serve(async (req) => {
         let result: unknown;
         try {
           const outcome =
-            retail && name.startsWith('retail_') ? runRetailTool(retail, name, input, now) : runTool(snapshot, name, input, now);
+            retail && name.startsWith('retail_')
+              ? runRetailTool(retail, name, input, now)
+              : hospitality && name.startsWith('hospitality_')
+                ? runHospitalityTool(hospitality, snapshot, name, input, now)
+                : hospitality && name === 'get_revenue_and_profit'
+                  ? // Cafes: revenue is their SALES (app, card machine, online), never only paid invoices.
+                    runHospitalityTool(hospitality, snapshot, 'hospitality_money', { period: input.period }, now)
+                  : hospitality && name === 'get_business_insights'
+                    ? // Cafes: only the checks that fit a cafe, plus the cafe's own (sales, margins, suppliers).
+                      { result: healthCheckResult(hospitalityHealthCheck(runHealthCheck(snapshot, now), hospitality, snapshot, now), snapshot.transactionsConnected) }
+                    : runTool(snapshot, name, input, now);
           if ('cards' in outcome && outcome.cards) cards.push(...outcome.cards);
+          // Changes waiting for the owner's Yes / No (nothing is saved here).
+          if ('actions' in outcome && outcome.actions) actions.push(...outcome.actions);
           result = outcome.result;
         } catch (e) {
           result = { error: `Lookup failed: ${e instanceof Error ? e.message : 'unknown error'}` };
@@ -251,6 +293,8 @@ Deno.serve(async (req) => {
   return reply(200, {
     reply: text || "I couldn't find an answer to that. Could you ask it another way?",
     cards: uniqueCards,
+    // Changes the owner confirms (Yes / No) on the phone: the app saves them, not this function.
+    actions,
     newMessages: chat.slice(history.length),
   });
 });

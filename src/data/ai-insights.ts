@@ -28,6 +28,8 @@ export type AiInsight = {
   related: { type: CardType; id: string }[];
   metrics: Record<string, number | string | null>;
   firstSeenAt: string;
+  /** When the owner marked it as read (NexGain Hospitality's Insights page), or null. */
+  readAt?: string | null;
 };
 
 type InsightRow = {
@@ -44,6 +46,7 @@ type InsightRow = {
   related: { type: CardType; id: string }[] | null;
   metrics: Record<string, number | string | null> | null;
   first_seen_at: string;
+  read_at?: string | null;
 };
 
 const fromRow = (r: InsightRow): AiInsight => ({
@@ -60,6 +63,7 @@ const fromRow = (r: InsightRow): AiInsight => ({
   related: r.related ?? [],
   metrics: r.metrics ?? {},
   firstSeenAt: r.first_seen_at,
+  readAt: r.read_at ?? null,
 });
 
 export const aiInsightsStore = createStore<AiInsight[]>([]);
@@ -104,6 +108,14 @@ export async function dismissAiInsight(id: string) {
     return false;
   }
   return true;
+}
+
+/** Marks an insight as read (it stays on the Insights page, without "New"). */
+export async function markAiInsightRead(id: string) {
+  const at = new Date().toISOString();
+  aiInsightsStore.set((all) => all.map((i) => (i.id === id ? { ...i, readAt: at } : i)));
+  const { error } = await supabase.from('ai_insights').update({ read_at: at }).eq('id', id);
+  if (error) console.warn('Could not mark insight read:', error.message);
 }
 
 export function clearAiInsights() {

@@ -19,13 +19,24 @@ import {
   type Chat,
   type ChatMessage,
 } from '@/data/ai-chat';
+import { useBusiness } from '@/data/business';
 import { formatShortDate } from '@/data/employee-roster';
+import { systemOf } from '@/data/systems';
+import { AiActionCard } from '@/systems/hospitality/components/owner/ai-action-card';
 
 const SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
   { label: 'Find this job', question: 'Find my next job', icon: OwnerIcons.calendar },
   { label: 'Find a transaction', question: 'Find my most recent transactions', icon: OwnerIcons.card },
   { label: 'Which invoices are overdue?', question: 'Which invoices are overdue?', icon: OwnerIcons.receipt },
   { label: 'Have material costs increased?', question: 'Have material costs increased?', icon: OwnerIcons.trendingUp },
+];
+
+/** NexGain Hospitality (cafes and restaurants): questions that fit a food business. */
+const HOSPITALITY_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
+  { label: 'What’s my revenue this month?', question: 'What’s my revenue this month?', icon: OwnerIcons.money },
+  { label: 'What’s my best seller this week?', question: 'What’s my best-selling item this week?', icon: OwnerIcons.trendingUp },
+  { label: 'What’s my profit this month?', question: 'What’s my profit this month?', icon: OwnerIcons.receipt },
+  { label: 'Which supplier do I spend most with?', question: 'Which supplier have I spent the most with this month?', icon: OwnerIcons.card },
 ];
 
 /**
@@ -58,6 +69,8 @@ export default function AiAssistantScreen() {
   const [confirm, setConfirm] = useState<'clear' | 'delete-all' | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const chatOpen = current.messages.length > 0;
+  // NexGain Hospitality: its own example questions (the other systems are unchanged).
+  const suggestions = systemOf(useBusiness()) === 'hospitality' ? HOSPITALITY_SUGGESTIONS : SUGGESTIONS;
 
   // "Ask AI about this" on an insight opens this screen with a question ready to send.
   const { ask } = useLocalSearchParams<{ ask?: string }>();
@@ -151,7 +164,7 @@ export default function AiAssistantScreen() {
           <View style={styles.suggestions}>
             <Text style={styles.sectionTitle}>Try asking...</Text>
             <View style={styles.grid}>
-              {SUGGESTIONS.map((s) => (
+              {suggestions.map((s) => (
                 <Pressable
                   key={s.label}
                   onPress={() => askAssistant(s.question)}
@@ -352,6 +365,10 @@ function Message({ message: m, onRetry }: { message: ChatMessage; onRetry: () =>
           <ResultCardView key={`${c.type}:${c.id}`} card={c} />
         ))}
         {m.roster && <RosterPicker messageId={m.id} proposal={m.roster} done={!!m.rosterDone} />}
+        {/* NexGain Hospitality: changes waiting for the owner's Yes / No. */}
+        {m.actions?.map((a) => (
+          <AiActionCard key={a.id} messageId={m.id} action={a} done={m.actionsDone?.[a.id]} />
+        ))}
         {m.failed && <Button label="Try again" variant="secondary" onPress={onRetry} />}
       </View>
     </View>

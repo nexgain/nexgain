@@ -9,10 +9,10 @@ import { router } from '@/lib/nav';
 import { InvoiceRow } from '@/systems/hospitality/components/owner/invoice-ui';
 import { MenuIcons, saleWhen } from '@/systems/hospitality/components/owner/menu-ui';
 import { hospitalityInvoices, hospitalityStatus, invoiceAmounts, paidInvoicesIn } from '@/systems/hospitality/data/invoice-status';
-import { useHospitalityLoaded, useSales, type Sale } from '@/systems/hospitality/data/menu';
+import { SALE_SOURCE_LABEL, useHospitalityLoaded, useSales } from '@/systems/hospitality/data/menu';
 import { itemSales, salesIn, salesPeriods, salesTotals } from '@/systems/hospitality/data/sales-stats';
 
-const SOURCE_LABEL: Record<Sale['source'], string> = { sale: 'Sale', day: 'End of day', import: 'Imported' };
+const SOURCE_LABEL = SALE_SOURCE_LABEL;
 
 const TABS = ['All sales', 'Invoices', 'Unpaid', 'Overdue'] as const;
 type Tab = (typeof TABS)[number];
