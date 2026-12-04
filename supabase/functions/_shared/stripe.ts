@@ -45,7 +45,8 @@ function form(params: Record<string, unknown>, prefix = '', out = new URLSearchP
  * for anything done on its behalf (Checkout pages, refunds).
  */
 export async function stripe<T = Record<string, unknown>>(
-  method: 'GET' | 'POST',
+  // DELETE: e.g. cancelling a subscription (delete-account).
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   params: Record<string, unknown> = {},
   opts: { account?: string | null; idempotencyKey?: string } = {},
@@ -57,7 +58,7 @@ export async function stripe<T = Record<string, unknown>>(
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
   const body = form(params);
   let url = `https://api.stripe.com/v1/${path}`;
-  if (method === 'GET') {
+  if (method === 'GET' || method === 'DELETE') {
     if ([...body.keys()].length) url += `?${body}`;
   } else {
     headers['Content-Type'] = 'application/x-www-form-urlencoded';

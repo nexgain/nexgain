@@ -14,14 +14,14 @@ import { supabase } from '@/lib/supabase';
 // Who is on which page
 // ---------------------------------------------------------------------------
 
-/** Contractors page: only contractors. */
+/** Contractors page: only contractors (not ones who deleted their account). */
 export function contractorsOf(employees: Employee[]) {
-  return employees.filter(isContractor);
+  return employees.filter((e) => isContractor(e) && !e.deletedAt);
 }
 
-/** Employees page: Full-time, Part-time, Casual and Salary workers (never contractors). */
-export function nonContractorsOf<T extends Pick<Employee, 'employmentType'>>(people: T[]) {
-  return people.filter((p) => !isContractor(p));
+/** Employees page: Full-time, Part-time, Casual and Salary workers (never contractors, or anyone who deleted their account). */
+export function nonContractorsOf<T extends Pick<Employee, 'employmentType'> & { deletedAt?: string | null }>(people: T[]) {
+  return people.filter((p) => !isContractor(p) && !p.deletedAt);
 }
 
 // ---------------------------------------------------------------------------

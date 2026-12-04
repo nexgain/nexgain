@@ -13,6 +13,7 @@ import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
 import { useHasOrdering } from '@/systems/hospitality/data/ordering';
+import { DeleteAccountButton } from '@/components/account/delete-account';
 
 // Hospitality owner screens that don't fit in the tab bar. No jobs, quotes,
 // invoices, reminders or services (those are System 1 only).
@@ -143,6 +144,8 @@ export default function HospitalityMoreScreen() {
           }}
         />
       </Card>
+      {/* Permanently deletes this account (asks twice first). */}
+      <DeleteAccountButton audience="owner" />
     </OwnerScreen>
   );
 }

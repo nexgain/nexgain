@@ -90,6 +90,12 @@ export type Employee = {
   ukTaxCode: string | null;
   /** UK businesses only: a Scottish taxpayer (S code). Their pay is blocked until Scottish tax is supported. */
   scottishTaxpayer: boolean;
+  /**
+   * Set when they deleted their own account: a former employee, kept only so
+   * the owner keeps past payslips and invoices (and can pay any final wages).
+   * Never shown in the Employees / Contractors lists or roster pickers.
+   */
+  deletedAt: string | null;
 };
 
 type EmployeeRow = {
@@ -122,6 +128,7 @@ type EmployeeRow = {
   overtime_rate?: number | string | null;
   start_date: string | null;
   photo_path: string | null;
+  deleted_at?: string | null;
   employee_private?: { account_last4: string | null; has_tfn: boolean; bank_country?: string | null } | null;
 };
 
@@ -168,6 +175,7 @@ export function fromRow(row: EmployeeRow, businessName = '', photoUrl: string | 
     taxFreeThreshold: row.tax_free_threshold ?? true,
     ukTaxCode: row.uk_tax_code ?? null,
     scottishTaxpayer: row.scottish_taxpayer ?? false,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 

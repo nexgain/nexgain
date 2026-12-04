@@ -99,7 +99,8 @@ function draftFromShift(shift: RosterShift): ShiftDraft {
 }
 
 export default function OwnerRosterScreen() {
-  const employees = useEmployees();
+  // (Not anyone who deleted their account.)
+  const employees = useEmployees().filter((e) => !e.deletedAt);
   const shifts = useShifts();
   const availability = useAvailability();
   const [view, setView] = useState<RosterView>('Week');

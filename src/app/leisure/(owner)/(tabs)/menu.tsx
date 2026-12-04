@@ -12,6 +12,7 @@ import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
+import { DeleteAccountButton } from '@/components/account/delete-account';
 
 // Entertainment & Leisure: everything that doesn't fit in the tab bar
 // (Home, Sales, Payroll, Money, AI). No bookings, quotes, menu or supplier ordering.
@@ -118,6 +119,8 @@ export default function LeisureMoreScreen() {
           }}
         />
       </Card>
+      {/* Permanently deletes this account (asks twice first). */}
+      <DeleteAccountButton audience="owner" />
     </OwnerScreen>
   );
 }

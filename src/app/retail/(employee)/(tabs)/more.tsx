@@ -7,6 +7,7 @@ import { Spacing } from '@/constants/theme';
 import { ACCOUNT_SECTIONS } from '@/systems/retail/data/employee-account';
 import { employeeInitials, useCurrentEmployee } from '@/data/current-employee';
 import { logOut } from '@/lib/auth';
+import { DeleteAccountButton } from '@/components/account/delete-account';
 
 export default function MoreScreen() {
   const currentEmployee = useCurrentEmployee();
@@ -62,6 +63,8 @@ export default function MoreScreen() {
           }}
         />
       </Card>
+      {/* Permanently deletes this account (asks twice first). */}
+      <DeleteAccountButton audience="employee" />
     </EmployeeScreen>
   );
 }

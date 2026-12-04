@@ -2,6 +2,7 @@
 // whether the signed-in person is an owner or an employee.
 import * as Linking from 'expo-linking';
 
+import { functionError } from '@/data/connected-accounts';
 import { endSession, startSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -47,7 +48,10 @@ export async function logIn(email: string, password: string, expected: 'owner' |
 
   const role = await getMyRole();
   if (role !== expected) {
+    // Their business closed its NexGain account: say so (once) instead of "sign up first".
+    const notice = role === 'none' ? await takeAccountNotice() : null;
     await supabase.auth.signOut();
+    if (notice) return notice;
     if (role === 'none') return "This account isn't linked to a business yet. Please sign up first.";
     return expected === 'owner'
       ? 'This is an employee account. Please use Employee Login.'
@@ -55,6 +59,27 @@ export async function logIn(email: string, password: string, expected: 'owner' |
   }
   // Load their data before opening the dashboard.
   await startSession(data.user.id);
+  return null;
+}
+
+/** A message for this person (e.g. their employer closed its NexGain account), read once. null if none. */
+async function takeAccountNotice() {
+  const { data, error } = await supabase.from('account_notices').select('id, message').order('created_at', { ascending: false }).limit(1);
+  const notice = !error && data?.[0] ? (data[0] as { id: string; message: string }) : null;
+  if (notice) await supabase.from('account_notices').delete().eq('id', notice.id);
+  return notice?.message ?? null;
+}
+
+/**
+ * Permanently deletes the signed-in person's account (the delete-account Edge
+ * Function does it on the server, after checking who's asking). On success
+ * they're logged out; on any problem nothing is deleted, they stay logged in,
+ * and the reason is returned.
+ */
+export async function deleteMyAccount(): Promise<string | null> {
+  const { error } = await supabase.functions.invoke('delete-account', { body: { confirm: 'DELETE' } });
+  if (error) return (await functionError(error, 'Something went wrong, so nothing was deleted. Please try again.')).message;
+  await logOut();
   return null;
 }
 

@@ -12,6 +12,7 @@ import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { useIsDesktop } from '@/hooks/use-desktop';
 import { logOut } from '@/lib/auth';
+import { DeleteAccountButton } from '@/components/account/delete-account';
 
 // Owner screens that don't fit in the tab bar.
 export default function OwnerMoreScreen() {
@@ -154,6 +155,8 @@ export default function OwnerMoreScreen() {
           }}
         />
       </Card>
+      {/* Permanently deletes this account (asks twice first). */}
+      <DeleteAccountButton audience="owner" />
     </OwnerScreen>
   );
 }

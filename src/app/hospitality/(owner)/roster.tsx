@@ -38,7 +38,8 @@ type Draft = { id: string | null; start: string; end: string; employeeId: string
 // service-based system, kept simple (no job type or location).
 export default function HospitalityRosterScreen() {
   const { date: startDate, from } = useLocalSearchParams<{ date?: string; from?: string }>();
-  const employees = useEmployees();
+  // (Not anyone who deleted their account.)
+  const employees = useEmployees().filter((e) => !e.deletedAt);
   const availability = useAvailability();
   const daysOff = useUnavailableDates();
   const shifts = useShifts();
