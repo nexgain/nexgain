@@ -36,6 +36,7 @@ import { useDocs } from '@/data/invoices';
 import { formatMoney, usePayslipRecords } from '@/data/payroll';
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
 import { GstTile } from '@/components/owner/gst-tile';
+import { StpBanner } from '@/modules/stp';
 
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 
@@ -90,6 +91,9 @@ export default function OwnerDashboardScreen() {
           </Pressable>
         }
       />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <StatGrid columns={2}>
         <Pressable

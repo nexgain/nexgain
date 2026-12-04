@@ -29,6 +29,8 @@ import { saveDefaultFund } from '@/data/employee-super';
 import { businessUsesSuper } from '@/data/super-rules';
 import { savePayrollBank } from '@/data/pay-runs';
 import { homeFor, type SystemType } from '@/data/systems';
+import { systemLink } from '@/components/leave/links';
+import { systemPath } from '@/lib/nav';
 import { countryNeedsBank, EMPTY_PAYER } from '@/lib/payment-files';
 import { StepBookingServices } from '@/systems/bookings/components/signup/step-booking-services';
 import { saveBookingSignup } from '@/systems/bookings/data/bookings';
@@ -248,6 +250,8 @@ export default function OwnerSignupScreen() {
     if (businessId) saveSignupApps(businessId, data.apps).catch(() => {});
     // Booking businesses open NexGain Bookings; everyone else the usual dashboard.
     router.replace(homeFor('owner', businessStore.get()));
+    // Australia: Single Touch Payroll setup comes next (they can tap "Set up later").
+    if (businessStore.get()?.country === 'AU') setTimeout(() => router.push(systemPath(systemLink('/stp/setup')) as never), 0);
   }
 
   const stepProps = { data, update, onNext: goNext };

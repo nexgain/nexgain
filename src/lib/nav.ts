@@ -25,7 +25,7 @@ const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-acc
  */
 const NOT_IN_HOSPITALITY = ['/invoices', '/job', '/jobs', '/job-report', '/reminders', '/services', '/revenue', '/analytics', '/calendar'];
 
-const EMPLOYEE_PAGES = ['/home', '/more', '/my-roster', '/my-invoices', '/paid', '/payslips', '/notifications', '/notification', '/payslip', '/profile', '/account', '/availability', '/qualifications', '/add-qualification', '/insurance', '/my-leave', '/super-details', '/contractor-invoice'];
+const EMPLOYEE_PAGES = ['/home', '/more', '/my-roster', '/my-invoices', '/paid', '/payslips', '/notifications', '/notification', '/payslip', '/profile', '/account', '/availability', '/qualifications', '/add-qualification', '/insurance', '/my-leave', '/tax-details', '/super-details', '/contractor-invoice'];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`));
 

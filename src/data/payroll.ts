@@ -23,6 +23,9 @@ import { newId, warnSaveFailed } from '@/lib/ids';
 import { taxOnPay, taxSetupFor } from '@/data/tax';
 import { ukFrequencyOf, ukPayLine, ukSalaryPay } from '@/data/uk/pay-line';
 import { supabase } from '@/lib/supabase';
+import { withholdingOf } from '@/modules/stp/store';
+
+const dateKeyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** United Kingdom businesses use UK payroll (src/data/uk): PAYE tax codes and National Insurance. */
 const isUk = (business: { country?: string | null } | null | undefined) => business?.country === 'GB';
@@ -279,7 +282,13 @@ export function calculatePayLine(
   const tax = taxOnPay(
     gross,
     taxSetupFor(business),
-    { contractor: isContractor(employee), claimsTaxFreeThreshold: employee.taxFreeThreshold },
+    // Australia: the TFN declaration answers (residency, no TFN...) and the pay date pick the ATO formula.
+    {
+      contractor: isContractor(employee),
+      claimsTaxFreeThreshold: employee.taxFreeThreshold,
+      ...withholdingOf(employee.id),
+      payDate: period?.payDate ? dateKeyOf(period.payDate) : period?.end ? dateKeyOf(period.end) : undefined,
+    },
     weeks,
   );
   // No super outside Australia (getsSuper checks the business's country).

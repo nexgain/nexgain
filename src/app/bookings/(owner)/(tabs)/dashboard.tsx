@@ -39,6 +39,7 @@ import { formatPrice, useBookings, useBookingStaff, useBookingWords } from '@/sy
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
 import { GstTile } from '@/systems/bookings/components/owner/gst-tile';
 import { BookingLinkCard } from '@/systems/bookings/components/owner/booking-link-card';
+import { StpBanner } from '@/modules/stp';
 
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 
@@ -95,6 +96,9 @@ export default function OwnerDashboardScreen() {
           </Pressable>
         }
       />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <BookingLinkCard showSettingsLink />
 

@@ -70,6 +70,7 @@ import { SUPER_STATUS_LABEL, superFor, useSuperPayments, type SuperStatus } from
 import { countryName, getPayrollFileFormat, payrollLabel, payrollReference } from '@/lib/payment-files';
 import { businessUsesSuper } from '@/data/super-rules';
 import { employeeStatusSubtitle, isUkBusiness, UK_TAX_NOTE } from '@/data/uk/wording';
+import { PayrollSessionTimeout, StpBanner, StpPayRunsCard, StpSettingsRow } from '@/modules/stp';
 
 
 /** e.g. "12%" */
@@ -172,6 +173,8 @@ export default function PayrollScreen() {
   const allPaid = lines.length > 0 && approvedCount === lines.length;
 
   return (
+    // Australia: payroll locks after 15 minutes without activity (STP security).
+    <PayrollSessionTimeout enabled={business?.country === 'AU'}>
     <OwnerScreen scrollRef={scrollRef}>
       <PageHeader
         title="Payroll"
@@ -192,6 +195,9 @@ export default function PayrollScreen() {
           </>
         }
       />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <StatGrid columns={4}>
         <StatCard
@@ -329,10 +335,14 @@ export default function PayrollScreen() {
 
       <PayRunsCard />
 
+      {/* Send each pay run to the ATO (Australia only). */}
+      <StpPayRunsCard />
+
       {usesSuper && <SuperCard />}
 
       <PayrollSettingsCard />
     </OwnerScreen>
+    </PayrollSessionTimeout>
   );
 }
 
@@ -601,6 +611,7 @@ function PayrollSettingsCard() {
         onPress={() => router.navigate('/retail/leave-settings' as never)}
         showDivider
       />
+      <StpSettingsRow />
         </>
       )}
     </Card>
@@ -681,12 +692,13 @@ function PayRunsCard() {
   }
 
   const usesSuper = businessUsesSuper(business);
-  // Up front: pay runs still waiting for their bank file (or, where NexGain can't make one,
-  // still to be marked paid), plus any run with a message showing. The rest are tucked away.
-  const needsAction = (r: PayRun) =>
-    r.status === 'approved' && (offerFile ? !r.fileDownloadedAt : true);
-  const current = runs.filter((r) => needsAction(r) || message?.runId === r.id);
+  // Up front: just ONE pay run, the newest one still to be paid. Every other pay
+  // run (paid, or older) is in "Previous pay runs" (a drop-down, closed to start with).
+  const newestUnpaid = runs.find((r) => r.status === 'approved');
+  const current = newestUnpaid ? [newestUnpaid] : [];
   const past = runs.filter((r) => !current.includes(r));
+  // A message for a pay run that has just moved into Previous (e.g. "marked as paid").
+  const movedMessage = message && !current.some((r) => r.id === message.runId) ? message : null;
   const shownPast = showAll ? past : past.slice(0, SHOWN_RUNS);
 
   const renderRun = (run: PayRun, i: number) => (
@@ -709,7 +721,7 @@ function PayRunsCard() {
               {run.fileDownloadedAt ? ' · File downloaded' : ''}
             </Text>
           </View>
-          <Badge label={run.status === 'paid' ? 'Paid' : 'Approved'} tone={run.status === 'paid' ? 'success' : 'info'} />
+          <Badge label={run.status === 'paid' ? 'Paid' : run.fileDownloadedAt ? 'Downloaded' : 'Approved'} tone={run.status === 'paid' ? 'success' : 'info'} />
         </View>
 
         <Pressable
@@ -765,8 +777,13 @@ function PayRunsCard() {
         <Text style={ownerStyles.mutedText}>No pay runs yet. Approving payroll makes your first one (Payroll 001).</Text>
       ) : (
         <>
+          {movedMessage && (
+            <View style={styles.message}>
+              <Text style={[styles.messageText, movedMessage.tone === 'warn' && styles.warningText]}>{movedMessage.text}</Text>
+            </View>
+          )}
           {current.length === 0 ? (
-            <Text style={ownerStyles.mutedText}>Nothing to do right now. Earlier pay runs are below.</Text>
+            <Text style={ownerStyles.mutedText}>No pay run is waiting to be paid. Previous pay runs are below.</Text>
           ) : (
             current.map((run, i) => renderRun(run, i))
           )}
@@ -777,7 +794,7 @@ function PayRunsCard() {
               accessibilityState={{ expanded: pastOpen }}
               style={({ pressed }) => [styles.pastToggle, pressed && styles.pressed]}>
               <Text style={styles.pastToggleText}>
-                {pastOpen ? 'Hide earlier pay runs' : `Earlier pay runs (${past.length})`}
+                {pastOpen ? 'Hide previous pay runs' : `Previous pay runs (${past.length})`}
               </Text>
               <View style={pastOpen && styles.chevronOpen}>
                 <Icon name={OwnerIcons.chevronDown} color={C.accent} size={12} />
@@ -788,7 +805,7 @@ function PayRunsCard() {
         </>
       )}
       {pastOpen && past.length > SHOWN_RUNS && (
-        <Button label={showAll ? 'Show fewer' : `See all ${past.length} earlier pay runs`} variant="secondary" onPress={() => setShowAll(!showAll)} />
+        <Button label={showAll ? 'Show fewer' : `See all ${past.length} previous pay runs`} variant="secondary" onPress={() => setShowAll(!showAll)} />
       )}
       {!offerFile && runs.some((r) => r.status === 'approved') && (
         <Text style={ownerStyles.mutedText}>{countryFormat.ok ? '' : countryFormat.message}</Text>

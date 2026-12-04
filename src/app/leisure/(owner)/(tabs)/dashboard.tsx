@@ -17,6 +17,7 @@ import { HourChart, LeisureIcons, Line, SplitBar, TypeRows } from '@/systems/lei
 import { datesText, upcomingHolidays, whenText } from '@/systems/leisure/data/holidays';
 import { changeText, dateKey, hourLabel, staffOnAt } from '@/systems/leisure/data/sales';
 import { useLeisureNumbers } from '@/systems/leisure/data/use-numbers';
+import { StpBanner } from '@/modules/stp';
 
 // The Entertainment & Leisure Home screen: today's income (vs the same day
 // last week), guests, this week's profit and wages as a % of income; quick
@@ -46,6 +47,9 @@ export default function LeisureHome() {
   return (
     <OwnerScreen>
       <PageHeader title={business?.businessName || 'Home'} subtitle={now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       {/* The big card: today's money at a glance. */}
       <View style={styles.hero} accessible accessibilityLabel={`Income today ${formatMoney(today.income)}${vsLastWeek ? `, ${vsLastWeek} on the same day last week` : ''}`}>

@@ -17,6 +17,7 @@ import { useMenuItems, useSales } from '@/systems/hospitality/data/menu';
 import { useInsightsAutoRefresh } from '@/systems/hospitality/data/insights-refresh';
 import { orderCounts, useFoodOrders, useHasOrdering } from '@/systems/hospitality/data/ordering';
 import { addDays, dateKey, isSpecialNow, itemSales, salesIn, salesPeriods, salesTotals, specialEnded } from '@/systems/hospitality/data/sales-stats';
+import { StpBanner } from '@/modules/stp';
 
 /** "+12%" against the period before (null when there's nothing to compare). */
 function change(now: number, before: number) {
@@ -64,6 +65,9 @@ export default function HospitalityDashboard() {
   return (
     <OwnerScreen>
       <PageHeader title={business?.businessName || 'Dashboard'} subtitle={now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <StatGrid columns={3}>
         <StatCard icon={OwnerIcons.money} label="Sales today" value={formatMoney(todayTotals.revenue)} change={change(todayTotals.revenue, sameDayLastWeek.revenue)} changeLabel="vs same day last week" />
