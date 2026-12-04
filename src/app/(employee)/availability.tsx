@@ -17,7 +17,7 @@ import {
 } from '@/data/availability';
 import { useBusiness } from '@/data/business';
 import { useCurrentEmployee } from '@/data/current-employee';
-import { systemOf } from '@/data/systems';
+import { isVenueSystem, systemOf } from '@/data/systems';
 import { format12h } from '@/data/employee-roster';
 import { dateToTime, timeToDate, toMinutes } from '@/data/time';
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
@@ -38,7 +38,8 @@ export default function AvailabilityScreen() {
   const insets = useSafeAreaInsets();
   const employeeId = currentEmployee?.id ?? null;
   // NexGain Hospitality only: dates they can't work (the other systems don't show this).
-  const hospitality = systemOf(useBusiness()) === 'hospitality';
+  // Venues (Hospitality and Entertainment & Leisure): staff also mark the dates they can't work.
+  const hospitality = isVenueSystem(systemOf(useBusiness()));
   const saved = availabilityFor(useAvailability(), employeeId);
   const [week, setWeek] = useState<WeeklyAvailability>(() => saved ?? defaultAvailability());
 

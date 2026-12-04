@@ -7,6 +7,7 @@ import { Avatar, sendInvite, StatusBadge, type ListStatus } from '@/components/o
 import { ScreenHeader, SummaryTile } from '@/components/owner/invoices-ui';
 import { Badge, Button, Card, EmptyState, Icon, OwnerIcons, OwnerScreen, StatGrid } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
+import { nonContractorsOf } from '@/data/contractors';
 import { shareInvite, useInvites, type EmployeeInvite } from '@/data/employee-invites';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { employeeFullName, formatPayRate, useEmployees, type Employee } from '@/data/employees';
@@ -29,8 +30,9 @@ const FILTER_STATUS: Record<Exclude<Filter, 'All'>, ListStatus> = {
 // Everyone in the business: people who've joined, plus people the owner has
 // invited who haven't signed up yet. Bank and tax details are never shown here.
 export default function EmployeesScreen() {
-  const employees = useEmployees();
-  const invites = useInvites();
+  // Full-time, Part-time, Casual and Salary workers only: contractors have their own Contractors page.
+  const employees = nonContractorsOf(useEmployees());
+  const invites = nonContractorsOf(useInvites());
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
 

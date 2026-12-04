@@ -5,6 +5,7 @@
 // Owner only.
 import { businessStore } from '@/data/business';
 import { employeeFullName, employeesStore } from '@/data/employees';
+import { loadLeave } from '@/data/leave/store';
 import { loadPayslips, payslipsStore } from '@/data/payroll';
 import { createStore } from '@/data/store';
 import { loadSuperPayments } from '@/data/super-payments';
@@ -100,6 +101,8 @@ export async function markPayRunPaid(id: string) {
   if (error) throw new Error(error.message);
   const run = replaceRun(data as PayRunRow);
   payslipsStore.set((all) => all.map((p) => (p.payRunId === id ? { ...p, status: 'paid', paidAt: run.paidAt } : p)));
+  // The database has just added the leave earned and taken in this pay run to balances.
+  loadLeave(businessStore.get()?.id).catch(() => {});
   return run;
 }
 

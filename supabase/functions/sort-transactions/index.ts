@@ -19,7 +19,7 @@
 // Setup: deploy as "sort-transactions" with "Verify JWT" ON (the default).
 import Anthropic from 'npm:@anthropic-ai/sdk@1';
 
-import { HOSPITALITY_CATEGORIES, RETAIL_CATEGORIES } from '../_shared/ai/sorting.ts';
+import { HOSPITALITY_CATEGORIES, LEISURE_CATEGORIES, RETAIL_CATEGORIES } from '../_shared/ai/sorting.ts';
 import { ownerBusiness } from '../_shared/banks.ts';
 import { adminDb, CORS, reply } from '../_shared/connections.ts';
 
@@ -47,6 +47,9 @@ const RETAIL = [...RETAIL_CATEGORIES, 'Transfers'];
 
 /** NexGain Hospitality (System 4): its own categories (HOSPITALITY_SCHEME in _shared/ai/sorting.ts). */
 const HOSPITALITY = [...HOSPITALITY_CATEGORIES, 'Transfers'];
+
+/** NexGain Entertainment & Leisure (System 5): its own categories (LEISURE_SCHEME in _shared/ai/sorting.ts). */
+const LEISURE = [...LEISURE_CATEGORIES, 'Transfers'];
 
 /** Below this, the owner is asked (same as REVIEW_BELOW in _shared/ai/sorting.ts). */
 const SURE = 0.6;
@@ -110,6 +113,23 @@ For each transaction pick the single best category from the list, and a confiden
 Return one result for every transaction number.`;
 }
 
+function leisurePrompt(business: { name: string; industry: string | null }) {
+  return `You sort bank transactions (money going out) for an Australian entertainment and leisure venue's bookkeeping app.
+The business: "${business.name}"${business.industry ? `, a ${business.industry}` : ''}. It's a venue people visit for fun (bowling, arcade, golf, escape rooms, trampolines, cinema, live music or similar).
+
+For each transaction pick the single best category from the list, and a confidence from 0 to 1.
+- "Food & drink stock" is drinks, snacks, candy bar and kiosk stock bought to sell (e.g. Coca-Cola, CUB, Lion, Costco, Bidfood).
+- "Machine repairs & servicing" is repairs and servicing of lanes, games, rides, karts, simulators and other equipment (e.g. Brunswick, QubicaAMF, an arcade technician).
+- "Arcade prizes" is prizes for the redemption counter (plush toys, novelties, prize wholesalers).
+- "Equipment leases" is leased machines and equipment (e.g. Silver Chef, equipment finance).
+- "Insurance & licences" is insurance (public liability etc.) and licences (liquor, music licences like APRA AMCOS / OneMusic).
+- "Power & gas" is electricity and gas. "Rent" is the venue's rent. "Marketing" is ads, social media and printing.
+- "Wages" is paying staff or super funds. "Transfers" is moving money between the business's own accounts, or loan/credit card repayments.
+- "Other" is for business costs that fit no other category (bank fees, phone, water, software, tax).
+- Be honest about confidence. Use 0.8 or more only when the merchant or description makes it clear. Use under 0.6 when you're guessing (e.g. a person's name, a vague code, a shop that sells many kinds of things). The owner is asked about anything under 0.6.
+Return one result for every transaction number.`;
+}
+
 function systemPrompt(business: { name: string; industry: string | null }) {
   return `You sort bank transactions (money going out) for an Australian small business's bookkeeping app.
 The business: "${business.name}"${business.industry ? `, a ${business.industry} business` : ''}.
@@ -147,8 +167,9 @@ Deno.serve(async (req) => {
   }>();
   const retail = business?.system_type === 'retail';
   const hospitality = business?.system_type === 'hospitality';
-  const categories = retail ? RETAIL : hospitality ? HOSPITALITY : CATEGORIES;
-  const prompt = (retail ? retailPrompt : hospitality ? hospitalityPrompt : systemPrompt)({
+  const leisure = business?.system_type === 'leisure';
+  const categories = retail ? RETAIL : hospitality ? HOSPITALITY : leisure ? LEISURE : CATEGORIES;
+  const prompt = (retail ? retailPrompt : hospitality ? hospitalityPrompt : leisure ? leisurePrompt : systemPrompt)({
     name: business?.name || 'this business',
     industry: business?.industry ?? null,
   });

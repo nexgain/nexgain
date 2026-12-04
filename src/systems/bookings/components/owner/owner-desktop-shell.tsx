@@ -4,6 +4,7 @@ import { router, type Href } from 'expo-router';
 import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
@@ -18,6 +19,7 @@ import { logOut } from '@/lib/auth';
 export function OwnerDesktopShell({ children }: { children: ReactNode }) {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  const contractorAlerts = useContractorAlerts();
   // Appointment reminders that couldn’t be sent (NexGain Bookings).
   const cantSend = reminderProblems(useBookings()).length;
   const business = useBusiness();
@@ -95,6 +97,13 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
           href: '/bookings/employees' as Href,
           match: ['/bookings/employees', '/bookings/employee/', '/bookings/employee-status'],
+        },
+        {
+          label: 'Contractors',
+          icon: { ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' },
+          href: '/bookings/contractors' as Href,
+          match: ['/bookings/contractors'],
+          badge: contractorAlerts,
         },
         {
           label: 'GST',

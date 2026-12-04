@@ -22,6 +22,8 @@ import { todayKey } from '../_shared/ai/dates.ts';
 import { HOSPITALITY_PROMPT, HOSPITALITY_TOOL_DEFINITIONS, hospitalityHealthCheck, runHospitalityTool } from '../_shared/ai/hospitality.ts';
 import { runHealthCheck } from '../_shared/ai/insights.ts';
 import { loadHospitalityData } from '../_shared/ai/hospitality-data.ts';
+import { LEISURE_PROMPT, LEISURE_TOOL_DEFINITIONS, leisureHealthCheck, NOT_FOR_LEISURE, runLeisureTool } from '../_shared/ai/leisure.ts';
+import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
 import { SYSTEM_PROMPT, withToday } from '../_shared/ai/prompt.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { RETAIL_PROMPT, RETAIL_TOOL_DEFINITIONS, runRetailTool } from '../_shared/ai/retail-insights.ts';
@@ -174,15 +176,25 @@ Deno.serve(async (req) => {
   const retail = await loadRetailData(db, business.id as string);
   // NexGain Hospitality cafes and restaurants: sales, menu, expenses and suppliers, and their lookups (null for anyone else).
   const hospitality = retail ? null : await loadHospitalityData(db, business.id as string, snapshot);
+  // NexGain Entertainment & Leisure venues: sales by sales type, guests, outgoings, and their lookups (null for anyone else).
+  const leisure = retail || hospitality ? null : await loadLeisureData(db, business.id as string, snapshot);
   const toolDefs = (
     retail
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS]
       : hospitality
         ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_HOSPITALITY.has(t.name)), ...HOSPITALITY_TOOL_DEFINITIONS]
-        : TOOL_DEFINITIONS
+        : leisure
+          ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_LEISURE.has(t.name)), ...LEISURE_TOOL_DEFINITIONS]
+          : TOOL_DEFINITIONS
   ) as readonly ToolDefinition[];
   const tools = toGroqTools(toolDefs);
-  const system = retail ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}` : hospitality ? `${SYSTEM_PROMPT}\n\n${HOSPITALITY_PROMPT}` : SYSTEM_PROMPT;
+  const system = retail
+    ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}`
+    : hospitality
+      ? `${SYSTEM_PROMPT}\n\n${HOSPITALITY_PROMPT}`
+      : leisure
+        ? `${SYSTEM_PROMPT}\n\n${LEISURE_PROMPT}`
+        : SYSTEM_PROMPT;
 
   const now = new Date();
   const question: Message = {
@@ -238,6 +250,14 @@ Deno.serve(async (req) => {
           const outcome =
             retail && name.startsWith('retail_')
               ? runRetailTool(retail, name, input, now)
+              : leisure && name.startsWith('leisure_')
+                ? runLeisureTool(leisure, snapshot, name, input, now)
+              : leisure && name === 'get_revenue_and_profit'
+                ? // Venues: income is their SALES, never only paid invoices.
+                  runLeisureTool(leisure, snapshot, 'leisure_money', { period: input.period }, now)
+              : leisure && name === 'get_business_insights'
+                ? // Venues: only the checks that fit a venue, plus the venue's own.
+                  { result: healthCheckResult(leisureHealthCheck(runHealthCheck(snapshot, now), leisure, snapshot, now), snapshot.transactionsConnected) }
               : hospitality && name.startsWith('hospitality_')
                 ? runHospitalityTool(hospitality, snapshot, name, input, now)
                 : hospitality && name === 'get_revenue_and_profit'

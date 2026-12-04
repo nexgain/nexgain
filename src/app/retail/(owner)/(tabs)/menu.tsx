@@ -5,6 +5,7 @@ import { InviteCodeCard } from '@/systems/retail/components/owner/employee-ui';
 import { ActionRow, Card, OwnerIcons, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
@@ -16,6 +17,8 @@ import { logOut } from '@/lib/auth';
 export default function OwnerMoreScreen() {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  // Contractors whose licence or insurance has expired or expires within 30 days.
+  const contractorAlerts = useContractorAlerts();
   // Super: Australian businesses only.
   const usesSuper = businessUsesSuper(useBusiness());
   const usesGst = businessUsesGst(useBusiness());
@@ -102,6 +105,12 @@ export default function OwnerMoreScreen() {
             icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
             label="Employees"
             onPress={() => router.navigate('/retail/employees' as Href)}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' }}
+            label={contractorAlerts > 0 ? `Contractors (${contractorAlerts} licence or insurance alert${contractorAlerts === 1 ? '' : 's'})` : 'Contractors'}
+            onPress={() => router.navigate('/retail/contractors' as Href)}
             showDivider
           />
           {usesGst && (

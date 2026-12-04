@@ -160,7 +160,7 @@ function Editor({ invoice, me }: { invoice: ContractorInvoice; me: Employee }) {
       <Stack.Screen options={{ title: invoice.number }} />
       <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
         <View style={styles.statusRow}>
-          <InvoiceStatusPill status={invoice.status} />
+          <InvoiceStatusPill status={invoice.status} dueDate={invoice.dueDate} />
           <Text style={styles.muted}>{me.gstRegistered ? 'Tax invoice · GST registered' : 'Not registered for GST'}</Text>
         </View>
 
@@ -475,7 +475,7 @@ function ReadOnly({ invoice }: { invoice: ContractorInvoice }) {
         }}
       />
       <View style={styles.statusRow}>
-        <InvoiceStatusPill status={invoice.status} />
+        <InvoiceStatusPill status={invoice.status} dueDate={invoice.dueDate} />
         <Text style={styles.muted}>
           {invoice.status === 'paid' && invoice.paidAt
             ? `Paid ${formatShortDate(new Date(invoice.paidAt))}`

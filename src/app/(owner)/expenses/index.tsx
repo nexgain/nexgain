@@ -7,6 +7,7 @@ import { ScreenHeader } from '@/components/owner/invoices-ui';
 import { Button, Card, EmptyState, Icon, OwnerIcons, OwnerScreen, RangeSelect } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { formatShortDate } from '@/data/employee-roster';
+import { useContractorInvoices } from '@/data/contractor-invoices';
 import { useEmployees } from '@/data/employees';
 import {
   byCategory,
@@ -26,11 +27,13 @@ export default function ExpensesScreen() {
   const expenses = useExpenses();
   const payslips = usePayslipRecords();
   const employees = useEmployees();
+  const contractorInvoices = useContractorInvoices();
   const ranges = financeRanges();
   const [rangeId, setRangeId] = useState('this-month');
   const range = ranges.find((r) => r.id === rangeId) ?? ranges[0];
 
-  const all = expenseEntries(expenses, payslips, employees);
+  // Paid contractor invoices show as their own "Contractors" category (not wages).
+  const all = expenseEntries(expenses, payslips, employees, contractorInvoices);
   const entries = inRange(all, range);
   const total = sumEntries(entries);
   const previous = rangeId === 'this-month' ? sumEntries(inRange(all, ranges[1])) : null;
@@ -38,6 +41,7 @@ export default function ExpensesScreen() {
 
   function open(entry: MoneyEntry) {
     if (entry.source === 'payroll') router.navigate('/payroll');
+    else if (entry.source === 'contractor' && entry.docId) router.push({ pathname: '/team-invoice/[id]', params: { id: entry.docId } });
     else router.push({ pathname: '/expenses/edit', params: { id: entry.id } } as Href);
   }
 
@@ -100,7 +104,7 @@ export default function ExpensesScreen() {
               <View style={styles.icon}>
                 <Icon
                   name={
-                    e.source === 'payroll'
+                    e.source === 'payroll' || e.source === 'contractor'
                       ? OwnerIcons.people
                       : e.expense?.receiptPath
                         ? OwnerIcons.receipt

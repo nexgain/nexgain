@@ -1,7 +1,7 @@
 // The Transactions page's "Needs review" card and "Expenses by category" rows.
 import { useState } from 'react';
 import { type Href } from 'expo-router';
-import { router, useIsHospitality } from '@/lib/nav';
+import { router, useIsLeisure, useIsVenue } from '@/lib/nav';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { OptionSheet } from '@/components/owner/form';
@@ -136,8 +136,13 @@ const seenMatches = new Set<string>();
 
 /** "Needs review": questions about anything NexGain isn't sure of. Hidden when there's nothing to ask. */
 export function NeedsReviewCard({ feed }: { feed: MoneyFeed }) {
-  // NexGain Hospitality asks its own questions (no jobs; invoices only after the owner says yes).
-  const hospitality = useIsHospitality();
+  // NexGain Hospitality (and Entertainment & Leisure) asks its own questions (no jobs; invoices only after the owner says yes).
+  const hospitality = useIsVenue();
+  const leisure = useIsLeisure();
+  // Leisure venues: no delivery apps, and "Party/function" instead of catering.
+  const incomeAnswers = leisure
+    ? INCOME_ANSWERS.filter((a) => a.category !== DELIVERY).map((a) => (a.category === CATERING ? { ...a, label: 'Party/function' } : a))
+    : INCOME_ANSWERS;
   const items: (ReviewItem | HospitalityReviewItem)[] = hospitality ? hospitalityReviewItems(feed) : reviewItems(feed);
   const [, setSeen] = useState(0);
   const matches = hospitality ? [] : recentAutoMatches(feed).filter((t) => !seenMatches.has(t.id));
@@ -326,7 +331,7 @@ export function NeedsReviewCard({ feed }: { feed: MoneyFeed }) {
           icon: OwnerIcons.money,
           text: incomeQuestionText(t),
           hint: `${nameOf(t)}, ${whenText(t.date)}. NexGain remembers your answer for next time.`,
-          answers: INCOME_ANSWERS.map((a) => ({ label: a.label, onPress: () => answerIncome(t, a.label, a.category) })),
+          answers: incomeAnswers.map((a) => ({ label: a.label, onPress: () => answerIncome(t, a.label, a.category) })),
           disabled,
         };
       case 'job':

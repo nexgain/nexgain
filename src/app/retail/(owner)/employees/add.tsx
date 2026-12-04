@@ -19,7 +19,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // until they sign up with the business code; their profile then gets the role
 // and pay entered here. Opened with ?id=... to edit an existing invite.
 export default function AddEmployeeScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  // ?type=Contractor when opened from the Contractors page.
+  const { id, type } = useLocalSearchParams<{ id?: string; type?: string }>();
   const existing = useInvites().find((i) => i.id === id) ?? null;
   const business = useBusiness();
 
@@ -30,7 +31,7 @@ export default function AddEmployeeScreen() {
     role: existing?.role ?? '',
     payRate: existing?.payRate != null ? String(existing.payRate) : '',
     payType: existing?.payType ?? 'hourly',
-    employmentType: existing?.employmentType ?? '',
+    employmentType: existing?.employmentType ?? (type === 'Contractor' ? 'Contractor' : ''),
     startDate: existing?.startDate ?? toDateKey(new Date()),
   });
   const [tried, setTried] = useState(false);

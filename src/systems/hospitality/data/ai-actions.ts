@@ -10,7 +10,8 @@ import { saveExpense, type ExpensePaymentMethod } from '@/data/finance';
 import { businessUsesGst } from '@/data/super-rules';
 import type { ActionCard } from '@/data/ai-chat';
 import { formatMoney } from '@/data/payroll';
-import { menuCategoriesStore, menuItemsStore, saveItem } from '@/systems/hospitality/data/menu';
+import { systemOf } from '@/data/systems';
+import { addCategory, menuCategoriesStore, menuItemsStore, saveItem } from '@/systems/hospitality/data/menu';
 import { saveSupplier } from '@/systems/hospitality/data/ordering';
 import { gstOf } from '@/systems/hospitality/data/profit';
 
@@ -60,7 +61,8 @@ export async function performAction(action: ActionCard): Promise<string> {
         gst: usesGst ? gstOf(value) : null,
         source: 'manual',
       });
-      return `Done! The ${formatMoney(value)} expense for ${payee} is saved. You can see it on the Expenses page.`;
+      const page = systemOf(businessStore.get()) === 'leisure' ? 'Money tab' : 'Expenses page';
+      return `Done! The ${formatMoney(value)} expense for ${payee} is saved. You can see it on the ${page}.`;
     }
     case 'add_supplier': {
       const r = await saveSupplier({
@@ -73,6 +75,11 @@ export async function performAction(action: ActionCard): Promise<string> {
       });
       if ('error' in r) throw new Error(r.error);
       return `Done! ${r.supplier.name} is saved in your Suppliers. You can now order from them.`;
+    }
+    // NexGain Entertainment & Leisure: a new sales type (saved like a menu section, see leisure/data/sales.ts).
+    case 'add_sales_type': {
+      const saved = await addCategory(text(p.name));
+      return `Done! “${saved.name}” is now one of your sales types. You’ll see it on Record sale, End of day and Sales.`;
     }
     default:
       throw new Error('I can’t make that change from here.');

@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { InsightsPreviewCard } from '@/systems/hospitality/components/owner/insights-preview';
 
+import { GstTile } from '@/components/owner/gst-tile';
 import { ActionRow, Card, EmptyState, OwnerIcons, OwnerScreen, PageHeader, StatCard, StatGrid } from '@/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
@@ -81,6 +82,9 @@ export default function HospitalityDashboard() {
         )}
         <StatCard icon={OwnerIcons.calendar} label="Revenue this month" value={formatMoney(monthTotals.revenue)} change={null} changeLabel={`${monthTotals.itemsSold} items sold`} />
       </StatGrid>
+
+      {/* Estimated GST this quarter (GST-registered Australian businesses only), as on the other systems. */}
+      <GstTile />
 
       <Card>
         <View>

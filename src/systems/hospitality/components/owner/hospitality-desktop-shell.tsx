@@ -4,6 +4,7 @@ import type { Href } from 'expo-router';
 import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
@@ -20,6 +21,7 @@ import { useHasOrdering } from '@/systems/hospitality/data/ordering';
 export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  const contractorAlerts = useContractorAlerts();
   const business = useBusiness();
   const superRecords = useEmployeeSuper();
   const stapledChecks = useEmployees().filter(
@@ -98,6 +100,13 @@ export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
           href: '/hospitality/employees' as Href,
           match: ['/employees', '/employee/', '/employee-status'],
+        },
+        {
+          label: 'Contractors',
+          icon: { ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' },
+          href: '/hospitality/contractors' as Href,
+          match: ['/contractors'],
+          badge: contractorAlerts,
         },
         { label: 'GST', icon: { ios: 'doc.text.fill', android: 'receipt_long', web: 'receipt_long' }, href: '/hospitality/gst', match: ['/gst'], hidden: !businessUsesGst(business) },
         {

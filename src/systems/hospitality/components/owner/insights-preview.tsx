@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, OwnerIcons } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { useAiInsights } from '@/data/ai-insights';
-import { router } from '@/lib/nav';
+import { router, useIsLeisure } from '@/lib/nav';
 
 const ORDER = { high: 0, medium: 1, low: 2 } as const;
 const DOT = { high: C.danger, medium: C.warning, low: C.accent } as const;
@@ -16,7 +16,9 @@ const SHOWN = 3;
 export function InsightsPreviewCard() {
   const insights = [...useAiInsights()].sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || b.firstSeenAt.localeCompare(a.firstSeenAt));
   const unread = insights.filter((i) => !i.readAt).length;
-  const open = () => router.push({ pathname: '/hospitality/insights', params: { from: 'dashboard' } });
+  // Leisure venues (which share this card) have no supplier orders.
+  const leisure = useIsLeisure();
+  const open = () => router.push({ pathname: '/insights', params: { from: 'dashboard' } } as never);
 
   return (
     <Pressable
@@ -37,7 +39,9 @@ export function InsightsPreviewCard() {
       </View>
 
       {insights.length === 0 ? (
-        <Text style={styles.empty}>Nothing yet. As you record sales, expenses and supplier orders, the AI will point out what it notices here.</Text>
+        <Text style={styles.empty}>{leisure
+            ? 'Nothing yet. As you record sales, guests and expenses, the AI will point out what it notices here.'
+            : 'Nothing yet. As you record sales, expenses and supplier orders, the AI will point out what it notices here.'}</Text>
       ) : (
         insights.slice(0, SHOWN).map((i, n) => (
           <View key={i.id} style={[styles.row, n > 0 && styles.divider]}>

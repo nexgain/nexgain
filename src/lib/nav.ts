@@ -1,18 +1,19 @@
 // Links that work in every system.
 //
 // The System 1 screens (Payroll, Transactions, GST, Super, the employee side...)
-// are shared with NexGain Hospitality. Their links are written for System 1,
-// e.g. router.push('/transactions'). For a hospitality business the same
-// screen lives at /hospitality/transactions, so these helpers add
-// "/hospitality" in front. For service and booking businesses nothing changes:
-// every link goes exactly where it always did.
+// are shared with NexGain Hospitality and NexGain Entertainment & Leisure.
+// Their links are written for System 1, e.g. router.push('/transactions'). For
+// a hospitality business the same screen lives at /hospitality/transactions
+// (and /leisure/transactions for a leisure venue), so these helpers add the
+// system's folder in front. For service, booking and retail businesses nothing
+// changes: every link goes exactly where it always did.
 //
 // Use `router` from here (not from expo-router) in shared screens, and
 // `systemHref()` for <Link>/<Redirect> hrefs.
 import { router as expoRouter, type Href } from 'expo-router';
 
 import { businessStore, useBusiness } from '@/data/business';
-import { systemOf } from '@/data/systems';
+import { isVenueSystem, systemOf } from '@/data/systems';
 
 /** Pages outside any system (login, sign-up...): never changed. */
 const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-access', '/employee-login', '/employee-signup', '/forgot-password', '/reset-password', '/oauth-return', '/join'];
@@ -24,25 +25,27 @@ const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-acc
  */
 const NOT_IN_HOSPITALITY = ['/invoices', '/job', '/jobs', '/job-report', '/reminders', '/services', '/revenue', '/analytics', '/calendar'];
 
-const EMPLOYEE_PAGES = ['/home', '/more', '/my-roster', '/my-invoices', '/paid', '/payslips', '/notifications', '/notification', '/payslip', '/profile', '/account', '/availability', '/qualifications', '/add-qualification', '/super-details', '/contractor-invoice'];
+const EMPLOYEE_PAGES = ['/home', '/more', '/my-roster', '/my-invoices', '/paid', '/payslips', '/notifications', '/notification', '/payslip', '/profile', '/account', '/availability', '/qualifications', '/add-qualification', '/insurance', '/my-leave', '/super-details', '/contractor-invoice'];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`));
 
-/** The path in the business's own system, e.g. "/transactions" -> "/hospitality/transactions". */
+/** The path in the business's own system, e.g. "/transactions" -> "/hospitality/transactions" (or "/leisure/transactions"). */
 export function systemPath(path: string, system = systemOf(businessStore.get())): string {
-  if (system !== 'hospitality') return path;
+  if (!isVenueSystem(system)) return path;
+  const folder = `/${system}`;
+  const name = system === 'leisure' ? 'NexGain Entertainment & Leisure' : 'NexGain Hospitality';
   // Relative links, the start page, login pages and already-prefixed links stay as they are.
-  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail'])) return path;
+  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure'])) return path;
   const [pathname, query = ''] = path.split('?');
-  // A shared screen opening one invoice (e.g. from GST): hospitality's own invoice page.
-  if (pathname === '/invoices/[id]') return `/hospitality/invoice/[id]${query ? `?${query}` : ''}`;
-  // The AI Assistant is the hospitality AI tab.
-  if (pathname === '/ai-assistant') return `/hospitality/ai${query ? `?${query}` : ''}`;
+  // A shared screen opening one invoice (e.g. from GST): the venue's own invoice page.
+  if (pathname === '/invoices/[id]') return `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
+  // The AI Assistant is the venue's AI tab.
+  if (pathname === '/ai-assistant') return `${folder}/ai${query ? `?${query}` : ''}`;
   if (under(pathname, NOT_IN_HOSPITALITY)) {
-    console.warn(`"${pathname}" isn't part of NexGain Hospitality; opening the home page instead.`);
-    return under(pathname, ['/job-report']) ? '/hospitality/home' : '/hospitality/dashboard';
+    console.warn(`"${pathname}" isn't part of ${name}; opening the home page instead.`);
+    return under(pathname, ['/job-report']) ? `${folder}/home` : `${folder}/dashboard`;
   }
-  return `/hospitality${pathname}${query ? `?${query}` : ''}`;
+  return `${folder}${pathname}${query ? `?${query}` : ''}`;
 }
 
 /** The same as systemPath, for any expo-router href (a string or { pathname, params }). */
@@ -56,12 +59,12 @@ export function systemHref<T extends Href>(href: T): T {
 
 /** True when the path is an employee page (used by the hospitality employee layout). */
 export function isEmployeePath(path: string) {
-  return under(path.replace(/^\/hospitality/, ''), EMPLOYEE_PAGES);
+  return under(path.replace(/^\/(hospitality|leisure)/, ''), EMPLOYEE_PAGES);
 }
 
-/** The path without "/hospitality" in front, e.g. for matching the side menu. */
+/** The path without "/hospitality" or "/leisure" in front, e.g. for matching the side menu. */
 export function withoutSystemPrefix(path: string) {
-  return path.replace(/^\/hospitality(?=\/|$)/, '') || '/';
+  return path.replace(/^\/(hospitality|leisure)(?=\/|$)/, '') || '/';
 }
 
 /** expo-router's router, with links kept inside the business's own system. */
@@ -86,4 +89,18 @@ export const router: typeof expoRouter = {
 /** True for NexGain Hospitality businesses (shared screens hide jobs, quotes and invoices for them). */
 export function useIsHospitality() {
   return systemOf(useBusiness()) === 'hospitality';
+}
+
+/** True for NexGain Entertainment & Leisure venues. */
+export function useIsLeisure() {
+  return systemOf(useBusiness()) === 'leisure';
+}
+
+/**
+ * True for the venue systems (Hospitality and Entertainment & Leisure): shared
+ * screens hide jobs, quotes and invoices-to-clients for both, and use the
+ * sales-based money-in tools. Food-only wording still checks useIsHospitality.
+ */
+export function useIsVenue() {
+  return isVenueSystem(systemOf(useBusiness()));
 }

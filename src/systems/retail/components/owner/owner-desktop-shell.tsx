@@ -4,6 +4,7 @@ import { router, type Href } from 'expo-router';
 import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
@@ -17,6 +18,7 @@ import { logOut } from '@/lib/auth';
 export function OwnerDesktopShell({ children }: { children: ReactNode }) {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  const contractorAlerts = useContractorAlerts();
   const business = useBusiness();
   const usesSuper = businessUsesSuper(business);
   const usesGst = businessUsesGst(business);
@@ -86,6 +88,13 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
           href: '/retail/employees' as Href,
           match: ['/retail/employees', '/retail/employee/', '/retail/employee-status'],
+        },
+        {
+          label: 'Contractors',
+          icon: { ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' },
+          href: '/retail/contractors' as Href,
+          match: ['/retail/contractors'],
+          badge: contractorAlerts,
         },
         {
           label: 'GST',

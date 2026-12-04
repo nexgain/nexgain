@@ -56,6 +56,11 @@ const RAW: {
   /** A type's own word for its bookings, if different from the category's. */
   booking?: Record<string, string>;
   types: Record<string, Preset[]>;
+  /**
+   * No longer offered at sign-up (moved to another NexGain system), but kept so
+   * businesses that already chose it keep working exactly as before.
+   */
+  retired?: boolean;
 }[] = [
   {
     id: 'hair',
@@ -292,8 +297,13 @@ const RAW: {
       ],
     },
   },
+  // Escape rooms, golf simulators and karaoke rooms are now NexGain Entertainment
+  // & Leisure venues (src/systems/leisure/constants/leisure-types.ts), so this
+  // category isn't offered to new booking businesses any more. It stays here
+  // (retired) so businesses already saved with it keep their services and wording.
   {
     id: 'experiences',
+    retired: true,
     name: 'Experiences & Venues',
     icon: icon('ticket.fill', 'confirmation_number'),
     words: { staff: 'host', booking: 'booking', customer: 'guest' },
@@ -332,8 +342,9 @@ const slug = (text: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
 
-/** Every category, each ending with "Other – enter my own" (no preset services). */
-export const BOOKING_CATEGORIES: BookingCategory[] = RAW.map((c) => ({
+/** Every category (including retired ones, for businesses that already use them), each ending with "Other – enter my own". */
+const ALL_CATEGORIES: (BookingCategory & { retired: boolean })[] = RAW.map((c) => ({
+  retired: c.retired === true,
   id: c.id,
   name: c.name,
   icon: c.icon,
@@ -349,10 +360,17 @@ export const BOOKING_CATEGORIES: BookingCategory[] = RAW.map((c) => ({
   ],
 }));
 
+/** The categories offered at sign-up (retired ones left out). */
+export const BOOKING_CATEGORIES: BookingCategory[] = ALL_CATEGORIES.filter((c) => !c.retired).map(({ retired: _retired, ...c }) => c);
+
+/** The types offered at sign-up and in search. */
 export const BOOKING_TYPES: BookingBusinessType[] = BOOKING_CATEGORIES.flatMap((c) => c.types);
 
-export const findBookingType = (id: string) => BOOKING_TYPES.find((t) => t.id === id) ?? null;
-export const findBookingCategory = (id: string) => BOOKING_CATEGORIES.find((c) => c.id === id) ?? null;
+/** Every type ever offered (so saved businesses with a retired type still find theirs). */
+const ALL_TYPES: BookingBusinessType[] = ALL_CATEGORIES.flatMap((c) => c.types);
+
+export const findBookingType = (id: string) => ALL_TYPES.find((t) => t.id === id) ?? null;
+export const findBookingCategory = (id: string) => ALL_CATEGORIES.find((c) => c.id === id) ?? null;
 
 /**
  * The business's type from its saved business types (the first one is the type

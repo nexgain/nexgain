@@ -595,6 +595,12 @@ function PayrollSettingsCard() {
         label={`Payroll bank details · ${countryName(business?.country)}`}
         onPress={() => router.navigate({ pathname: '/payroll-bank', params: { from: 'payroll' } })}
       />
+      <ActionRow
+        icon={OwnerIcons.calendar}
+        label="Leave & Pay Rates"
+        onPress={() => router.navigate('/leave-settings' as never)}
+        showDivider
+      />
         </>
       )}
     </Card>

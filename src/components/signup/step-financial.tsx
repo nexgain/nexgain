@@ -114,7 +114,7 @@ export function StepFinancial({ data, update, onNext }: StepProps) {
         <Field
           label="Is your business registered for GST?"
           hint={
-            data.systemType === 'hospitality'
+            data.systemType === 'hospitality' || data.systemType === 'leisure'
               ? data.gstRegistered
                 ? 'NexGain tracks the GST in your sales and spending each quarter.'
                 : "NexGain won't work out GST for you."

@@ -52,6 +52,8 @@ export type Employee = {
   /** Contractors only: their ABN (11 digits) and whether they charge GST. */
   abn: string;
   gstRegistered: boolean;
+  /** Contractors only: their own business / trading name (optional). */
+  businessName: string;
   /** Business name (where they work). */
   site: string;
   email: string;
@@ -103,6 +105,7 @@ type EmployeeRow = {
   employment_type: string | null;
   abn?: string | null;
   gst_registered?: boolean | null;
+  business_name?: string | null;
   pay_rate: number | string | null;
   super_fund: string | null;
   super_fund_usi?: string | null;
@@ -138,6 +141,7 @@ export function fromRow(row: EmployeeRow, businessName = '', photoUrl: string | 
     employmentType: row.employment_type ?? '',
     abn: row.abn ?? '',
     gstRegistered: row.gst_registered ?? false,
+    businessName: row.business_name ?? '',
     site: businessName,
     email: row.email,
     phone: row.phone ?? '',
@@ -220,6 +224,7 @@ type EditableFields =
   | 'startDate'
   | 'abn'
   | 'gstRegistered'
+  | 'businessName'
   | 'superFund'
   | 'superFundUsi'
   | 'superMemberNumber'
@@ -240,6 +245,7 @@ export async function updateEmployee(id: string, changes: Partial<Pick<Employee,
   if (changes.overtimeRate !== undefined) cols.overtime_rate = changes.overtimeRate;
   if (changes.abn !== undefined) cols.abn = changes.abn.replace(/\D/g, '') || null;
   if (changes.gstRegistered !== undefined) cols.gst_registered = changes.gstRegistered;
+  if (changes.businessName !== undefined) cols.business_name = changes.businessName.trim() || null;
   if (changes.status !== undefined) cols.status = changes.status;
   if (changes.superFund !== undefined) cols.super_fund = changes.superFund.trim() || null;
   if (changes.superFundUsi !== undefined) cols.super_fund_usi = changes.superFundUsi.trim() || null;

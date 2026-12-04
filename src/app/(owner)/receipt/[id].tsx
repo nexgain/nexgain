@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLocalSearchParams, type Href } from 'expo-router';
-import { router, useIsHospitality } from '@/lib/nav';
-import { HOSPITALITY_CATEGORIES } from '@/data/money-sorting';
+import { router, useIsHospitality, useIsLeisure } from '@/lib/nav';
+import { HOSPITALITY_CATEGORIES, LEISURE_CATEGORIES } from '@/data/money-sorting';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DateField, FormField, TextField } from '@/components/owner/form';
@@ -57,6 +57,7 @@ export default function ReceiptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   // NexGain Hospitality: Food & Supplies, Drinks, Wages...
   const hospitality = useIsHospitality();
+  const leisure = useIsLeisure();
   const receipts = useReceipts();
   const receipt = receipts.find((r) => r.id === id);
   const readError = useReceiptErrors()[id ?? ''];
@@ -226,7 +227,7 @@ export default function ReceiptScreen() {
           </View>
           <FormField label="Category">
             <View style={styles.chips}>
-              {(hospitality ? HOSPITALITY_CATEGORIES : RECEIPT_CATEGORIES).map((category) => {
+              {((leisure ? LEISURE_CATEGORIES : hospitality ? HOSPITALITY_CATEGORIES : RECEIPT_CATEGORIES) as readonly string[]).map((category) => {
                 const selected = draft.category === category;
                 return (
                   <Pressable

@@ -39,6 +39,14 @@ const HOSPITALITY_SUGGESTIONS: { label: string; question: string; icon: IconName
   { label: 'Which supplier do I spend most with?', question: 'Which supplier have I spent the most with this month?', icon: OwnerIcons.card },
 ];
 
+/** NexGain Entertainment & Leisure venues: questions that fit a venue. */
+const LEISURE_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
+  { label: 'How much did I take this week?', question: 'How much income did I take this week, and how does it compare with last week?', icon: OwnerIcons.money },
+  { label: 'Which sales type earns the most?', question: 'Which sales type brought in the most this month?', icon: OwnerIcons.trendingUp },
+  { label: 'When are my busiest times?', question: 'When are my busiest times of the day and week?', icon: OwnerIcons.clock },
+  { label: 'Are my wages too high?', question: 'What were my wages as a percentage of income this week? Were any days over-staffed?', icon: OwnerIcons.receipt },
+];
+
 /**
  * Voice: the phone keyboard's own microphone types what you say (Expo has no
  * in-app speech-to-text, and this way it works in Expo Go with nothing to install).
@@ -70,7 +78,8 @@ export default function AiAssistantScreen() {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const chatOpen = current.messages.length > 0;
   // NexGain Hospitality: its own example questions (the other systems are unchanged).
-  const suggestions = systemOf(useBusiness()) === 'hospitality' ? HOSPITALITY_SUGGESTIONS : SUGGESTIONS;
+  const system = systemOf(useBusiness());
+  const suggestions = system === 'hospitality' ? HOSPITALITY_SUGGESTIONS : system === 'leisure' ? LEISURE_SUGGESTIONS : SUGGESTIONS;
 
   // "Ask AI about this" on an insight opens this screen with a question ready to send.
   const { ask } = useLocalSearchParams<{ ask?: string }>();

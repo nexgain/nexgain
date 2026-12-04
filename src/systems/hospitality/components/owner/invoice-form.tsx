@@ -23,7 +23,28 @@ const parseMoney = (text: string) => {
   return t === '' ? null : Number(t);
 };
 
-export function InvoiceForm({ entries, onDone }: { entries: { item: MenuItem; quantity: number }[]; onDone: () => void }) {
+/** Wording for the lines card (NexGain Entertainment & Leisure uses its own: packages, not menu items). */
+export type InvoiceFormWords = { linesTitle: string; linesHint: string; linePlaceholder: string; notePlaceholder: string };
+
+const FOOD_WORDS: InvoiceFormWords = {
+  linesTitle: 'Other lines',
+  linesHint: 'Anything not on the menu, e.g. Room hire $200. Amounts include GST.',
+  linePlaceholder: 'e.g. Room hire',
+  notePlaceholder: 'e.g. Function on Sat 6 Dec, 40 guests',
+};
+
+export function InvoiceForm({
+  entries,
+  onDone,
+  words = FOOD_WORDS,
+  startWithLine = false,
+}: {
+  entries: { item: MenuItem; quantity: number }[];
+  onDone: () => void;
+  words?: InvoiceFormWords;
+  /** Start with one empty line (when there are no items picked above). */
+  startWithLine?: boolean;
+}) {
   const today = new Date();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -33,7 +54,7 @@ export function InvoiceForm({ entries, onDone }: { entries: { item: MenuItem; qu
   const [depositText, setDepositText] = useState('');
   const [depositPaid, setDepositPaid] = useState(false);
   const [note, setNote] = useState('');
-  const [custom, setCustom] = useState<CustomLine[]>([]);
+  const [custom, setCustom] = useState<CustomLine[]>(startWithLine ? [{ key: 1, description: '', amount: '', qty: '1' }] : []);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,9 +88,10 @@ export function InvoiceForm({ entries, onDone }: { entries: { item: MenuItem; qu
       const id = createInvoice(draft);
       if (send) {
         const result = await sendInvoice(id);
-        router.replace({ pathname: '/hospitality/invoice/[id]', params: { id, ...(result === 'ask' ? { askSent: '1' } : {}) } });
+        // Kept inside the business's own system (/hospitality or /leisure) by src/lib/nav.ts.
+        router.replace({ pathname: '/invoice/[id]', params: { id, ...(result === 'ask' ? { askSent: '1' } : {}) } } as never);
       } else {
-        router.replace({ pathname: '/hospitality/invoice/[id]', params: { id } });
+        router.replace({ pathname: '/invoice/[id]', params: { id } } as never);
       }
       onDone();
     } catch (e) {
@@ -83,12 +105,12 @@ export function InvoiceForm({ entries, onDone }: { entries: { item: MenuItem; qu
 
   return (
     <>
-      <Card title="Other lines" icon={MenuIcons.plus}>
-        <Text style={styles.muted}>Anything not on the menu, e.g. Room hire $200. Amounts include GST.</Text>
+      <Card title={words.linesTitle} icon={MenuIcons.plus}>
+        <Text style={styles.muted}>{words.linesHint}</Text>
         {custom.map((l) => (
           <View key={l.key} style={styles.lineRow}>
             <View style={styles.lineDesc}>
-              <TextField value={l.description} onChangeText={(description) => setLine(l.key, { description })} placeholder="e.g. Room hire" accessibilityLabel="Line description" />
+              <TextField value={l.description} onChangeText={(description) => setLine(l.key, { description })} placeholder={words.linePlaceholder} accessibilityLabel="Line description" />
             </View>
             <View style={styles.lineQty}>
               <TextField value={l.qty} onChangeText={(qty) => setLine(l.key, { qty: qty.replace(/\D/g, '') })} placeholder="1" keyboardType="number-pad" accessibilityLabel="Quantity" />
@@ -128,7 +150,7 @@ export function InvoiceForm({ entries, onDone }: { entries: { item: MenuItem; qu
         </FormField>
         {(deposit ?? 0) > 0 && <SwitchRow label="Deposit already paid" value={depositPaid} onChange={setDepositPaid} />}
         <FormField label="Note (optional)">
-          <TextField value={note} onChangeText={setNote} placeholder="e.g. Function on Sat 6 Dec, 40 guests" multiline maxLength={500} accessibilityLabel="Note" />
+          <TextField value={note} onChangeText={setNote} placeholder={words.notePlaceholder} multiline maxLength={500} accessibilityLabel="Note" />
         </FormField>
 
         <View style={styles.totals}>

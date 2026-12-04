@@ -18,14 +18,16 @@ export function StepReview({
   busy: boolean;
 }) {
   const asksSuper = employeeSteps(data).some((s) => s.id === 'super');
+  const contractor = data.employmentType === 'Contractor';
   const rows: { label: string; value: string; step: EmployeeStepId }[] = [
     { label: 'Full name', value: data.fullName, step: 'personal' },
     { label: 'Email', value: data.email, step: 'account' },
     { label: 'Phone', value: data.phone, step: 'personal' },
     { label: 'Position', value: data.position, step: 'personal' },
     { label: 'Employment type', value: data.employmentType ?? '—', step: 'personal' },
-    ...(data.employmentType === 'Contractor'
+    ...(contractor
       ? [
+          { label: 'Business name', value: data.businessName.trim() || 'Not given', step: 'personal' as const },
           { label: 'ABN', value: data.abn, step: 'personal' as const },
           { label: 'Registered for GST', value: data.gstRegistered ? 'Yes' : 'No', step: 'personal' as const },
         ]
@@ -42,10 +44,19 @@ export function StepReview({
         ]
       : []),
     {
-      label: 'Qualifications',
+      label: contractor ? 'Licences' : 'Qualifications',
       value: data.qualifications.map((q) => q.name).join(', ') || 'None added',
       step: 'additional',
     },
+    ...(contractor
+      ? [
+          {
+            label: 'Insurance',
+            value: data.insurance.map((i) => [i.kind, i.provider].filter(Boolean).join(' – ')).join(', ') || 'None added',
+            step: 'additional' as const,
+          },
+        ]
+      : []),
     { label: 'Business', value: data.business?.name ?? '—', step: 'join' },
   ];
 

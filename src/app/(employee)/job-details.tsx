@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { router, useIsHospitality } from '@/lib/nav';
+import { router, useIsVenue } from '@/lib/nav';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Card, employeeStyles, Icon, IconBadge, Icons, ListRow } from '@/components/employee/ui';
@@ -20,7 +20,8 @@ import { useDesktopPageStyle } from '@/hooks/use-desktop';
 export default function JobDetailsScreen() {
   const desktopPage = useDesktopPageStyle('form');
   // NexGain Hospitality staff: shift wording, no job report.
-  const food = useIsHospitality();
+  // Venues (Hospitality and Entertainment & Leisure) roster shifts, not jobs.
+  const food = useIsVenue();
   const currentEmployee = useCurrentEmployee();
   const { date } = useLocalSearchParams<{ date?: string }>();
   const shiftSource = { shifts: useShifts(), employeeId: currentEmployee?.id ?? null };

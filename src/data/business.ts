@@ -376,6 +376,11 @@ export async function createBusinessOnline(profile: Omit<BusinessProfile, 'id' |
     const { error: systemError } = await supabase.from('businesses').update({ system_type: 'hospitality' }).eq('id', created.id);
     if (systemError) console.warn('Could not save the hospitality system:', systemError.message);
   }
+  // NexGain Entertainment & Leisure venues (System 5).
+  if (profile.systemType === 'leisure') {
+    const { error: systemError } = await supabase.from('businesses').update({ system_type: 'leisure' }).eq('id', created.id);
+    if (systemError) console.warn('Could not save the leisure system:', systemError.message);
+  }
   const saved = {
     ...created,
     emailApp: profile.emailApp,

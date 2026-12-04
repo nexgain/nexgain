@@ -98,13 +98,14 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_payroll_summary',
-    description: 'Approved payroll for a period: total wages (gross), tax, net pay and super, per person and in total, plus any unpaid or overdue super.',
+    description:
+      'Approved payroll for a period: total wages (gross), tax, net pay and super, per person and in total, plus any unpaid or overdue super. Contractors are never in payroll (they invoice): use get_contractors for them.',
     input_schema: { type: 'object', properties: { period }, additionalProperties: false },
   },
   {
     name: 'get_revenue_and_profit',
     description:
-      'Money in and out for a period: revenue (paid invoices), costs (wages + super from payroll, and expenses entered on the Expenses page), and profit, optionally broken down by month or by job, compared with the period before.',
+      'Money in and out for a period: revenue (paid invoices), costs (wages + super from payroll, contractor invoices paid (a separate "Contractors" cost, not wages), and expenses entered on the Expenses page), and profit, optionally broken down by month or by job, compared with the period before.',
     input_schema: {
       type: 'object',
       properties: { period, group_by: { type: 'string', enum: ['none', 'month', 'job'] } },
@@ -189,9 +190,22 @@ export const TOOL_DEFINITIONS = [
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'get_contractors',
+    description:
+      'Contractors (workers whose employment type is Contractor; they are paid by invoice only, never payroll or super): business name, ABN, how much each was paid in a period (invoices marked paid), what is still owed (unpaid and overdue invoices), each invoice, and their licences and insurance with expiry dates (expired / expires within 30 days). Use it for "how much have I paid contractors this month?", "what do I owe contractors?" or "whose licence or insurance is expiring?".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        period: { type: 'string', description: `${PERIOD_HELP} For the amount paid. Default this_month.` },
+        contractor: { type: 'string', description: 'A contractor or business name (partial is fine).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'get_business_insights',
     description:
-      'Runs the business health check: overdue invoices, late payers, jobs without staff, quotes not followed up, schedule clashes, revenue drops, overdue super, high labour costs and spending problems, each with a suggested fix and estimated saving.',
+      'Runs the business health check: overdue invoices, late payers, jobs without staff, quotes not followed up, schedule clashes, revenue drops, overdue super, expiring licences and contractor insurance, high labour costs and spending problems, each with a suggested fix and estimated saving.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -240,6 +254,27 @@ function periodOf(s: BusinessSnapshot, value: unknown, now: Date, fallback?: str
 
 const clientName = (s: BusinessSnapshot, id: string | null) => s.clients.find((c) => c.id === id)?.name ?? '';
 const employeeName = (s: BusinessSnapshot, id: string) => s.employees.find((e) => e.id === id)?.name ?? 'Former team member';
+
+/** Contractor invoices the owner marked paid in a period (a "Contractors" cost, never wages). */
+export function contractorsPaidIn(invoices: BusinessSnapshot['contractorInvoices'], r: Pick<DateRange, 'start' | 'end'>) {
+  return round(
+    invoices.filter((i) => i.status === 'paid' && i.paidAt && inRange(dateKeyOf(i.paidAt), r)).reduce((t, i) => t + i.total, 0),
+  );
+}
+
+/** Paid, unpaid or overdue (sent or approved and past its due date); declined invoices stay "declined". */
+function contractorInvoiceStatus(i: BusinessSnapshot['contractorInvoices'][number], today: string) {
+  if (i.status === 'paid') return 'paid';
+  if (i.status === 'sent' || i.status === 'approved') return i.dueDate && i.dueDate < today ? 'overdue' : 'unpaid';
+  return i.status;
+}
+
+/** A licence or insurance policy: expired, expires within 30 days, current, or no expiry date. */
+function coverStatus(expiryDate: string | null, today: string) {
+  if (!expiryDate) return 'no_expiry_date';
+  if (expiryDate < today) return 'expired';
+  return expiryDate <= addDays(today, 30) ? 'expires_within_30_days' : 'current';
+}
 
 function invoiceStatus(i: BusinessSnapshot['invoices'][number], today: string) {
   return i.status === 'Pending' && i.dueDate && i.dueDate < today ? 'Overdue' : i.status;
@@ -517,6 +552,68 @@ function runToolInner(s: BusinessSnapshot, name: string, input: Input, now: Date
       };
     }
 
+    case 'get_contractors': {
+      const range = periodOf(s, input.period, now, 'this_month');
+      if (!range || 'error' in range) return { result: range ?? { error: 'No period.' } };
+      const q = str(input.contractor);
+      const contractors = s.employees.filter(
+        (e) => e.employmentType === 'Contractor' && (!q || has(e.name, q) || has(e.businessName ?? '', q)),
+      );
+      // The owner only sees invoices once they've been sent (never drafts).
+      const sent = s.contractorInvoices.filter((i) => i.status !== 'draft');
+      const people = contractors.map((c) => {
+        const mine = sent.filter((i) => i.employeeId === c.id);
+        const owed = mine.filter((i) => ['unpaid', 'overdue'].includes(contractorInvoiceStatus(i, today)));
+        const licences = s.qualifications
+          .filter((x) => x.employeeId === c.id)
+          .map((x) => ({ name: x.name, licence_number: x.licenceNumber ?? null, expiry_date: x.expiryDate, status: coverStatus(x.expiryDate, today) }));
+        const insurance = s.contractorInsurance
+          .filter((x) => x.employeeId === c.id)
+          .map((x) => ({ type: x.kind, provider: x.provider, policy_number: x.policyNumber, expiry_date: x.expiryDate, status: coverStatus(x.expiryDate, today) }));
+        return {
+          id: c.id,
+          name: c.name,
+          business_name: c.businessName || null,
+          abn: c.abn || null,
+          status: c.status,
+          paid_in_period: contractorsPaidIn(mine, range),
+          outstanding: round(owed.reduce((t, i) => t + i.total, 0)),
+          overdue: round(owed.filter((i) => contractorInvoiceStatus(i, today) === 'overdue').reduce((t, i) => t + i.total, 0)),
+          licences,
+          insurance,
+          invoices: [...mine]
+            .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate))
+            .slice(0, 10)
+            .map((i) => ({
+              number: i.number,
+              invoice_date: i.invoiceDate,
+              due_date: i.dueDate,
+              total: i.total,
+              status: contractorInvoiceStatus(i, today),
+              paid_on: i.paidAt ? dateKeyOf(i.paidAt) : null,
+            })),
+        };
+      });
+      const alerts = people
+        .flatMap((p) => [
+          ...p.licences.map((l) => ({ contractor: p.name, item: l.name, type: 'licence', expiry_date: l.expiry_date, status: l.status })),
+          ...p.insurance.map((i) => ({ contractor: p.name, item: `${i.type} insurance`, type: 'insurance', expiry_date: i.expiry_date, status: i.status })),
+        ])
+        .filter((x) => x.status === 'expired' || x.status === 'expires_within_30_days');
+      return {
+        result: {
+          period: range.label,
+          contractors: people.length,
+          total_paid_in_period: round(people.reduce((t, p) => t + p.paid_in_period, 0)),
+          total_outstanding: round(people.reduce((t, p) => t + p.outstanding, 0)),
+          total_overdue: round(people.reduce((t, p) => t + p.overdue, 0)),
+          licences_and_insurance_expired_or_expiring: alerts,
+          people,
+          note: 'Contractors are paid by invoice only (no payroll, tax or super). "Paid" = invoices the owner marked paid in the period.',
+        },
+      };
+    }
+
     case 'get_payroll_summary': {
       const range = periodOf(s, input.period, now, 'this_month');
       if (!range || 'error' in range) return { result: range ?? { error: 'No period.' } };
@@ -565,8 +662,9 @@ function runToolInner(s: BusinessSnapshot, name: string, input: Input, now: Date
           s.invoices.filter((i) => i.status === 'Paid' && i.paidAt && inRange(dateKeyOf(i.paidAt), r)).reduce((t, i) => t + i.total, 0),
         );
         const wages = round(s.payslips.filter((p) => inRange(p.payDate ?? p.periodEnd, r)).reduce((t, p) => t + p.gross + p.super, 0));
+        const contractors = contractorsPaidIn(s.contractorInvoices, r);
         const expenses = round(s.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
-        return { revenue, wages_and_super: wages, expenses, profit: round(revenue - wages - expenses) };
+        return { revenue, wages_and_super: wages, contractors, expenses, profit: round(revenue - wages - contractors - expenses) };
       };
       const now_ = figures(range);
       const before = previousPeriod(range);
@@ -581,7 +679,7 @@ function runToolInner(s: BusinessSnapshot, name: string, input: Input, now: Date
             return acc;
           }, {}),
         ).map(([category, total]) => ({ category, total })),
-        note: 'Revenue = paid invoices. Costs = wages and super from approved payroll plus expenses entered on the Expenses page (bank transactions are not included).',
+        note: 'Revenue = paid invoices. Costs = wages and super from approved payroll, contractor invoices marked paid (shown separately as "contractors", not wages), plus expenses entered on the Expenses page (bank transactions are not included).',
       };
       const groupBy = str(input.group_by);
       if (groupBy === 'month') {

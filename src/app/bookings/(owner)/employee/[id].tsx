@@ -63,6 +63,7 @@ import { supabase } from '@/lib/supabase';
 import { EmployeeSuperCard } from '@/systems/bookings/components/owner/employee-super-card';
 import { StaffPricesCard } from '@/systems/bookings/components/owner/staff-prices-card';
 import { myStaff, useBookingSettings, useBookingStaff } from '@/systems/bookings/data/bookings';
+import { EmployeeLeaveCard } from '@/components/leave/employee-leave-card';
 
 // NexGain Bookings adds "Bookings": the services they do and their own prices.
 const TABS = ['Details', 'Bookings', 'Pay & Payroll', 'Qualifications', 'Documents', 'Availability', 'Job Notes'] as const;
@@ -341,6 +342,9 @@ function PayTab({ employee }: { employee: Employee }) {
           were paid at.
         </Text>
       </Card>
+
+      {/* Annual and sick leave (not for contractors). */}
+      <EmployeeLeaveCard employee={employee} />
 
       <Card title="Tax" icon={OwnerIcons.percent}>
         {isContractor(employee) ? (

@@ -1,9 +1,11 @@
 // Money in and money out, for the Dashboard, Revenue, Expenses and Analytics.
 //   Revenue  = invoices marked Paid (counted on the day they were paid).
 //   Expenses = approved payroll (gross wages + super, from payslips)
+//              + contractor invoices marked paid (their own "Contractors" category, never wages)
 //              + expenses the owner enters (stored in the "expenses" table).
 // Nothing is copied: revenue and wages are worked out from invoices and payslips.
 import { businessStore } from '@/data/business';
+import type { ContractorInvoice } from '@/data/contractor-invoices';
 import type { Employee } from '@/data/employees';
 import { employeeFullName } from '@/data/employees';
 import { docTotals, type SalesDoc } from '@/data/invoices';
@@ -13,6 +15,9 @@ import { createStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 
 export const WAGES_CATEGORY = 'Wages & super';
+
+/** Contractor invoices the owner has paid: kept apart from wages. */
+export const CONTRACTORS_CATEGORY = 'Contractors';
 
 export const EXPENSE_CATEGORIES = [
   'Fuel',
@@ -62,8 +67,8 @@ export type MoneyEntry = {
   title: string;
   subtitle: string;
   category: string;
-  /** 'booking' = a NexGain Bookings appointment (System 2 only). 'sale' = stock sold (NexGain Retail only). */
-  source: 'invoice' | 'payroll' | 'expense' | 'booking' | 'sale';
+  /** 'booking' = a NexGain Bookings appointment (System 2 only). 'sale' = stock sold (NexGain Retail only). 'contractor' = a paid contractor invoice (docId is the invoice). */
+  source: 'invoice' | 'payroll' | 'expense' | 'booking' | 'sale' | 'contractor';
   /** The invoice (revenue) or expense this came from, to open it. */
   docId?: string;
   /** The booking this came from (NexGain Bookings), to open it. */
@@ -128,8 +133,26 @@ export function revenueEntries(docs: SalesDoc[]): MoneyEntry[] {
 // Expenses: payroll + entered expenses
 // ---------------------------------------------------------------------------
 
-export function expenseEntries(expenses: Expense[], payslips: PayslipRecord[], employees: Employee[]): MoneyEntry[] {
+export function expenseEntries(
+  expenses: Expense[],
+  payslips: PayslipRecord[],
+  employees: Employee[],
+  contractorInvoices: ContractorInvoice[] = [],
+): MoneyEntry[] {
   const names = new Map(employees.map((e) => [e.id, employeeFullName(e)]));
+  // Contractors are paid by invoice only: counted on the day the owner marked it paid.
+  const contractors: MoneyEntry[] = contractorInvoices
+    .filter((i) => i.status === 'paid' && i.paidAt)
+    .map((i) => ({
+      id: `contractor-invoice-${i.id}`,
+      date: new Date(i.paidAt!),
+      amount: i.total,
+      title: `Contractor – ${names.get(i.employeeId) ?? i.sentDetails?.name ?? 'Former contractor'}`,
+      subtitle: `Invoice ${i.number}`,
+      category: CONTRACTORS_CATEGORY,
+      source: 'contractor',
+      docId: i.id,
+    }));
   const wages: MoneyEntry[] = payslips.map((p) => ({
     id: `payslip-${p.id}`,
     date: p.paidAt ? new Date(p.paidAt) : fromDateKey(p.payDate ?? p.periodEnd),
@@ -149,7 +172,7 @@ export function expenseEntries(expenses: Expense[], payslips: PayslipRecord[], e
     source: 'expense',
     expense: e,
   }));
-  return [...wages, ...entered].sort((a, b) => b.date.getTime() - a.date.getTime());
+  return [...wages, ...contractors, ...entered].sort((a, b) => b.date.getTime() - a.date.getTime());
 }
 
 /** Totals per category, biggest first. */

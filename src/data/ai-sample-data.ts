@@ -176,6 +176,7 @@ export function buildSampleSnapshot(now = new Date()): BusinessSnapshot {
     events: [
       { id: 'sample-event-1', type: 'delivery', title: 'Bunnings delivery', date: tomorrow, start: '07:30', end: '08:00', allDay: false, address: '12 Depot St, Capalaba', supplier: 'Bunnings', deliveryItems: 'Decking oil x2, sugar soap', notes: '' },
     ],
+    contractorInsurance: [],
     contractorInvoices: [
       { id: 'sample-cinv-1', employeeId: 'sample-emp-mia', number: 'MC-014', invoiceDate: addDays(today, -2), dueDate: addDays(today, 12), status: 'sent', total: 880, gst: 80, paidAt: null },
       { id: 'sample-cinv-2', employeeId: 'sample-emp-mia', number: 'MC-013', invoiceDate: addDays(today, -9), dueDate: addDays(today, 5), status: 'approved', total: 1320, gst: 120, paidAt: null },

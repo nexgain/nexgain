@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useIsHospitality } from '@/lib/nav';
+import { router, useIsHospitality, useIsLeisure } from '@/lib/nav';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FormField, SwitchRow, TextField } from '@/components/owner/form';
@@ -21,7 +21,9 @@ import { businessUsesSuper } from '@/data/super-rules';
 export default function BusinessProfileScreen() {
   const business = useBusiness();
   // Food businesses (NexGain Hospitality) have no quotes or invoices: their wording is about supplier orders.
-  const food = useIsHospitality();
+  // Venues (food businesses and leisure venues) don't send quotes.
+  const leisure = useIsLeisure();
+  const food = useIsHospitality() || leisure;
   const payment = useBusinessPayment();
   const accounts = useConnectedAccounts();
   const sendingFrom = business ? findAccount(accounts, EMAIL_PROVIDER[shownEmailApp(business.emailApp)]) : undefined;
@@ -55,7 +57,7 @@ export default function BusinessProfileScreen() {
         </Card>
       ) : (
         <Card title="Business Details">
-          <Text style={styles.muted}>{food ? 'Shown on the orders you send to suppliers.' : 'Shown in the top right corner of every quote you send.'}</Text>
+          <Text style={styles.muted}>{leisure ? 'Shown on the invoices you send for parties and groups.' : food ? 'Shown on the orders you send to suppliers.' : 'Shown in the top right corner of every quote you send.'}</Text>
           <FormField label="Business Name">
             <TextField
               value={business.businessName}
@@ -74,7 +76,7 @@ export default function BusinessProfileScreen() {
               keyboardType="phone-pad"
               accessibilityLabel="Business Phone"
             />
-            <Text style={styles.muted}>{food ? 'Included in the orders you send to suppliers.' : 'Included in the job reminders your clients get.'}</Text>
+            <Text style={styles.muted}>{leisure ? 'Included in the invoices you send for parties and groups.' : food ? 'Included in the orders you send to suppliers.' : 'Included in the job reminders your clients get.'}</Text>
           </FormField>
 
           <FormField label="Logo">
@@ -98,7 +100,9 @@ export default function BusinessProfileScreen() {
       {business && (
         <Card title={food ? 'Sending Emails' : 'Sending Quotes & Invoices'} icon={{ ios: 'envelope.fill', android: 'mail', web: 'mail' }}>
           <Text style={styles.muted}>
-            {food
+            {leisure
+              ? 'Invoices for parties, groups and corporate packages go from your own email address. Connect Gmail or Outlook in More › Integrations to send them straight from the app.'
+              : food
               ? 'Supplier orders go from your own email address. Connect Gmail or Outlook in More › Integrations to send them straight from the app.'
               : 'Quotes, invoices and receipts go from your own email address with the PDF attached. Connect Gmail or Outlook in More › Integrations to send them straight from the app.'}
           </Text>

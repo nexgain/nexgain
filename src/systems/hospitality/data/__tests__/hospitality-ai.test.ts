@@ -47,7 +47,7 @@ const data: HospitalityData = {
   priceChanges: [{ productId: 'p1', supplierId: 'sup2', oldPrice: 50, newPrice: 56, day: '2030-07-01' }],
 };
 
-const snapshot = { payslips: [{ id: 'ps1', employeeId: 'x', periodStart: '2030-07-08', periodEnd: '2030-07-14', payDate: '2030-07-15', hours: 30, gross: 900, tax: 100, net: 800, super: 100 }] } as unknown as BusinessSnapshot;
+const snapshot = { contractorInvoices: [], payslips: [{ id: 'ps1', employeeId: 'x', periodStart: '2030-07-08', periodEnd: '2030-07-14', payDate: '2030-07-15', hours: 30, gross: 900, tax: 100, net: 800, super: 100 }] } as unknown as BusinessSnapshot;
 
 describe('AI lookups (cafes and restaurants)', () => {
   it('works out revenue, expenses, wages and profit', () => {

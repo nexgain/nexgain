@@ -38,6 +38,8 @@ import { saveRetailSignup } from '@/systems/retail/data/retail';
 import { StepStarterMenu } from '@/systems/hospitality/components/signup/step-starter-menu';
 import { findHospitalityType } from '@/systems/hospitality/constants/hospitality-types';
 import { saveStarterMenu } from '@/systems/hospitality/data/menu';
+import { StepSalesTypes } from '@/systems/leisure/components/signup/step-sales-types';
+import { cleanSalesTypes, findLeisureType } from '@/systems/leisure/constants/leisure-types';
 
 const STEPS = [
   { title: 'Create your account', subtitle: "Let's get started. Create your NexGain owner account." },
@@ -56,6 +58,7 @@ const TEAM_STEP = 7;
 /** Which system the business uses: the chosen industry's, or the owner's choice for their own industry. */
 function systemOfSignup(data: SignupData): SystemType {
   if (data.systemType === 'hospitality') return 'hospitality';
+  if (data.systemType === 'leisure') return 'leisure';
   if (data.systemType === 'bookings' && data.bookingTypes.length > 0) return 'bookings';
   if (data.systemType === 'retail' && data.retailType) return 'retail';
   const industry = data.industry?.category ? findIndustry(data.industry.name) : null;
@@ -173,6 +176,12 @@ export default function OwnerSignupScreen() {
         const saved = await saveStarterMenu(business.id, data.menuCategories);
         if (saved) console.warn('Your menu categories were not saved; they can be added on the Menu page.', saved);
       }
+      // NexGain Entertainment & Leisure: the venue's sales types (saved like a menu's
+      // sections, in menu_categories, so the shared sales engine splits income by them).
+      if (business.id && systemOfSignup(data) === 'leisure') {
+        const saved = await saveStarterMenu(business.id, cleanSalesTypes(data.leisureSalesTypes));
+        if (saved) console.warn('Your sales types were not saved; they can be added in Sales › Sales types.', saved);
+      }
       // New Zealand: the owner's bank decides which payroll file to make (changeable in Payroll bank details).
       if (business.id && countryNeedsBank(data.country) && data.bank) {
         await savePayrollBank({ ...EMPTY_PAYER, country: data.country, bankName: data.bank }).catch(() =>
@@ -214,6 +223,10 @@ export default function OwnerSignupScreen() {
     if (step === 2 && data.systemType === 'hospitality' && data.hospitalityType !== data.menuCategoriesFor) {
       update({ menuCategories: findHospitalityType(data.hospitalityType)?.menu ?? [], menuCategoriesFor: data.hospitalityType });
     }
+    // Entering the sales types (leisure): suggest the chosen venue type's sales types.
+    if (step === 2 && data.systemType === 'leisure' && data.leisureType !== data.leisureSalesTypesFor) {
+      update({ leisureSalesTypes: findLeisureType(data.leisureType)?.salesTypes ?? [], leisureSalesTypesFor: data.leisureType });
+    }
     // Entering Email & Bank: suggest the sign-up email as the business email.
     if (step === EMAIL_STEP - 1 && !data.businessEmail.trim()) {
       update({ businessEmail: data.email.trim() });
@@ -240,6 +253,7 @@ export default function OwnerSignupScreen() {
   const stepProps = { data, update, onNext: goNext };
   const system = systemOfSignup(data);
   const hospitality = system === 'hospitality';
+  const leisure = system === 'leisure';
   const subtitle =
     step === 3 && system === 'bookings'
       ? 'Choose the services you offer. Customers pick from these when they book.'
@@ -247,15 +261,19 @@ export default function OwnerSignupScreen() {
         ? 'The groups your products go in. You add the products themselves in Stock.'
         : step === 3 && hospitality
           ? 'Your menu’s sections. Each business type starts with a layout that suits it.'
-          : step === EMAIL_STEP && hospitality
-            ? 'How you send emails (like supplier orders), and your bank details.'
-            : STEPS[step].subtitle;
+          : step === 3 && leisure
+            ? 'How your venue makes money. Each venue type starts with the sales types that suit it.'
+            : step === EMAIL_STEP && hospitality
+              ? 'How you send emails (like supplier orders), and your bank details.'
+              : step === EMAIL_STEP && leisure
+                ? 'How you send invoices for parties and groups, and your bank details.'
+                : STEPS[step].subtitle;
 
   return (
     <SignupShell
-      steps={hospitality ? STEP_NAMES.map((n) => (n === 'Services' ? 'Menu' : n)) : STEP_NAMES}
+      steps={hospitality ? STEP_NAMES.map((n) => (n === 'Services' ? 'Menu' : n)) : leisure ? STEP_NAMES.map((n) => (n === 'Services' ? 'Sales types' : n)) : STEP_NAMES}
       step={step}
-      title={step === 3 && hospitality ? 'Your starter menu' : step === 3 && system === 'retail' ? 'Product categories' : STEPS[step].title}
+      title={step === 3 && hospitality ? 'Your starter menu' : step === 3 && leisure ? 'Your sales types' : step === 3 && system === 'retail' ? 'Product categories' : STEPS[step].title}
       subtitle={subtitle}
       onBack={goBack}
       onSelectStep={(s) => {
@@ -280,6 +298,8 @@ export default function OwnerSignupScreen() {
           <StepRetailCategories {...stepProps} />
         ) : hospitality ? (
           <StepStarterMenu {...stepProps} />
+        ) : leisure ? (
+          <StepSalesTypes {...stepProps} />
         ) : (
           <StepServices {...stepProps} />
         ))}

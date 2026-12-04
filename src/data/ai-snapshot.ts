@@ -10,7 +10,8 @@ import { eventsStore } from '@/data/calendar';
 import { clientsStore } from '@/data/clients';
 import { clockStore } from '@/data/clock-records';
 import { contractorInvoicesStore } from '@/data/contractor-invoices';
-import { employeeFullName, employeesStore } from '@/data/employees';
+import { coverStore } from '@/data/contractors';
+import { employeeFullName, employeesStore, isContractor } from '@/data/employees';
 import { expensesStore } from '@/data/finance';
 import { docsStore, docTotals, type SalesDoc } from '@/data/invoices';
 import { jobsStore } from '@/data/jobs';
@@ -156,6 +157,7 @@ export async function appSnapshot(): Promise<BusinessSnapshot> {
       status: e.status,
       payRate: e.payRate,
       payType: e.payType,
+      ...(isContractor(e) ? { businessName: e.businessName, abn: e.abn } : {}),
     })),
     shifts: shiftsStore.get().map((sh) => ({
       id: sh.id,
@@ -211,6 +213,11 @@ export async function appSnapshot(): Promise<BusinessSnapshot> {
         deliveryItems: e.deliveryItems,
         notes: e.notes,
       })),
+    // Expiry dates only (already loaded for the Contractors page); the server's AI reads the full details.
+    contractorInsurance: coverStore
+      .get()
+      .filter((c) => c.type === 'insurance')
+      .map((c) => ({ id: c.id, employeeId: c.employeeId, kind: c.name.replace(/ insurance$/, ''), provider: '', policyNumber: '', expiryDate: c.expiryDate })),
     contractorInvoices: contractorInvoicesStore.get().map((i) => ({
       id: i.id,
       employeeId: i.employeeId,

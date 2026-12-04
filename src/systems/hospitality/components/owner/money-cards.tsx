@@ -11,23 +11,29 @@ import { Colors as C, Spacing } from '@/constants/theme';
 import type { BankTransaction } from '@/data/bank';
 import { invoiceLabel, undoInvoicePayment, type MoneyFeed } from '@/data/money-sorting';
 import { formatMoney } from '@/data/payroll';
-import { router } from '@/lib/nav';
+import { router, useIsLeisure } from '@/lib/nav';
 import { CARD_SALES, CATERING, DELIVERY, matchPayouts, moneyInsights, payoutText, shortDate } from '@/systems/hospitality/data/money';
 
-import { HOSPITALITY_CATEGORIES, HOSPITALITY_INCOME_CATEGORIES } from '../../../../../supabase/functions/_shared/ai/sorting';
+import { HOSPITALITY_CATEGORIES, HOSPITALITY_INCOME_CATEGORIES, LEISURE_CATEGORIES } from '../../../../../supabase/functions/_shared/ai/sorting';
 
 const nameOf = (t: Pick<BankTransaction, 'merchant' | 'description'>) => t.merchant || t.description || 'Payment';
 
-/** The categories offered on a hospitality transaction: money in or money out. */
-export function hospitalityCategoriesFor(amount: number): string[] {
-  return amount > 0
-    ? [...HOSPITALITY_INCOME_CATEGORIES, 'Transfers']
-    : [...HOSPITALITY_CATEGORIES.filter((c) => c !== 'Other'), 'Transfers', 'Other'];
+/**
+ * The categories offered on a hospitality transaction: money in or money out.
+ * Leisure venues (leisure = true): their own spending categories, and no delivery apps.
+ */
+export function hospitalityCategoriesFor(amount: number, leisure = false): string[] {
+  if (amount > 0) return [...HOSPITALITY_INCOME_CATEGORIES.filter((c) => !leisure || c !== 'Delivery apps'), 'Transfers'];
+  const out: string[] = leisure ? LEISURE_CATEGORIES : HOSPITALITY_CATEGORIES;
+  return [...out.filter((c) => c !== 'Other'), 'Transfers', 'Other'];
 }
 
 /** One transaction: what its money in was for. */
 export function MoneyInDetail({ txn, feed }: { txn: BankTransaction; feed: MoneyFeed }) {
   const [error, setError] = useState<string | null>(null);
+  // Leisure venues: "Parties & functions" instead of catering (the saved category is the same).
+  const leisure = useIsLeisure();
+  const functions = leisure ? 'Parties & functions' : 'Catering & functions';
   if (txn.amount <= 0) return null;
   const invoice = invoiceLabel(txn.invoiceId, feed);
 
@@ -37,11 +43,12 @@ export function MoneyInDetail({ txn, feed }: { txn: BankTransaction; feed: Money
         <Text style={styles.value}>
           Paid {invoice.number} ({invoice.clientName})
         </Text>
-        <Text style={styles.muted}>You confirmed this payment is for the invoice, so it’s counted once, as Catering & functions. If that’s wrong, tap Undo.</Text>
+        <Text style={styles.muted}>You confirmed this payment is for the invoice, so it’s counted once, as {functions}. If that’s wrong, tap Undo.</Text>
         <Button
           label="Open invoice"
           variant="secondary"
-          onPress={() => router.push({ pathname: '/hospitality/invoice/[id]', params: { id: invoice.id } })}
+          // Kept inside the business's own system by src/lib/nav.ts (/hospitality or /leisure).
+          onPress={() => router.push({ pathname: '/invoice/[id]', params: { id: invoice.id } } as never)}
         />
         <Button
           label="Undo"
@@ -81,8 +88,8 @@ export function MoneyInDetail({ txn, feed }: { txn: BankTransaction; feed: Money
   }
   if (txn.category === CATERING) {
     return (
-      <Card title="Catering & functions" icon={OwnerIcons.money}>
-        <Text style={styles.muted}>Saved as catering and functions income. If it pays an invoice, open the invoice in Sales and mark it as paid.</Text>
+      <Card title={functions} icon={OwnerIcons.money}>
+        <Text style={styles.muted}>Saved as {functions.toLowerCase()} income. If it pays an invoice, open the invoice in Sales and mark it as paid.</Text>
       </Card>
     );
   }

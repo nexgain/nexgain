@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Card, EmptyState, goBack, Icon, OwnerIcons, OwnerScreen, PageHeader } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
+import { useContractorInvoices } from '@/data/contractor-invoices';
 import { formatShortDate } from '@/data/employee-roster';
 import { useEmployees } from '@/data/employees';
 import { useExpenses } from '@/data/finance';
@@ -48,7 +49,8 @@ export default function HospitalityExpensesScreen() {
 
   const range = periodRange(period);
   const revenue = getRevenue(range, { sales, docs });
-  const spent = expensesIn(range, { expenses, payslips, employees }).sort((a, b) => b.date.getTime() - a.date.getTime());
+  const contractorInvoices = useContractorInvoices();
+  const spent = expensesIn(range, { expenses, payslips, employees, contractorInvoices }).sort((a, b) => b.date.getTime() - a.date.getTime());
   const summary = moneySummary(revenue, spent);
   const categories = spendingByCategory(spent);
   const biggest = categories[0]?.amount ?? 0;
@@ -120,7 +122,7 @@ export default function HospitalityExpensesScreen() {
                     {e.expense?.payee || e.title}
                   </Text>
                   <Text style={styles.muted} numberOfLines={1}>
-                    {[categoryName(e.category), formatShortDate(e.date), e.source === 'payroll' ? 'From payroll' : method(e.expense?.paymentMethod)].filter(Boolean).join(' · ')}
+                    {[categoryName(e.category), formatShortDate(e.date), e.source === 'payroll' ? 'From payroll' : e.source === 'contractor' ? 'Contractor invoice' : method(e.expense?.paymentMethod)].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
                 <Text style={styles.amount}>{formatMoney(e.amount)}</Text>

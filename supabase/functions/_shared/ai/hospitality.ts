@@ -17,7 +17,8 @@
 //
 // Revenue = menu_sales (recorded now; POS / Stripe / online later, same table)
 // + paid invoices. Expenses = expenses (typed in, supplier invoices paid,
-// later the bank) + wages from payroll. Profit = revenue − expenses.
+// later the bank) + wages from payroll + contractor invoices paid (Contractors,
+// not wages). Profit = revenue − expenses.
 import { addDays, addMonths, dateKeyOf, formatDate, inRange, monthName, previousPeriod, resolvePeriod, startOfMonth, startOfWeek, todayKey, type DateRange } from './dates.ts';
 import type { HospitalityData } from './hospitality-types.ts';
 import type { ActionCard, ActionKind, BusinessSnapshot, Insight, ResultCard } from './types.ts';
@@ -35,7 +36,7 @@ const OLD_NAMES: Record<string, string> = { 'Food & Supplies': 'Ingredients/Food
 const categoryName = (c: string) => OLD_NAMES[c] ?? c;
 
 export const HOSPITALITY_PROMPT = `This business is a cafe or restaurant (NexGain Hospitality), not a service business.
-- Revenue is their sales (recorded in the app, and later from the card machine, POS, Stripe and online ordering, all in the same place) plus paid invoices for catering and functions. Profit = revenue minus expenses (everything on the Expenses page, supplier invoices marked paid, and wages from payroll).
+- Revenue is their sales (recorded in the app, and later from the card machine, POS, Stripe and online ordering, all in the same place) plus paid invoices for catering and functions. Profit = revenue minus expenses (everything on the Expenses page, supplier invoices marked paid, wages from payroll, and contractor invoices marked paid, which are a separate "Contractors" cost, not wages).
 - Revenue = SALES. A cafe doesn't send invoices for its normal trade, so NEVER say revenue is $0 because there are no paid invoices. For revenue, sales, takings, profit, margins or "how am I going", ALWAYS use hospitality_money (not get_revenue_and_profit). It counts every sale: recorded in the app, end of day totals, card machine / POS, card payments and online orders (revenue_by_source shows how much came from each). For best or worst sellers use hospitality_menu_sellers. For spending, ingredient costs or "what did I spend on X" use hospitality_spending. For "which supplier have I spent the most with" use hospitality_supplier_spend. For menu items and prices use hospitality_menu; for what suppliers charge and price rises use hospitality_supplier_prices. Staff, hours, roster and payroll questions use the usual team and payroll tools.
 - There are no jobs, quotes or stock levels in this business. Never talk about stock levels.
 - Making changes: you can only PROPOSE them with the hospitality_propose_* tools (add a menu item, change a menu item's price, add an expense, add a supplier). Each proposal shows the owner a Yes / No card. Nothing is saved until they tap Yes. After proposing, say in one short sentence that they can tap Yes to save it or No to cancel. Never say a change has been made. If something needed is missing (like the price of a new menu item, or a supplier's email), ask for it first instead of guessing.
@@ -182,6 +183,13 @@ export function wagesIn(s: BusinessSnapshot, r: Range) {
   return round(s.payslips.filter((p) => inRange(p.payDate ?? p.periodEnd, r)).reduce((t, p) => t + p.gross + p.super, 0));
 }
 
+/** Contractor invoices marked paid: their own "Contractors" cost, never wages. */
+export function contractorsIn(s: BusinessSnapshot, r: Range) {
+  return round(
+    s.contractorInvoices.filter((i) => i.status === 'paid' && i.paidAt && inRange(dateKeyOf(i.paidAt), r)).reduce((t, i) => t + i.total, 0),
+  );
+}
+
 export function spendIn(d: HospitalityData, r: Range) {
   return d.expenses.filter((e) => inRange(e.day, r));
 }
@@ -191,11 +199,13 @@ export function moneyIn(d: HospitalityData, s: BusinessSnapshot, r: Range) {
   const spent = spendIn(d, r);
   const expenses = round(spent.reduce((t, e) => t + e.amount, 0));
   const wages = wagesIn(s, r);
-  const costs = round(expenses + wages);
+  const contractors = contractorsIn(s, r);
+  const costs = round(expenses + wages + contractors);
   const profit = round(revenue.total - costs);
   const byCategory = new Map<string, number>();
   for (const e of spent) byCategory.set(categoryName(e.category), (byCategory.get(categoryName(e.category)) ?? 0) + e.amount);
   if (wages > 0) byCategory.set('Wages', (byCategory.get('Wages') ?? 0) + wages);
+  if (contractors > 0) byCategory.set('Contractors', (byCategory.get('Contractors') ?? 0) + contractors);
   return {
     revenue: revenue.total,
     revenue_from_sales: revenue.sales,
@@ -204,6 +214,7 @@ export function moneyIn(d: HospitalityData, s: BusinessSnapshot, r: Range) {
     revenue_by_source: revenue.bySource,
     expenses_excluding_wages: expenses,
     wages_and_super: wages,
+    contractors,
     total_expenses: costs,
     profit,
     profit_margin_percent: revenue.total > 0 ? Math.round((profit / revenue.total) * 1000) / 10 : null,
@@ -304,13 +315,16 @@ export function runHospitalityTool(
       }
       if (payee) spent = spent.filter((e) => `${e.payee} ${e.description} ${supplierName(d, e.supplierId) ?? ''}`.toLowerCase().includes(payee));
       const wages = !cat || /wage|staff|payroll/.test(cat) ? wagesIn(s, range) : 0;
+      // Contractors are paid by invoice: a separate cost from wages.
+      const contractors = !cat || /contractor/.test(cat) ? contractorsIn(s, range) : 0;
       const byCategory = new Map<string, number>();
       for (const e of spent) byCategory.set(categoryName(e.category), (byCategory.get(categoryName(e.category)) ?? 0) + e.amount);
       return {
         result: {
           period: range.label,
-          total: round(spent.reduce((t, e) => t + e.amount, 0) + (payee ? 0 : wages)),
+          total: round(spent.reduce((t, e) => t + e.amount, 0) + (payee ? 0 : wages + contractors)),
           ...(wages && !payee ? { wages_and_super: wages } : {}),
+          ...(contractors && !payee ? { contractors } : {}),
           by_category: [...byCategory.entries()].map(([category, amount]) => ({ category, amount: round(amount) })).sort((a, b) => b.amount - a.amount),
           biggest: [...spent]
             .sort((a, b) => b.amount - a.amount)
@@ -437,6 +451,7 @@ export const HOSPITALITY_CHECKS = new Set([
   'overdue_invoices',
   'super_overdue',
   'qualification_expiring',
+  'contractor_insurance_expiring',
   'schedule_clash',
   'staff_overbooked',
   'product_price_increase',

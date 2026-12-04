@@ -7,7 +7,7 @@ import { Badge, Button, Card, Icon, OwnerIcons, ownerStyles } from '@/components
 import { Colors as C, Spacing } from '@/constants/theme';
 import { superRateOf, useBusiness } from '@/data/business';
 import { formatShortDate } from '@/data/employee-roster';
-import { employeeFullName, getsSuper, isContractor, missingSuperDetails, useEmployees, type Employee } from '@/data/employees';
+import { employeeFullName, getsSuper, missingSuperDetails, useEmployees, type Employee } from '@/data/employees';
 import { usePayRuns, type PayRun } from '@/data/pay-runs';
 import { formatMoney } from '@/data/payroll';
 import { fromDateKey } from '@/data/shifts';
@@ -63,7 +63,6 @@ export function SuperCard() {
 
   const current = employees.filter((e) => e.status !== 'inactive');
   const missing = current.filter((e) => getsSuper(e) && missingSuperDetails(e).length > 0);
-  const contractors = current.filter(isContractor);
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -219,17 +218,7 @@ export function SuperCard() {
         <Text style={[styles.messageText, message.tone === 'warn' ? styles.warningText : styles.infoText]}>{message.text}</Text>
       )}
 
-      {contractors.length > 0 && (
-        <View style={styles.contractors}>
-          {contractors.map((e) => (
-            <View key={e.id} style={styles.contractorRow}>
-              <Text style={[styles.cellText, styles.flex]}>{employeeFullName(e)}</Text>
-              <Badge label="N/A - contractor" tone="neutral" />
-            </View>
-          ))}
-          <Text style={ownerStyles.mutedText}>Contractors don&apos;t get super through payroll.</Text>
-        </View>
-      )}
+      {/* Contractors are paid by invoice only, so they never appear here (no super is worked out for them). */}
 
     </Card>
   );
@@ -292,16 +281,5 @@ const styles = StyleSheet.create({
   },
   infoText: {
     color: C.accent,
-  },
-  contractors: {
-    gap: Spacing.two,
-    paddingTop: Spacing.two,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
-  },
-  contractorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
   },
 });

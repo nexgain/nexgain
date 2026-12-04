@@ -97,8 +97,21 @@ export type HospitalityCategory =
 /** NexGain Hospitality's categories for money coming in. */
 export type HospitalityIncomeCategory = 'Card / till sales' | 'Delivery apps' | 'Cash deposits' | 'Catering & functions' | 'Other income';
 
+/** NexGain Entertainment & Leisure's categories for money out (LEISURE_CATEGORIES at the end of this file). */
+export type LeisureCategory =
+  | 'Wages'
+  | 'Rent'
+  | 'Food & drink stock'
+  | 'Power & gas'
+  | 'Machine repairs & servicing'
+  | 'Arcade prizes'
+  | 'Equipment leases'
+  | 'Insurance & licences'
+  | 'Marketing'
+  | 'Other';
+
 /** A category in any system's scheme. */
-export type AnyCategory = Category | RetailCategory | HospitalityCategory | HospitalityIncomeCategory;
+export type AnyCategory = Category | RetailCategory | HospitalityCategory | HospitalityIncomeCategory | LeisureCategory;
 
 export const INCOME: Category = 'Income';
 export const TRANSFERS: Category = 'Transfers';
@@ -113,6 +126,8 @@ export type SpendGroupId = 'materials' | 'labour' | 'tools' | 'fuel' | 'vehicle'
 export type RetailSpendGroupId = 'stock' | 'rent' | 'wages' | 'shipping' | 'packaging' | 'marketing' | 'utilities' | 'fitout' | 'other';
 /** NexGain Hospitality's groups (HOSPITALITY_SPEND_GROUPS at the end of this file). */
 export type HospitalitySpendGroupId = 'food' | 'drinks' | 'wages' | 'rent' | 'utilities' | 'equipment' | 'packaging' | 'cleaning' | 'other';
+/** NexGain Entertainment & Leisure's groups (LEISURE_SPEND_GROUPS at the end of this file). */
+export type LeisureSpendGroupId = 'wages' | 'rent' | 'stock' | 'power' | 'repairs' | 'prizes' | 'leases' | 'insurance' | 'marketing' | 'other';
 
 export type SpendGroup<Id extends string = SpendGroupId> = {
   id: Id;
@@ -392,7 +407,7 @@ export function travelCosts(
 // ---------------------------------------------------------------------------
 
 export type SortingScheme = {
-  id: 'service' | 'retail' | 'hospitality';
+  id: 'service' | 'retail' | 'hospitality' | 'leisure';
   /** Every expense category, in the order they're offered (Income and Transfers aren't spending, so aren't listed). */
   categories: AnyCategory[];
   /** Known merchants: the first match wins. */
@@ -400,7 +415,7 @@ export type SortingScheme = {
   /** Clues for the best guess, with how sure each one makes NexGain. */
   clues: [AnyCategory, RegExp, number][];
   /** The groups on the Transactions page ("Expenses by category"). */
-  groups: SpendGroup<SpendGroupId | RetailSpendGroupId | HospitalitySpendGroupId>[];
+  groups: SpendGroup<SpendGroupId | RetailSpendGroupId | HospitalitySpendGroupId | LeisureSpendGroupId>[];
   /** Payments to staff and contractors. */
   wages: AnyCategory;
   /** The same amount every month (null = no guess from that alone). */
@@ -615,6 +630,109 @@ export const HOSPITALITY_SCHEME: SortingScheme = {
   income: { categories: HOSPITALITY_INCOME_CATEGORIES, rules: HOSPITALITY_INCOME_RULES, fallback: 'Other income' },
 };
 
+// ---------------------------------------------------------------------------
+// System 5: NexGain Entertainment & Leisure (bowling, arcades, golf, cinemas...)
+// ---------------------------------------------------------------------------
+
+/** NexGain Entertainment & Leisure's categories for money out, in the order they're offered. */
+export const LEISURE_CATEGORIES: LeisureCategory[] = [
+  'Wages',
+  'Rent',
+  'Food & drink stock',
+  'Power & gas',
+  'Machine repairs & servicing',
+  'Arcade prizes',
+  'Equipment leases',
+  'Insurance & licences',
+  'Marketing',
+  'Other',
+];
+
+// Money out, checked in order: the first match wins. Bank fees and tax: Other.
+export const LEISURE_RULES: [LeisureCategory, RegExp][] = [
+  ['Wages', /\b(wages?|salary|payroll|superannuation|super fund|clearing house|australiansuper|rest super|hostplus|cbus|aware super)\b/],
+  [
+    'Power & gas',
+    /\b(agl|origin energy|energyaustralia|energy australia|red energy|alinta|simply energy|lumo|electricity|elgas|supagas|kleenheat|gas)\b/,
+  ],
+  ['Equipment leases', /\b(silver chef|silverchef|equipment lease|equipment finance|leasing|lease finance|rental agreement|flexirent)\b/],
+  ['Rent', /\b(rent|rental|real estate|property management|westfield|scentre|vicinity centres|stockland|shopping centre)\b/],
+  ['Insurance & licences', /\b(insurance|qbe|allianz|suncorp|gio|cgu|zurich|aami|nrma|chubb|liability|liquor licen[cs]e|licen[cs]e fee|apra amcos|ppca|onelicense)\b/],
+  [
+    'Machine repairs & servicing',
+    /\b(brunswick|qubicaamf|qubica|amf bowling|bowling service|machine repairs?|arcade (repairs?|service)|service call|repairs?|maintenance|technician|lift service|elevator)\b/,
+  ],
+  ['Arcade prizes', /\b(prizes?|prize warehouse|redemption|plush|toys?|novelt\w*|crane machine|claw)\b/],
+  [
+    'Food & drink stock',
+    /\b(carlton united|cub|lion nathan|lion beer|asahi|coca[- ]?cola|ccep|schweppes|pepsi\w*|bws|dan murphys?|liquorland|liquor|bidfood|pfd|costco|coles|woolworths|aldi|iga|metcash|campbells|snacks?|confectionery|popcorn|beverages?)\b/,
+  ],
+  ['Marketing', /\b(facebook|meta platforms|instagram|google ads|tiktok|ads|advertising|marketing|flyers?|printing|vistaprint|canva)\b/],
+];
+
+const LEISURE_CLUES: [LeisureCategory, RegExp, number][] = [
+  ['Food & drink stock', /\b(foods?|drinks?|bev\w*|bottl\w*|kegs?|wholesal\w*|grocer\w*|supplies)\b/, 0.65],
+  ['Wages', /\b(contract(or|ing)?|labour hire|staffing|recruitment|casual staff)\b/, 0.7],
+  ['Machine repairs & servicing', /\b(repair\w*|service|servic\w*|parts|electrical|plumb\w*|hvac|aircon)\b/, 0.6],
+  ['Arcade prizes', /\b(prize|gift|merch\w*)\b/, 0.55],
+  ['Marketing', /\b(promo\w*|social|media|campaign|sign\w*)\b/, 0.6],
+  ['Power & gas', /\b(energy|power|utility|utilities)\b/, 0.6],
+];
+
+/** NexGain Entertainment & Leisure's groups: one per category, so a one-tap answer in "Needs review" is exact. */
+export const LEISURE_SPEND_GROUPS: SpendGroup<LeisureSpendGroupId>[] = [
+  // Payroll's own wages entries are called "Wages & super".
+  { id: 'wages', name: 'Wages & super', description: 'Staff pay and super', categories: ['Wages', 'Wages & super'], pick: 'Wages' },
+  { id: 'rent', name: 'Rent', description: 'Rent for the venue', categories: ['Rent'], pick: 'Rent' },
+  { id: 'stock', name: 'Food & drink stock', description: 'Bar, kiosk and candy bar stock', categories: ['Food & drink stock'], pick: 'Food & drink stock' },
+  { id: 'power', name: 'Power & gas', description: 'Electricity and gas', categories: ['Power & gas'], pick: 'Power & gas' },
+  {
+    id: 'repairs',
+    name: 'Machine repairs & servicing',
+    description: 'Lanes, games, rides and equipment',
+    categories: ['Machine repairs & servicing'],
+    pick: 'Machine repairs & servicing',
+  },
+  { id: 'prizes', name: 'Arcade prizes', description: 'Prizes for the redemption counter', categories: ['Arcade prizes'], pick: 'Arcade prizes' },
+  { id: 'leases', name: 'Equipment leases', description: 'Leased machines and equipment', categories: ['Equipment leases'], pick: 'Equipment leases' },
+  { id: 'insurance', name: 'Insurance & licences', description: 'Insurance, music and liquor licences', categories: ['Insurance & licences'], pick: 'Insurance & licences' },
+  { id: 'marketing', name: 'Marketing', description: 'Ads, social media and printing', categories: ['Marketing'], pick: 'Marketing' },
+  { id: 'other', name: 'Other', description: 'Bank fees, phone, software and more', categories: ['Other'], pick: 'Other' },
+];
+
+/**
+ * System 5: NexGain Entertainment & Leisure. Its own spending categories; money
+ * coming in uses the same venue categories and engine as Hospitality (card
+ * machine payouts matched to the day's sales, invoices only marked paid after
+ * the owner says yes). On screen, the money-in names are worded for venues
+ * (see leisureCategoryLabel in src/systems/leisure/data/labels.ts).
+ */
+export const LEISURE_SCHEME: SortingScheme = {
+  id: 'leisure',
+  categories: LEISURE_CATEGORIES,
+  rules: LEISURE_RULES,
+  clues: LEISURE_CLUES,
+  groups: LEISURE_SPEND_GROUPS,
+  wages: 'Wages',
+  subscription: null,
+  matchesInvoices: true,
+  autoMatchesInvoices: false,
+  income: {
+    categories: HOSPITALITY_INCOME_CATEGORIES.filter((c) => c !== 'Delivery apps'),
+    rules: HOSPITALITY_INCOME_RULES.filter(([c]) => c !== 'Delivery apps'),
+    fallback: 'Other income',
+  },
+};
+
 /** The scheme for a business's system (businesses.system_type). Anything else is the usual one. */
 export const schemeForSystem = (systemType: string | null | undefined) =>
-  systemType === 'retail' ? RETAIL_SCHEME : systemType === 'hospitality' ? HOSPITALITY_SCHEME : SERVICE_SCHEME;
+  systemType === 'retail'
+    ? RETAIL_SCHEME
+    : systemType === 'hospitality'
+      ? HOSPITALITY_SCHEME
+      : systemType === 'leisure'
+        ? LEISURE_SCHEME
+        : SERVICE_SCHEME;
+
+/** Hospitality and Entertainment & Leisure: the venue money-in engine (payouts vs sales, ask before matching invoices). */
+export const isVenueScheme = (id: SortingScheme['id']) => id === 'hospitality' || id === 'leisure';

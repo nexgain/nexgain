@@ -5,8 +5,10 @@ import {
   signupBankForm,
   type EmployeeSignupData,
   type FoundBusiness,
+  type SignupInsurance,
   type SignupQualification,
 } from '@/components/employee-signup/types';
+import { saveInsurance } from '@/data/contractors';
 import { saveMySuper } from '@/data/employee-super';
 import { addQualification } from '@/data/qualifications';
 import { bankFormToColumns } from '@/lib/payment-files/bank-details';
@@ -70,7 +72,8 @@ export async function completeEmployeeSignup(data: EmployeeSignupData) {
       emergency_contact_phone: data.emergencyPhone.trim(),
       // Only the boxes for the business's country (see bank-details.ts).
       ...bankFormToColumns(bankFieldSetFor(data.business?.country), signupBankForm(data)),
-      tfn: data.tfn,
+      // Contractors are paid by invoice: no TFN (they're never asked for one).
+      tfn: data.employmentType === 'Contractor' ? '' : data.tfn,
       invite_id: data.inviteId ?? '',
     },
   });
@@ -84,6 +87,13 @@ export async function completeEmployeeSignup(data: EmployeeSignupData) {
     const problem = await saveMySuper(data.superForm, created.id);
     if (problem) console.warn('Super details were not saved at sign-up; the employee can add them in My Profile.');
   }
+
+  // Contractors: their business name (optional). As above, a problem here doesn't
+  // stop sign-up; they can add it in My Profile.
+  if (data.employmentType === 'Contractor' && data.businessName.trim()) {
+    const { error: nameError } = await supabase.from('employees').update({ business_name: data.businessName.trim() }).eq('id', created.id);
+    if (nameError) console.warn('Business name was not saved at sign-up; the contractor can add it in My Profile.');
+  }
   return created;
 }
 
@@ -95,9 +105,31 @@ export async function saveQualifications(employee: { id: string; businessId: str
   const failed: string[] = [];
   for (const q of qualifications) {
     try {
-      await addQualification(employee, { name: q.name, issueDate: null, expiryDate: q.expiryDate, document: q.file });
+      await addQualification(employee, { name: q.name, licenceNumber: q.licenceNumber, issueDate: null, expiryDate: q.expiryDate, document: q.file });
     } catch {
       failed.push(q.name);
+    }
+  }
+  return failed;
+}
+
+/**
+ * Saves a contractor's insurance added during sign-up (files go to private
+ * storage that only the contractor and their owner can open). Returns the names of any that failed.
+ */
+export async function saveSignupInsurance(employee: { id: string; businessId: string }, insurance: SignupInsurance[]) {
+  const failed: string[] = [];
+  for (const i of insurance) {
+    try {
+      await saveInsurance(employee, {
+        kind: i.kind,
+        provider: i.provider,
+        policyNumber: i.policyNumber,
+        expiryDate: i.expiryDate ? dateOnly(i.expiryDate) : null,
+        document: i.file,
+      });
+    } catch {
+      failed.push(`${i.kind} insurance`);
     }
   }
   return failed;

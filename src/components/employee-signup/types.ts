@@ -26,6 +26,18 @@ export type PickedDocument = {
 export type SignupQualification = {
   id: string;
   name: string;
+  /** Licence number (optional; asked of contractors). */
+  licenceNumber: string;
+  expiryDate: Date | null;
+  file: PickedDocument | null;
+};
+
+/** Contractors' insurance (e.g. public liability) added during sign-up; saved once the account exists. */
+export type SignupInsurance = {
+  id: string;
+  kind: string;
+  provider: string;
+  policyNumber: string;
   expiryDate: Date | null;
   file: PickedDocument | null;
 };
@@ -59,6 +71,7 @@ export type EmployeeSignupData = {
   position: string;
   employmentType: (typeof EMPLOYMENT_TYPES)[number] | null;
   /** Contractors only. */
+  businessName: string;
   abn: string;
   gstRegistered: boolean | null;
   // Step 4 (which of these are used depends on the business's country)
@@ -78,6 +91,8 @@ export type EmployeeSignupData = {
   emergencyName: string;
   emergencyPhone: string;
   qualifications: SignupQualification[];
+  /** Contractors only. */
+  insurance: SignupInsurance[];
 };
 
 export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
@@ -95,6 +110,7 @@ export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
   address: '',
   position: '',
   employmentType: null,
+  businessName: '',
   abn: '',
   gstRegistered: null,
   accountName: '',
@@ -108,6 +124,7 @@ export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
   emergencyName: '',
   emergencyPhone: '',
   qualifications: [],
+  insurance: [],
 };
 
 export type EmployeeStepProps = {
@@ -136,9 +153,18 @@ const ALL_STEPS: StepInfo[] = [
  * The steps for this person. "Your super fund" only appears for employees of
  * Australian businesses (see businessUsesSuper); contractors look after their own super.
  */
+/** Contractors' "Additional info" step: their licences and insurance (no payroll questions). */
+const CONTRACTOR_ADDITIONAL: StepInfo = {
+  id: 'additional',
+  name: 'Licences & Insurance',
+  title: 'Licences & insurance',
+  subtitle: 'An emergency contact, your licences and your insurance.',
+};
+
 export function employeeSteps(data: Pick<EmployeeSignupData, 'business' | 'employmentType'>): StepInfo[] {
-  const superStep = businessUsesSuper(data.business) && data.employmentType !== 'Contractor';
-  return ALL_STEPS.filter((s) => s.id !== 'super' || superStep);
+  const contractor = data.employmentType === 'Contractor';
+  const superStep = businessUsesSuper(data.business) && !contractor;
+  return ALL_STEPS.filter((s) => s.id !== 'super' || superStep).map((s) => (contractor && s.id === 'additional' ? CONTRACTOR_ADDITIONAL : s));
 }
 
 export const SUPER_FUNDS = [

@@ -10,6 +10,7 @@
 //              from payroll, and (later) business bank / card payments.
 //   Profit   = Revenue − Expenses.
 import { WAGES_CATEGORY, expenseEntries, type Expense, type MoneyEntry } from '@/data/finance';
+import type { ContractorInvoice } from '@/data/contractor-invoices';
 import type { Employee } from '@/data/employees';
 import type { SalesDoc } from '@/data/invoices';
 import type { PayslipRecord } from '@/data/payroll';
@@ -116,9 +117,12 @@ export function getRevenue(range: { start: Date; end: Date }, data: { sales: Sal
   return round(fromSales + invoiced);
 }
 
-/** Every expense between start and end: entered / invoices / bank, plus wages from payroll. */
-export function expensesIn(range: { start: Date; end: Date }, data: { expenses: Expense[]; payslips: PayslipRecord[]; employees: Employee[] }): MoneyEntry[] {
-  return expenseEntries(data.expenses, data.payslips, data.employees).filter((e) => e.date >= range.start && e.date < range.end);
+/** Every expense between start and end: entered / invoices / bank, wages from payroll, and paid contractor invoices ("Contractors"). */
+export function expensesIn(
+  range: { start: Date; end: Date },
+  data: { expenses: Expense[]; payslips: PayslipRecord[]; employees: Employee[]; contractorInvoices?: ContractorInvoice[] },
+): MoneyEntry[] {
+  return expenseEntries(data.expenses, data.payslips, data.employees, data.contractorInvoices).filter((e) => e.date >= range.start && e.date < range.end);
 }
 
 export type MoneySummary = { revenue: number; expenses: number; profit: number; /** null with no revenue. */ margin: number | null };
