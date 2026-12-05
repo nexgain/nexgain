@@ -3,7 +3,8 @@ import { StatusBar } from 'expo-status-bar';
 
 import { OwnerDesktopShell } from '@/systems/bookings/components/owner/owner-desktop-shell';
 import { Colors } from '@/constants/theme';
-import { useBookingsSync } from '@/systems/bookings/data/bookings';
+import { useBookingsSync } from '@/systems/bookings/data/bookings';
+import { useTillSalesSync } from '@/data/sales-connections';
 
 // Owner section: the tab bar ((tabs)/_layout.tsx) with every other owner page
 // (Jobs, Job Details, Business Profile, Reminders, Integrations, Roster...)
@@ -19,6 +20,7 @@ export const unstable_settings = {
 export default function OwnerLayout() {
   // Services, staff, settings and bookings, kept live (a customer booking online shows straight away).
   useBookingsSync();
+  useTillSalesSync();
   return (
     <>
       {/* Dark status bar icons on the light owner screens. */}

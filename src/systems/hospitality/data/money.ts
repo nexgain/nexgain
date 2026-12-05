@@ -32,6 +32,10 @@ export type MoneyIn = {
 };
 
 export const CARD_SALES = 'Card / till sales';
+/** A payout from a connected till (Square...): its sales come in by themselves. Same as PAYOUTS_CATEGORY in src/data/bank.ts. */
+export const CONNECTED_PAYOUT = 'Payouts';
+/** Money from the card machine / till paid into the bank (connected or not). */
+export const isCardPayout = (category: string) => category === CARD_SALES || category === CONNECTED_PAYOUT;
 export const DELIVERY = 'Delivery apps';
 export const CASH = 'Cash deposits';
 export const CATERING = 'Catering & functions';
@@ -85,7 +89,7 @@ export type PayoutMatch = {
 export function matchPayouts(txns: MoneyIn[], daySales: Map<string, number>): Map<string, PayoutMatch> {
   const used = new Set<string>();
   const matches = new Map<string, PayoutMatch>();
-  const payouts = txns.filter((t) => t.amount > 0 && t.category === CARD_SALES).sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
+  const payouts = txns.filter((t) => t.amount > 0 && isCardPayout(t.category)).sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
   for (const t of payouts) {
     let best: PayoutMatch | null = null;
     for (let lag = 1; lag <= 4; lag++) {
@@ -174,7 +178,7 @@ export type HospitalityQuestion<T extends MoneyIn = MoneyIn> =
 const daysAgo = (key: string, today: Date) => (today.getTime() - fromKey(key).getTime()) / 86_400_000;
 
 /** Card and delivery payouts are never invoice payments. */
-const isPayout = (t: MoneyIn) => t.category === CARD_SALES || t.category === DELIVERY;
+const isPayout = (t: MoneyIn) => isCardPayout(t.category) || t.category === DELIVERY;
 
 /** Is NexGain unsure what this money in was for? */
 export function unsureIncome(t: MoneyIn) {
@@ -238,7 +242,7 @@ export function moneyInsights(txns: MoneyIn[], daySales: Map<string, number>, do
   // Payouts vs recorded sales, for last week's sales (payouts arrive a few days later).
   const matches = matchPayouts(txns, daySales);
   const lastWeekStart = addDaysKey(weekStart, -7);
-  const cardTxns = txns.filter((t) => t.amount > 0 && t.category === CARD_SALES);
+  const cardTxns = txns.filter((t) => t.amount > 0 && isCardPayout(t.category));
   const lastWeekSales = [...daySales.entries()].filter(([d]) => d >= lastWeekStart && d < weekStart).reduce((s, [, v]) => s + v, 0);
   const lastWeekPayouts = cardTxns.filter((t) => t.date > lastWeekStart && t.date <= addDaysKey(weekStart, 3)).reduce((s, t) => s + t.amount, 0);
   const unexplained = round2(lastWeekSales - lastWeekPayouts);

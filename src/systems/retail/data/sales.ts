@@ -27,6 +27,8 @@ export type Sale = {
   employeeId: string | null;
   soldBy: string;
   soldAt: string;
+  /** in_person (the till / scanner), online, qr_table or pickup_delivery (src/data/sales-connections.ts). */
+  channel: string;
 };
 
 export const salesStore = createStore<Sale[]>([]);
@@ -47,6 +49,7 @@ type SaleRow = {
   employee_id: string | null;
   sold_by: string;
   sold_at: string;
+  channel?: string | null;
 };
 
 const fromRow = (r: SaleRow): Sale => ({
@@ -62,6 +65,7 @@ const fromRow = (r: SaleRow): Sale => ({
   employeeId: r.employee_id,
   soldBy: r.sold_by,
   soldAt: r.sold_at,
+  channel: r.channel ?? 'in_person',
 });
 
 /** The last two years of sales are loaded (plenty for this year vs last year). */

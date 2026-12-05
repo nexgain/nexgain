@@ -6,7 +6,8 @@ import { useBusiness } from '@/data/business';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { homeFor, systemOf } from '@/data/systems';
 import { HospitalityDesktopShell } from '@/systems/hospitality/components/owner/hospitality-desktop-shell';
-import { useHospitalitySync } from '@/systems/hospitality/data/menu';
+import { useHospitalitySync } from '@/systems/hospitality/data/menu';
+import { useTillSalesSync } from '@/data/sales-connections';
 
 // Hospitality owner section: the tab bar ((tabs)/_layout.tsx) with every other
 // owner page opening on top of it.
@@ -19,6 +20,7 @@ export default function HospitalityOwnerLayout() {
   const me = useCurrentEmployee();
   // The menu and sales, loaded for this business.
   useHospitalitySync();
+  useTillSalesSync();
 
   // Only hospitality owners belong here: anyone else goes to their own home page.
   if (me) return <Redirect href={homeFor('employee', business)} />;

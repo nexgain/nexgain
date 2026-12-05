@@ -12,7 +12,7 @@ import type { BankTransaction } from '@/data/bank';
 import { invoiceLabel, undoInvoicePayment, type MoneyFeed } from '@/data/money-sorting';
 import { formatMoney } from '@/data/payroll';
 import { router } from '@/lib/nav';
-import { CARD_SALES, CATERING, DELIVERY, matchPayouts, moneyInsights, payoutText, shortDate } from '@/systems/hospitality/data/money';
+import { CATERING, DELIVERY, isCardPayout, matchPayouts, moneyInsights, payoutText, shortDate } from '@/systems/hospitality/data/money';
 
 import { HOSPITALITY_CATEGORIES, HOSPITALITY_INCOME_CATEGORIES } from '../../../../../supabase/functions/_shared/ai/sorting';
 
@@ -56,7 +56,7 @@ export function MoneyInDetail({ txn, feed }: { txn: BankTransaction; feed: Money
       </Card>
     );
   }
-  if (txn.category === CARD_SALES) {
+  if (isCardPayout(txn.category)) {
     const match = matchPayouts(feed.transactions, feed.daySales ?? new Map()).get(txn.id) ?? null;
     return (
       <Card title="Daily sales" icon={OwnerIcons.chart}>
@@ -94,7 +94,7 @@ export function MoneyInSummary({ feed }: { feed: MoneyFeed }) {
   const daySales = feed.daySales ?? new Map<string, number>();
   const insights = moneyInsights(feed.transactions, daySales, feed.docs ?? []);
   const matches = matchPayouts(feed.transactions, daySales);
-  const payouts = feed.transactions.filter((t) => t.amount > 0 && t.category === CARD_SALES).slice(0, 3);
+  const payouts = feed.transactions.filter((t) => t.amount > 0 && isCardPayout(t.category)).slice(0, 3);
   if (insights.length === 0 && payouts.length === 0) return null;
   return (
     <Card title="Money coming in" icon={OwnerIcons.sparkles}>

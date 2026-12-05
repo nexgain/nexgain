@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ReceiptStatusIcon } from '@/systems/bookings/components/owner/receipt-ui';
 import { Icon, OwnerIcons, type IconName } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
-import { INCOME_CATEGORY, TRANSFERS_CATEGORY, type TransactionItem } from '@/data/bank';
+import { INCOME_CATEGORY, isMovedMoney, PAYOUTS_CATEGORY, TRANSFERS_CATEGORY, type TransactionItem } from '@/data/bank';
 import { formatShortDate } from '@/data/employee-roster';
 import { formatMoney } from '@/data/payroll';
 
@@ -24,6 +24,7 @@ const CATEGORY_ICONS: Record<string, IconName> = {
   'Bank fees': OwnerIcons.bank,
   Tax: OwnerIcons.percent,
   [TRANSFERS_CATEGORY]: { ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz' },
+  [PAYOUTS_CATEGORY]: { ios: 'arrow.down.to.line', android: 'move_down', web: 'move_down' },
   Other: { ios: 'square.grid.2x2.fill', android: 'category', web: 'category' },
 };
 
@@ -33,7 +34,7 @@ export function categoryIcon(category: string): IconName {
 
 /** Green for money in, plain for money out, grey for moving money between your own accounts. */
 export function amountColor(item: Pick<TransactionItem, 'amount' | 'category'>) {
-  if (item.category === TRANSFERS_CATEGORY) return C.textSecondary;
+  if (isMovedMoney(item.category)) return C.textSecondary;
   return item.amount > 0 ? C.success : C.text;
 }
 

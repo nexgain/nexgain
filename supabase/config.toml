@@ -78,3 +78,12 @@ verify_jwt = false
 # stripe-refund: only the signed-in owner.
 [functions.stripe-refund]
 verify_jwt = true
+
+# Sales from tills and online shops.
+# sales-sync: "Sync now" and the first 90-day import (signed-in owner only).
+[functions.sales-sync]
+verify_jwt = true
+
+# square-webhook: Square isn't signed in; every message's Square signature is checked.
+[functions.square-webhook]
+verify_jwt = false

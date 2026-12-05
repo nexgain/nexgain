@@ -54,6 +54,10 @@ export type Sale = {
   note: string;
   total: number;
   lines: SaleLine[];
+  /** in_person, online, qr_table or pickup_delivery (till / online sales; recorded sales are in person). */
+  channel: string;
+  /** card / cash / other / mixed (till sales), or null. */
+  paymentMethod: string | null;
 };
 
 export const menuCategoriesStore = createStore<MenuCategory[]>([]);
@@ -105,6 +109,8 @@ type SaleRow = {
   source: SaleSource;
   note: string | null;
   total: number | string;
+  channel?: string | null;
+  payment_method?: string | null;
   menu_sale_items: {
     menu_item_id: string | null;
     item_name: string;
@@ -121,6 +127,8 @@ const saleFromRow = (r: SaleRow): Sale => ({
   source: r.source,
   note: r.note ?? '',
   total: Number(r.total),
+  channel: r.channel ?? 'in_person',
+  paymentMethod: r.payment_method ?? null,
   lines: (r.menu_sale_items ?? []).map((i) => ({
     menuItemId: i.menu_item_id,
     name: i.item_name,
@@ -131,19 +139,27 @@ const saleFromRow = (r: SaleRow): Sale => ({
   })),
 });
 
+const SALE_COLUMNS = 'id, sold_at, source, note, total, menu_sale_items (menu_item_id, item_name, category_name, quantity, unit_price, unit_cost)';
+
 /** Sales this far back are loaded (enough for this and last financial year). */
 const SALES_DAYS = 800;
 
 async function fetchSales(): Promise<Sale[]> {
   const since = new Date(Date.now() - SALES_DAYS * 86_400_000).toISOString();
   const all: Sale[] = [];
+  // channel / payment_method come with the sales-imports database file (left out until it's run).
+  let columns = `${SALE_COLUMNS}, channel, payment_method`;
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('menu_sales')
-      .select('id, sold_at, source, note, total, menu_sale_items (menu_item_id, item_name, category_name, quantity, unit_price, unit_cost)')
+      .select(columns)
       .gte('sold_at', since)
       .order('sold_at', { ascending: false })
       .range(from, from + 999);
+    if (error?.code === '42703' && columns !== SALE_COLUMNS) {
+      columns = SALE_COLUMNS;
+      ({ data, error } = await supabase.from('menu_sales').select(columns).gte('sold_at', since).order('sold_at', { ascending: false }).range(from, from + 999));
+    }
     if (error) throw error;
     all.push(...(data as unknown as SaleRow[]).map(saleFromRow));
     if (!data || data.length < 1000) return all;

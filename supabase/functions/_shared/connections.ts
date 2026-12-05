@@ -115,8 +115,10 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     kind: 'app',
     authUrl: `${SQUARE_BASE}/oauth2/authorize`,
     tokenUrl: `${SQUARE_BASE}/oauth2/token`,
-    // View only: the business name, and payments. NexGain can never take or refund money.
-    scopes: 'MERCHANT_PROFILE_READ PAYMENTS_READ',
+    // View only: the business and its locations, payments (with fees and refunds),
+    // orders and their items, item SKUs, and who served. NexGain can never take,
+    // move or refund money. (Owners who connected before need to connect again.)
+    scopes: 'MERCHANT_PROFILE_READ PAYMENTS_READ ORDERS_READ ITEMS_READ EMPLOYEES_READ',
     authParams: {},
     clientIdEnv: 'SQUARE_APPLICATION_ID',
     clientSecretEnv: 'SQUARE_APPLICATION_SECRET',

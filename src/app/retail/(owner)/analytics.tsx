@@ -24,6 +24,7 @@ import {
   StatCard,
   StatGrid,
 } from '@/systems/retail/components/owner/ui';
+import { DateField } from '@/components/owner/form';
 import { Colors as C, Spacing } from '@/constants/theme';
 import { transactionItems } from '@/data/bank';
 import { useBusiness } from '@/data/business';
@@ -33,6 +34,7 @@ import { useEmployees } from '@/data/employees';
 import { expenseEntries, inRange, percentChange, sumEntries, useExpenses } from '@/data/finance';
 import { spendingByGroup, useMoneyFeed } from '@/data/money-sorting';
 import { formatMoney, getPayPeriods, labourCost, usePayslipRecords } from '@/data/payroll';
+import { CHANNEL_FILTERS, channelMatches, type ChannelFilter } from '@/data/sales-connections';
 import { businessUsesGst } from '@/data/super-rules';
 import { periodTotals, productMargins, salesBreakdown, salesOverTime, sellThrough, storeComparison, type BreakdownBy } from '@/systems/retail/data/analytics';
 import { hasManyStores, useCategories, useStores } from '@/systems/retail/data/retail';
@@ -51,7 +53,42 @@ function monthBuckets(now: Date, count: number): Bucket[] {
   });
 }
 
-const RANGES = [
+/** One bar per day from start to end (for a week or a month or a short custom span). */
+function dayBuckets(start: Date, end: Date): Bucket[] {
+  const out: Bucket[] = [];
+  for (let d = new Date(start); d < end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    out.push({ label: formatShortDate(d, false), start: d, end: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) });
+  }
+  return out;
+}
+
+/** A custom span: one bar per day up to a month, then one per month. */
+function customBuckets(start: Date, end: Date): Bucket[] {
+  const days = (end.getTime() - start.getTime()) / 86_400_000;
+  if (days <= 31) return dayBuckets(start, end);
+  const out: Bucket[] = [];
+  for (let m = new Date(start.getFullYear(), start.getMonth(), 1); m < end; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+    out.push({ label: MONTHS[m.getMonth()], start: m < start ? start : m, end: new Date(Math.min(new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime(), end.getTime())) });
+  }
+  return out;
+}
+
+type Range = { id: string; label: string; buckets: (now: Date) => Bucket[] };
+
+const RANGES: Range[] = [
+  {
+    id: 'week',
+    label: 'This week',
+    buckets: (now: Date) => {
+      const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+      return dayBuckets(monday, new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7));
+    },
+  },
+  {
+    id: 'month',
+    label: 'This month',
+    buckets: (now: Date) => dayBuckets(new Date(now.getFullYear(), now.getMonth(), 1), new Date(now.getFullYear(), now.getMonth() + 1, 1)),
+  },
   {
     id: '4w',
     label: 'Last 4 weeks',
@@ -63,7 +100,9 @@ const RANGES = [
   { id: '3m', label: 'Last 3 months', buckets: (now: Date) => monthBuckets(now, 3) },
   { id: '6m', label: 'Last 6 months', buckets: (now: Date) => monthBuckets(now, 6) },
   { id: '12m', label: 'Last 12 months', buckets: (now: Date) => monthBuckets(now, 12) },
-] as const;
+];
+const CUSTOM_ID = 'custom';
+const CHANNEL_OPTIONS = CHANNEL_FILTERS.map((c) => ({ id: c.value, label: c.value === 'all' ? 'In person & online' : c.label }));
 
 const BREAKDOWNS: { value: BreakdownBy; label: string }[] = [
   { value: 'category', label: 'Category' },
@@ -109,11 +148,30 @@ export default function AnalyticsScreen() {
   const [now] = useState(() => new Date());
   const employees = useEmployees();
   const sessions = useClockSessions();
-  const [range, setRange] = useState<(typeof RANGES)[number]>(RANGES[0]);
+  const [rangeId, setRangeId] = useState('4w');
+  const [customStart, setCustomStart] = useState(() => new Date(now.getFullYear(), now.getMonth() - 1, 1));
+  const [customEnd, setCustomEnd] = useState(() => now);
+  const [channel, setChannel] = useState<ChannelFilter>('all');
+  const ranges: Range[] = [
+    ...RANGES,
+    {
+      id: CUSTOM_ID,
+      label: 'Custom dates',
+      buckets: () =>
+        customBuckets(
+          new Date(customStart.getFullYear(), customStart.getMonth(), customStart.getDate()),
+          new Date(customEnd.getFullYear(), customEnd.getMonth(), customEnd.getDate() + 1),
+        ),
+    },
+  ];
+  const range = ranges.find((r) => r.id === rangeId) ?? ranges[2];
   const [by, setBy] = useState<BreakdownBy>('category');
   const usesGst = businessUsesGst(useBusiness());
 
-  const sales = useSales();
+  const allSales = useSales();
+  // In person (the till / scanner) or online (website, Square Online...): the filter.
+  const hasOnline = allSales.some((x) => x.channel !== 'in_person');
+  const sales = allSales.filter((x) => channelMatches(channel, x.channel));
   const products = useProducts();
   const levels = useStockLevels();
   const categories = useCategories();
@@ -171,8 +229,29 @@ export default function AnalyticsScreen() {
         onBack={() => goBack()}
         title="Reports"
         subtitle="Sales, profit, stock and staff — see what's selling and what isn't."
-        right={<RangeSelect options={RANGES} value={range} onChange={setRange} />}
+        right={
+          <View style={styles.filters}>
+            <RangeSelect options={ranges} value={range} onChange={(r) => setRangeId(r.id)} />
+            {hasOnline && (
+              <RangeSelect
+                options={CHANNEL_OPTIONS}
+                value={CHANNEL_OPTIONS.find((o) => o.id === channel) ?? CHANNEL_OPTIONS[0]}
+                onChange={(o) => setChannel(o.id)}
+              />
+            )}
+          </View>
+        }
       />
+      {range.id === CUSTOM_ID && (
+        <View style={styles.filters}>
+          <View style={styles.flexOne}>
+            <DateField label="From" value={customStart} onChange={setCustomStart} />
+          </View>
+          <View style={styles.flexOne}>
+            <DateField label="To" value={customEnd} onChange={setCustomEnd} />
+          </View>
+        </View>
+      )}
 
       <StatGrid columns={4}>
         <StatCard icon={OwnerIcons.trendingUp} label="Sales" value={money(totals.total)} change={percentChange(totals.total, previous.total)} changeLabel="vs previous period" />
@@ -326,6 +405,8 @@ export default function AnalyticsScreen() {
 }
 
 const styles = StyleSheet.create({
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' },
+  flexOne: { flex: 1 },
   gap: { gap: Spacing.two },
   empty: { color: C.textSecondary, fontSize: 14, paddingVertical: Spacing.three, textAlign: 'center' },
   hint: { color: C.textSecondary, fontSize: 13, lineHeight: 18 },

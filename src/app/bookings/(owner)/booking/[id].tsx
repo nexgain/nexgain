@@ -17,6 +17,7 @@ import {
   doesService,
   formatPrice,
   depositText,
+  tillPaidText,
   moveBooking,
   reminderText,
   setBookingStatus,
@@ -304,6 +305,7 @@ function BookingDetails({ id }: { id: string }) {
         )}
         {booking.notes ? <Detail label="Notes" value={booking.notes} /> : null}
         {depositText(booking) ? <Detail label="Deposit" value={depositText(booking)!} /> : null}
+        {tillPaidText(booking) ? <Detail label="Paid" value={tillPaidText(booking)!} /> : null}
         {booking.cancellationFee > 0 ? (
           <Detail
             label="Cancellation fee"
