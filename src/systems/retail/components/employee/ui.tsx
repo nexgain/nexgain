@@ -12,6 +12,7 @@ import {
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { cardShadow, EmployeeColors as C } from '@/constants/employee-theme';
 import { Radius, Spacing } from '@/constants/theme';
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
@@ -55,7 +56,7 @@ export function EmployeeScreen({
   const desktopPage = useDesktopPageStyle('form');
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView
+      <KeyboardAwareScrollView
         ref={scrollRef}
         onScroll={onScroll}
         scrollEventThrottle={16}
@@ -68,7 +69,7 @@ export function EmployeeScreen({
           </View>
         )}
         {children}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }

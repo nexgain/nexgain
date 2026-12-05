@@ -17,6 +17,7 @@ const TOP_LEVEL = new Set([
   '/bookings/jobs',
   '/bookings/roster',
   '/bookings/employees',
+  '/bookings/contractors',
   '/bookings/super',
   '/bookings/gst',
   '/bookings/contractor-invoices',

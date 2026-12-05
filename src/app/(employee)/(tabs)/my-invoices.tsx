@@ -87,7 +87,7 @@ export default function InvoicesScreen() {
               <View style={styles.flex}>
                 <Text style={styles.number}>{inv.number}</Text>
                 <Text style={styles.meta}>{formatShortDate(fromDateKey(inv.invoiceDate))}</Text>
-                <InvoiceStatusPill status={inv.status} />
+                <InvoiceStatusPill status={inv.status} dueDate={inv.dueDate} />
               </View>
               <Text style={styles.amount}>
                 {formatCurrency(inv.status === 'draft' ? invoiceTotals(inv.items, me?.gstRegistered ?? false).total : inv.total)}

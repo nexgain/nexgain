@@ -32,6 +32,8 @@ export type Qualification = {
   id: string;
   employeeId: string;
   name: string;
+  /** Licence / certificate number (optional). */
+  licenceNumber: string;
   issueDate: Date | null;
   expiryDate: Date | null;
   document: {
@@ -49,6 +51,7 @@ type QualificationRow = {
   id: string;
   employee_id: string;
   name: string;
+  licence_number?: string | null;
   issue_date: string | null;
   expiry_date: string | null;
   file_name: string | null;
@@ -79,7 +82,7 @@ export function useQualifications(employeeId: string | null | undefined): Qualif
 export async function loadQualifications(employeeId: string) {
   const { data, error } = await supabase
     .from('employee_qualifications')
-    .select('id, employee_id, name, issue_date, expiry_date, file_name, storage_path, mime_type')
+    .select('*')
     .eq('employee_id', employeeId)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -94,6 +97,7 @@ export async function loadQualifications(employeeId: string) {
     id: r.id,
     employeeId: r.employee_id,
     name: r.name,
+    licenceNumber: r.licence_number ?? '',
     issueDate: fromDateKey(r.issue_date),
     expiryDate: fromDateKey(r.expiry_date),
     document: r.storage_path
@@ -109,29 +113,44 @@ export async function loadQualifications(employeeId: string) {
   return list;
 }
 
+export type QualificationInput = {
+  name: string;
+  licenceNumber?: string;
+  issueDate: Date | null;
+  expiryDate: Date | null;
+  document: Omit<QualificationDocument, 'kind'> | null;
+};
+
+/** Uploads a picked file to the employee's private folder. Returns its storage path. */
+export async function uploadDocument(
+  employee: { id: string; businessId: string },
+  doc: Omit<QualificationDocument, 'kind'>,
+  folder = 'qualifications',
+) {
+  const body = await (await fetch(doc.uri)).arrayBuffer();
+  const safeName = doc.name.replace(/[^A-Za-z0-9._-]+/g, '_');
+  const storagePath = `${employee.businessId}/${employee.id}/${folder}/${Date.now()}-${safeName}`;
+  const upload = await supabase.storage.from('employee-documents').upload(storagePath, body, { contentType: doc.mimeType || undefined });
+  if (upload.error) throw upload.error;
+  return storagePath;
+}
+
 /**
  * Saves a qualification (and uploads its file, if any) for an employee. Used by
  * the employee, their owner, and employee sign-up. Throws if it couldn't be saved.
  */
 export async function addQualification(
   employee: { id: string; businessId: string },
-  qualification: { name: string; issueDate: Date | null; expiryDate: Date | null; document: Omit<QualificationDocument, 'kind'> | null },
+  qualification: QualificationInput,
 ) {
-  let storagePath: string | null = null;
   const doc = qualification.document;
-  if (doc) {
-    const body = await (await fetch(doc.uri)).arrayBuffer();
-    const safeName = doc.name.replace(/[^A-Za-z0-9._-]+/g, '_');
-    storagePath = `${employee.businessId}/${employee.id}/qualifications/${Date.now()}-${safeName}`;
-    const upload = await supabase.storage
-      .from('employee-documents')
-      .upload(storagePath, body, { contentType: doc.mimeType || undefined });
-    if (upload.error) throw upload.error;
-  }
+  const storagePath = doc ? await uploadDocument(employee, doc) : null;
   const { error } = await supabase.from('employee_qualifications').insert({
     employee_id: employee.id,
     business_id: employee.businessId,
     name: qualification.name.trim(),
+    // Only sent when there is one, so this still works before the contractors migration.
+    ...(qualification.licenceNumber?.trim() ? { licence_number: qualification.licenceNumber.trim() } : {}),
     issue_date: qualification.issueDate ? toDateKey(qualification.issueDate) : null,
     expiry_date: qualification.expiryDate ? toDateKey(qualification.expiryDate) : null,
     file_name: doc?.name ?? null,
@@ -141,6 +160,37 @@ export async function addQualification(
   if (error) {
     if (storagePath) supabase.storage.from('employee-documents').remove([storagePath]).catch(() => {});
     throw error;
+  }
+  await loadQualifications(employee.id).catch(() => {});
+}
+
+/**
+ * Edits (e.g. renews) a qualification: name, number, dates and, if a new file
+ * was picked, the file (the old one is removed). Throws if it couldn't be saved.
+ */
+export async function updateQualification(
+  employee: { id: string; businessId: string },
+  existing: Qualification,
+  changes: QualificationInput,
+) {
+  const doc = changes.document;
+  const storagePath = doc ? await uploadDocument(employee, doc) : null;
+  const { error } = await supabase
+    .from('employee_qualifications')
+    .update({
+      name: changes.name.trim(),
+      licence_number: changes.licenceNumber?.trim() || null,
+      issue_date: changes.issueDate ? toDateKey(changes.issueDate) : null,
+      expiry_date: changes.expiryDate ? toDateKey(changes.expiryDate) : null,
+      ...(doc ? { file_name: doc.name, storage_path: storagePath, mime_type: doc.mimeType || null } : {}),
+    })
+    .eq('id', existing.id);
+  if (error) {
+    if (storagePath) supabase.storage.from('employee-documents').remove([storagePath]).catch(() => {});
+    throw error;
+  }
+  if (doc && existing.document) {
+    supabase.storage.from('employee-documents').remove([existing.document.storagePath]).catch(() => {});
   }
   await loadQualifications(employee.id).catch(() => {});
 }

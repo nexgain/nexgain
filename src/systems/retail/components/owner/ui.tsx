@@ -15,6 +15,7 @@ import { router, type Href } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { Colors as C, Desktop, FontSize, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useIsDesktopMenuPage } from '@/systems/retail/components/layout/top-level-pages';
 import { useDesktopSheetStyle, useIsDesktop } from '@/hooks/use-desktop';
@@ -72,9 +73,9 @@ export function OwnerScreen({
   const desktop = useIsDesktop();
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
+      <KeyboardAwareScrollView ref={scrollRef} contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
         {children}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }

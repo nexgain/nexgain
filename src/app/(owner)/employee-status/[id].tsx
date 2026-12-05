@@ -12,6 +12,7 @@ import { periodDates, usePeriodPay } from '@/data/payroll-period';
 import { formatMoney, shiftsInPeriod } from '@/data/payroll';
 import { businessUsesSuper } from '@/data/super-rules';
 import { isUkBusiness } from '@/data/uk/wording';
+import { PayExtrasCard } from '@/components/leave/pay-extras-card';
 
 const hoursText = (h: number) => `${h.toFixed(2)} h`;
 const timeText = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -112,6 +113,8 @@ export default function EmployeeStatusDetailScreen() {
           bold={-1}
         />
       </Card>
+
+      <PayExtrasCard lines={line?.extraLines} />
 
       <Card title={uk ? 'Tax & National Insurance' : 'Tax'} icon={OwnerIcons.bank}>
         <Rows

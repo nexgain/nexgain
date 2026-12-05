@@ -92,17 +92,18 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
   if (error || !business) return null;
 
   const sixMonthsAgo = new Date(Date.now() - 183 * 24 * 3600_000).toISOString();
-  const [docs, jobs, clients, employees, shifts, payslips, superPayments, expenses, clock, qualifications, reports, events, contractorInvoices, transactions, receipts, bankRows] = await Promise.all([
+  const [docs, jobs, clients, employees, shifts, payslips, superPayments, expenses, clock, qualifications, reports, events, contractorInvoices, transactions, receipts, bankRows, insurance] = await Promise.all([
     rows(db, 'sales_docs', 'id, kind, number, status, client, client_id, job_type, job_date, items, gst_rate, due_date, paid_at, created_at, responded_at, source_quote_id', businessId),
     rows(db, 'jobs', 'id, title, address, client_id, quote_id, status, scheduled_start, scheduled_end, assigned_employee_ids', businessId),
     rows(db, 'clients', 'id, name, email, phone, address', businessId),
-    rows(db, 'employees', 'id, full_name, position, employment_type, status, pay_rate, pay_type, availability', businessId),
+    // ("*" so this still works before the contractors migration adds business_name.)
+    rows(db, 'employees', '*', businessId),
     rows(db, 'shifts', 'id, date, start_time, end_time, employee_ids, job_id, job_type, location', businessId),
     rows(db, 'payslips', 'id, employee_id, period_start, period_end, pay_date, hours, gross, tax, net, super, status', businessId),
     rows(db, 'super_payments', 'id, employee_id, super_amount, due_date, status', businessId),
     rows(db, 'expenses', 'id, date, amount, category, description, receipt_path', businessId),
     rows(db, 'clock_sessions', 'id, employee_id, started_at, ended_at', businessId).then((r) => r.filter((c) => s(c.started_at) >= sixMonthsAgo)),
-    rows(db, 'employee_qualifications', 'id, employee_id, name, expiry_date', businessId),
+    rows(db, 'employee_qualifications', '*', businessId),
     rows(db, 'job_reports', 'id, employee_id, shift_date, job_title, location, outcome, notes, issues, completed, submitted_at', businessId).then((r) =>
       r.filter((x) => s(x.submitted_at) >= sixMonthsAgo),
     ),
@@ -113,6 +114,8 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
     loadTransactions(db, businessId),
     rows(db, 'receipts', 'id, status, supplier, receipt_date, line_items, created_at, bank_transaction_id, expense_id', businessId).catch(() => [] as Row[]),
     loadBankRows(db, businessId),
+    // Contractors' insurance (none before the contractors migration has been run).
+    rows(db, 'contractor_insurances', 'id, employee_id, kind, provider, policy_number, expiry_date', businessId).catch(() => [] as Row[]),
   ]);
 
   const clientName = (r: Row) => s((r.client as Row | null)?.name) || '';
@@ -177,6 +180,7 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
       status: s(e.status) || 'active',
       payRate: n(e.pay_rate),
       payType: s(e.pay_type) || 'hourly',
+      ...(s(e.employment_type) === 'Contractor' ? { businessName: s(e.business_name), abn: s(e.abn) } : {}),
     })),
     shifts: shifts.map((sh) => ({
       id: s(sh.id),
@@ -221,7 +225,21 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
         .map((e) => [s(e.id), e.availability as { available: boolean; start: string; end: string }[]]),
     ),
     clockSessions: clock.map((c) => ({ id: s(c.id), employeeId: s(c.employee_id), start: s(c.started_at), end: sOrNull(c.ended_at) })),
-    qualifications: qualifications.map((q) => ({ id: s(q.id), employeeId: s(q.employee_id), name: s(q.name), expiryDate: sOrNull(q.expiry_date) })),
+    qualifications: qualifications.map((q) => ({
+      id: s(q.id),
+      employeeId: s(q.employee_id),
+      name: s(q.name),
+      expiryDate: sOrNull(q.expiry_date),
+      licenceNumber: sOrNull(q.licence_number),
+    })),
+    contractorInsurance: insurance.map((i) => ({
+      id: s(i.id),
+      employeeId: s(i.employee_id),
+      kind: s(i.kind),
+      provider: s(i.provider),
+      policyNumber: s(i.policy_number),
+      expiryDate: sOrNull(i.expiry_date),
+    })),
     jobReports: reports.map((r) => ({
       id: s(r.id),
       employeeId: s(r.employee_id),

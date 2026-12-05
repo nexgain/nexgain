@@ -100,13 +100,18 @@ function QualificationCard({ qualification }: { qualification: Qualification }) 
     }
   }
 
+  // Edit / renew: a new expiry date, licence number or file.
+  const edit = () => router.push({ pathname: '/bookings/add-qualification', params: { id: qualification.id } });
+
   function showOptions() {
     if (Platform.OS === 'web') {
-      if (doc?.uri) Linking.openURL(doc.uri);
+      // (The edit page can open the current file and remove it too.)
+      edit();
       return;
     }
     Alert.alert(qualification.name, undefined, [
       ...(doc?.uri ? [{ text: 'Open File', onPress: () => Linking.openURL(doc.uri!) }] : []),
+      { text: 'Update or Renew', onPress: edit },
       { text: 'Remove', style: 'destructive' as const, onPress: remove },
       { text: 'Cancel', style: 'cancel' as const },
     ]);
@@ -135,6 +140,7 @@ function QualificationCard({ qualification }: { qualification: Qualification }) 
         <Text style={styles.name} numberOfLines={2}>
           {qualification.name}
         </Text>
+        {qualification.licenceNumber ? <Text style={styles.expiry}>No. {qualification.licenceNumber}</Text> : null}
         <Text style={styles.expiry}>
           {qualification.expiryDate
             ? `Expires ${formatShortDate(qualification.expiryDate)}`

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { Card, Icon } from '@/systems/retail/components/employee/ui';
 import { EmployeeColors as C } from '@/constants/employee-theme';
 import { Radius, Spacing } from '@/constants/theme';
@@ -23,6 +24,7 @@ import {
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
 import { bankFieldSetFor } from '@/lib/payment-files/countries';
 import { businessUsesSuper } from '@/data/super-rules';
+import { MyLeaveCard } from '@/components/leave/my-leave-card';
 
 // The employee's own profile. Phone and position can be updated here; the
 // change shows everywhere (including for their owner) because there's only one profile.
@@ -33,6 +35,7 @@ export default function MyProfileScreen() {
   const [phone, setPhone] = useState<string | null>(null);
   const [position, setPosition] = useState<string | null>(null);
   const [abn, setAbn] = useState<string | null>(null);
+  const [businessName, setBusinessName] = useState<string | null>(null);
   const [gst, setGst] = useState<boolean | null>(null);
   const [bank, setBank] = useState<BankForm>(EMPTY_BANK_FORM);
   const [status, setStatus] = useState<'idle' | 'saving' | 'error'>('idle');
@@ -54,13 +57,14 @@ export default function MyProfileScreen() {
   const phoneValue = phone ?? me.phone;
   const positionValue = position ?? me.role;
   const abnValue = abn ?? formatAbnInput(me.abn);
+  const businessNameValue = businessName ?? me.businessName;
   const gstValue = gst ?? me.gstRegistered;
   const bankChanged = !!(bank.accountName.trim() || bank.branchCode.trim() || bank.accountNumber.trim() || bank.iban.trim());
   const changed =
     phoneValue.trim() !== me.phone ||
     positionValue.trim() !== me.role ||
     bankChanged ||
-    (contractor && (abnValue.replace(/\D/g, '') !== me.abn || gstValue !== me.gstRegistered));
+    (contractor && (abnValue.replace(/\D/g, '') !== me.abn || gstValue !== me.gstRegistered || businessNameValue.trim() !== me.businessName));
   const phoneError = phoneValue.replace(/\D/g, '').length < 8 ? 'Enter a valid phone number.' : null;
   const positionError = positionValue.trim() ? null : 'Enter your position.';
   // Contractors: ABN shown on invoices.
@@ -74,7 +78,7 @@ export default function MyProfileScreen() {
     let ok = await updateEmployee(me.id, {
       phone: phoneValue.trim(),
       role: positionValue.trim(),
-      ...(contractor ? { abn: abnValue.replace(/\D/g, ''), gstRegistered: gstValue } : {}),
+      ...(contractor ? { abn: abnValue.replace(/\D/g, ''), gstRegistered: gstValue, businessName: businessNameValue.trim() } : {}),
     });
     if (ok && bankChanged) ok = await updateMyBankDetails(me.id, bankSet, bank);
     if (!ok) {
@@ -143,7 +147,7 @@ export default function MyProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
         <Card>
           {details.map(([label, value], i) => (
             <View key={label} style={[styles.row, i > 0 && styles.divider]}>
@@ -152,6 +156,9 @@ export default function MyProfileScreen() {
             </View>
           ))}
         </Card>
+
+        {/* Leave balances and hours worked (not for contractors). */}
+        <MyLeaveCard />
 
         <Text style={styles.sectionTitle}>Update your details</Text>
         <Card style={styles.form}>
@@ -184,8 +191,41 @@ export default function MyProfileScreen() {
 
         {contractor ? (
           <>
+            <Text style={styles.sectionTitle}>Licences & insurance</Text>
+            <Card style={styles.form}>
+              {[
+                { label: 'My licences', hint: 'Add, update or renew your licences.', path: '/retail/qualifications' as const },
+                { label: 'My insurance', hint: 'Add, update or renew your insurance, e.g. public liability.', path: '/retail/insurance' as const },
+              ].map((row) => (
+                <Pressable
+                  key={row.path}
+                  onPress={() => router.push(row.path)}
+                  accessibilityRole="button"
+                  accessibilityHint={`Opens ${row.label.toLowerCase()}`}
+                  style={({ pressed }) => [styles.superRow, pressed && styles.pressed]}>
+                  <View style={styles.superText}>
+                    <Text style={styles.fieldLabel}>{row.label}</Text>
+                    <Text style={styles.hint}>{row.hint}</Text>
+                  </View>
+                  <Icon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} color={C.textSecondary} size={14} />
+                </Pressable>
+              ))}
+            </Card>
+
             <Text style={styles.sectionTitle}>Invoicing details</Text>
             <Card style={styles.form}>
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Business name (optional)</Text>
+                <TextInput
+                  value={businessNameValue}
+                  onChangeText={setBusinessName}
+                  placeholder="e.g. Smith Electrical Pty Ltd"
+                  placeholderTextColor={C.textMuted}
+                  autoCapitalize="words"
+                  accessibilityLabel="Business name"
+                  style={styles.input}
+                />
+              </View>
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>ABN</Text>
                 <TextInput
@@ -250,7 +290,7 @@ export default function MyProfileScreen() {
         {status === 'error' && (
           <Text style={styles.error}>Couldn&apos;t save your changes. Check your internet connection and try again.</Text>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         <Pressable

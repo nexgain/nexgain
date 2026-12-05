@@ -69,8 +69,9 @@ describe('who pays tax and how', () => {
     // 40 hours x $25 = $1,000 for the week.
     const split = { total: 40, ordinary: 40, overtime: 0 };
     const casual = calculatePayLine(person('Casual'), split, 'Pending');
-    expect(casual.tax).toBe(137.69);
-    expect(casual.net).toBe(862.31);
+    // Australia now uses the ATO PAYG withholding formula (STP work, approved): $143 on $1,000 a week.
+    expect(casual.tax).toBe(143);
+    expect(casual.net).toBe(857);
     const contractor = calculatePayLine(person('Contractor'), split, 'Pending');
     expect(contractor.tax).toBe(0);
     businessStore.set(null);

@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { useNativePicker } from '@/components/pickers/use-native-picker';
 import { ConfirmDialog } from '@/systems/retail/components/owner/confirm-dialog';
 import { FormField, OptionSheet, OWNER_PICKER_THEME, TextField } from '@/systems/retail/components/owner/form';
@@ -331,53 +332,55 @@ function EditDetails({ invoiceId, onClose, onSaved }: { invoiceId: string; onClo
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
-          <Text style={styles.sheetTitle}>Edit details</Text>
-          <FormField label="Invoice number">
-            <TextField value={number} onChangeText={setNumber} maxLength={60} autoCapitalize="characters" accessibilityLabel="Invoice number" />
-          </FormField>
-          <FormField label="Amount">
-            <TextField value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Amount" />
-          </FormField>
-          <FormField label="Due date">
-            <Pressable onPress={datePicker.open} accessibilityRole="button" style={[stockStyles.input, styles.select]}>
-              <Text style={styles.selectText}>{due ? dateText(due) : 'Choose a due date'}</Text>
-            </Pressable>
-          </FormField>
-          {datePicker.element}
-          <FormField label="Supplier">
-            <Pressable onPress={() => setSheet('supplier')} accessibilityRole="button" style={[stockStyles.input, styles.select]}>
-              <Text style={styles.selectText}>{supplierName}</Text>
-            </Pressable>
-          </FormField>
-          <FormField label="Stock order">
-            <Pressable onPress={() => setSheet('order')} accessibilityRole="button" style={[stockStyles.input, styles.select]}>
-              <Text style={styles.selectText}>{order ? orderLabel(order) : NO_ORDER}</Text>
-            </Pressable>
-          </FormField>
-          {error && <Text style={stockStyles.error}>{error}</Text>}
-          <Button label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={busy} />
-          <Button label="Cancel" variant="secondary" onPress={onClose} />
-        </ScrollView>
-      </View>
-      <OptionSheet
-        visible={sheet === 'supplier'}
-        title="Supplier"
-        options={[NO_SUPPLIER, ...suppliers.map((s) => s.name)]}
-        value={supplierName}
-        onSelect={(name) => setSupplierId(suppliers.find((s) => s.name === name)?.id ?? null)}
-        onClose={() => setSheet(null)}
-      />
-      <OptionSheet
-        visible={sheet === 'order'}
-        title="Stock order"
-        options={[NO_ORDER, ...theirOrders.map(orderLabel)]}
-        value={order ? orderLabel(order) : NO_ORDER}
-        onSelect={(label) => setOrderId(theirOrders.find((o) => orderLabel(o) === label)?.id ?? null)}
-        onClose={() => setSheet(null)}
-      />
+      <KeyboardAvoider>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
+          <KeyboardAwareScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            <Text style={styles.sheetTitle}>Edit details</Text>
+            <FormField label="Invoice number">
+              <TextField value={number} onChangeText={setNumber} maxLength={60} autoCapitalize="characters" accessibilityLabel="Invoice number" />
+            </FormField>
+            <FormField label="Amount">
+              <TextField value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Amount" />
+            </FormField>
+            <FormField label="Due date">
+              <Pressable onPress={datePicker.open} accessibilityRole="button" style={[stockStyles.input, styles.select]}>
+                <Text style={styles.selectText}>{due ? dateText(due) : 'Choose a due date'}</Text>
+              </Pressable>
+            </FormField>
+            {datePicker.element}
+            <FormField label="Supplier">
+              <Pressable onPress={() => setSheet('supplier')} accessibilityRole="button" style={[stockStyles.input, styles.select]}>
+                <Text style={styles.selectText}>{supplierName}</Text>
+              </Pressable>
+            </FormField>
+            <FormField label="Stock order">
+              <Pressable onPress={() => setSheet('order')} accessibilityRole="button" style={[stockStyles.input, styles.select]}>
+                <Text style={styles.selectText}>{order ? orderLabel(order) : NO_ORDER}</Text>
+              </Pressable>
+            </FormField>
+            {error && <Text style={stockStyles.error}>{error}</Text>}
+            <Button label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={busy} />
+            <Button label="Cancel" variant="secondary" onPress={onClose} />
+          </KeyboardAwareScrollView>
+        </View>
+        <OptionSheet
+          visible={sheet === 'supplier'}
+          title="Supplier"
+          options={[NO_SUPPLIER, ...suppliers.map((s) => s.name)]}
+          value={supplierName}
+          onSelect={(name) => setSupplierId(suppliers.find((s) => s.name === name)?.id ?? null)}
+          onClose={() => setSheet(null)}
+        />
+        <OptionSheet
+          visible={sheet === 'order'}
+          title="Stock order"
+          options={[NO_ORDER, ...theirOrders.map(orderLabel)]}
+          value={order ? orderLabel(order) : NO_ORDER}
+          onSelect={(label) => setOrderId(theirOrders.find((o) => orderLabel(o) === label)?.id ?? null)}
+          onClose={() => setSheet(null)}
+        />
+      </KeyboardAvoider>
     </Modal>
   );
 }

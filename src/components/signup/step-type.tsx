@@ -42,8 +42,8 @@ export function StepType({ data, update, onNext }: StepProps) {
         />
       </Field>
 
-      {/* Food businesses don't have service vehicles. */}
-      {data.systemType !== 'hospitality' && (
+      {/* Food businesses and leisure venues don't have service vehicles. */}
+      {data.systemType !== 'hospitality' && data.systemType !== 'leisure' && (
         <Field label="Number of service vehicles">
           <SelectField
             title="Number of service vehicles"

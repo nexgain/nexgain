@@ -11,16 +11,16 @@ import { router } from '@/lib/nav';
 import { InvoiceRow } from '@/systems/hospitality/components/owner/invoice-ui';
 import { MenuIcons, saleWhen } from '@/systems/hospitality/components/owner/menu-ui';
 import { hospitalityInvoices, hospitalityStatus, invoiceAmounts, paidInvoicesIn } from '@/systems/hospitality/data/invoice-status';
-import { useHospitalityLoaded, useSales, type Sale } from '@/systems/hospitality/data/menu';
+import { SALE_SOURCE_LABEL, useHospitalityLoaded, useSales, type Sale } from '@/systems/hospitality/data/menu';
 import { itemSales, salesIn, salesPeriods, salesTotals } from '@/systems/hospitality/data/sales-stats';
 
-const SOURCE_LABEL: Record<Sale['source'], string> = { sale: 'Sale', day: 'End of day', import: 'Imported' };
+const SOURCE_LABEL = SALE_SOURCE_LABEL;
 const METHOD_LABEL: Record<string, string> = { card: 'Card', cash: 'Cash', mixed: 'Card + cash', other: 'Other payment' };
 
 /** "Square · In person · Card", or "Sale" for ones recorded in NexGain. */
 function saleSource(s: Sale) {
   if (s.source !== 'import') return SOURCE_LABEL[s.source];
-  return [s.note || 'Imported', CHANNEL_NAME[s.channel as Channel] ?? null, s.paymentMethod ? (METHOD_LABEL[s.paymentMethod] ?? null) : null].filter(Boolean).join(' · ');
+  return [s.note || SOURCE_LABEL.import, CHANNEL_NAME[s.channel as Channel] ?? null, s.payment ? (METHOD_LABEL[s.payment] ?? null) : null].filter(Boolean).join(' · ');
 }
 const CHANNEL_OPTIONS = CHANNEL_FILTERS.map((c) => ({ id: c.value, label: c.value === 'all' ? 'In person & online' : c.label }));
 

@@ -1,4 +1,5 @@
 // Suggested positions for a new employee, based on the business's industry.
+import { LEISURE_CATEGORY, LEISURE_ROLES } from '@/systems/leisure/constants/leisure-types';
 
 const BY_CATEGORY: Record<string, string[]> = {
   'Construction & Trades': ['Tradesperson', 'Apprentice', 'Labourer', 'Leading Hand', 'Site Supervisor', 'Estimator'],
@@ -41,6 +42,8 @@ const BY_INDUSTRY: Record<string, string> = {
 const GENERAL = ['Team Member', 'Supervisor', 'Manager', 'Admin'];
 
 export function suggestRoles(industry: string | null, category: string | null) {
+  // Entertainment & Leisure venues: their own roles only ("Or type your own" covers anything else).
+  if (category === LEISURE_CATEGORY) return [...LEISURE_ROLES];
   const list = [
     ...(industry && BY_INDUSTRY[industry] ? [BY_INDUSTRY[industry]] : []),
     ...(category ? (BY_CATEGORY[category] ?? []) : []),

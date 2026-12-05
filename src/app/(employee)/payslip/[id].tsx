@@ -18,6 +18,9 @@ import { TAX_ESTIMATE_NOTE } from '@/data/tax';
 import { businessUsesSuper } from '@/data/super-rules';
 import { isUkBusiness, UK_TAX_NOTE } from '@/data/uk/wording';
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
+import { balancesOf, extraRows, ordinaryHoursShown, overtimeHoursShown } from '@/components/leave/payslip-leave';
+import { daysText, hoursText } from '@/data/leave/rules';
+import { usePayslipExtras } from '@/data/leave/store';
 
 // One payslip, exactly as it was approved. Download saves it as a PDF.
 export default function PayslipScreen() {
@@ -25,6 +28,9 @@ export default function PayslipScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const payslips = usePayslipViews();
   const payslip = payslips.find((p) => p.id === id);
+  // Weekend / public holiday / leave lines and leave balances (only on payslips that have them).
+  const extras = usePayslipExtras(payslip?.id);
+  const balances = balancesOf(extras);
   const business = useBusiness();
   const superRecords = useSuperPayments();
   const me = useCurrentEmployee();
@@ -143,15 +149,18 @@ export default function PayslipScreen() {
       <Text style={styles.sectionTitle}>Earnings</Text>
       <Card style={styles.tableCard}>
         <Row cells={['Description', 'Hours', 'Rate', 'Amount']} head />
-        <Row cells={['Ordinary Hours', formatHrs(payslip.ordinaryHours), rate(payslip, payslip.ordinaryRate), money(payslip.ordinaryPay)]} />
+        <Row cells={['Ordinary Hours', formatHrs(ordinaryHoursShown(payslip.ordinaryHours, extras)), rate(payslip, payslip.ordinaryRate), money(payslip.ordinaryPay)]} />
         <Row
           cells={[
             'Overtime',
-            formatHrs(payslip.overtimeHours),
+            formatHrs(overtimeHoursShown(payslip.overtimeHours, extras)),
             payslip.salaried ? '—' : rate(payslip, payslip.overtimeRate),
             money(payslip.overtimePay),
           ]}
         />
+        {extraRows(extras).map((r) => (
+          <Row key={r.label} cells={[r.label, r.hours, r.rate, money(r.amount)]} />
+        ))}
         <Row cells={['Allowances', '—', '—', money(payslip.allowances)]} />
         <Row cells={['Total Earnings', formatHrs(payslip.totalHours), '', money(payslip.totalEarnings)]} total />
       </Card>
@@ -179,6 +188,18 @@ export default function PayslipScreen() {
       </Card>
 
       {businessUsesSuper(business) && <SuperSection payslip={payslip} payslips={payslips} records={superRecords} fyStartMonth={business?.financialYearStartMonth ?? 7} fund={me?.superFund ?? ''} />}
+
+      {balances && (
+        <>
+          <Text style={styles.sectionTitle}>Leave balances</Text>
+          <Card style={styles.tableCard}>
+            <Row cells={['Leave', 'Balance']} head />
+            <Row cells={['Annual leave', `${hoursText(balances.annual)} (${daysText(balances.annual)})`]} />
+            <Row cells={['Sick & carer’s leave', `${hoursText(balances.sick)} (${daysText(balances.sick)})`]} />
+            <Text style={[styles.smallMuted, styles.superNote]}>After this pay, once it’s marked as paid.</Text>
+          </Card>
+        </>
+      )}
 
       <View style={styles.netBox}>
         <Text style={styles.netLabel}>Net Pay</Text>

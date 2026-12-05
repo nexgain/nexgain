@@ -54,6 +54,7 @@ import { supabase } from '@/lib/supabase';
 import { buildHospitalitySample } from '@/systems/hospitality/data/bank-sample';
 import { infoOf } from '@/systems/hospitality/data/invoice-status';
 import { useSales } from '@/systems/hospitality/data/menu';
+import { buildLeisureSample } from '@/systems/leisure/data/bank-sample';
 import { CATERING, moneyInQuestions, salesByDay, type HospitalityQuestion } from '@/systems/hospitality/data/money';
 
 import {
@@ -63,6 +64,7 @@ import {
   groupById,
   REVIEW_BELOW,
   schemeForSystem,
+  isVenueScheme,
   sortTransaction,
   suburbOf,
   suggestJob,
@@ -79,6 +81,7 @@ import { productPriceRises, purchasesFromReceipts, type ProductPurchase } from '
 export {
   HOSPITALITY_CATEGORIES,
   HOSPITALITY_INCOME_CATEGORIES,
+  LEISURE_CATEGORIES,
   groupById,
   SPEND_GROUPS,
   type JobOption,
@@ -180,7 +183,8 @@ export function useMoneyFeed(): MoneyFeed {
   const business = useBusiness();
   const receipts = useReceipts();
   const sales = useSales();
-  const hospitality = business?.systemType === 'hospitality';
+  // Venues (Hospitality and Entertainment & Leisure) match card payouts to their recorded sales.
+  const hospitality = business?.systemType === 'hospitality' || business?.systemType === 'leisure';
   // Payouts from a connected till / online shop / Stripe: their sales are
   // already counted as income, so the payout isn't counted again.
   const stripeStatus = useStripeStatus();
@@ -657,9 +661,10 @@ export function setLinkExpensesToJobs(on: boolean) {
 
 /** Shows the Transactions page with sample bank data (memory only, never saved). */
 export function startBankPreview() {
-  // NexGain Hospitality: a cafe's bank account, sales and invoices. Nothing is matched without the owner.
-  if (currentScheme().id === 'hospitality') {
-    const cafe = buildHospitalitySample();
+  // NexGain Hospitality: a cafe's bank account, sales and invoices (a leisure
+  // venue's for NexGain Entertainment & Leisure). Nothing is matched without the owner.
+  if (isVenueScheme(currentScheme().id)) {
+    const cafe = currentScheme().id === 'leisure' ? buildLeisureSample() : buildHospitalitySample();
     const learned = new Map<string, string>();
     const { all } = sortNew(cafe.transactions, contextFor(cafe.transactions, learned, []));
     bankPreviewStore.set({
@@ -882,7 +887,7 @@ export function groupInsight(summary: GroupSummary, range: MoneyRange, jobs: Job
 
   if (summary.upALot && summary.change !== null && summary.group.id !== 'materials') {
     const scheme = currentScheme().id;
-    const check = scheme === 'retail' ? 'Check your prices still cover it.' : scheme === 'hospitality' ? 'Check your menu prices still cover it.' : 'Check your quotes cover it.';
+    const check = scheme === 'retail' ? 'Check your prices still cover it.' : scheme === 'hospitality' ? 'Check your menu prices still cover it.' : scheme === 'leisure' ? 'Check your prices still cover it.' : 'Check your quotes cover it.';
     return `${summary.group.name} is up ${summary.change}% on the same time ${range.previousLabel}. The biggest part was ${topName} (${formatMoney(topAmount)}). ${check}`;
   }
   if (summary.change !== null && summary.change <= -15) {

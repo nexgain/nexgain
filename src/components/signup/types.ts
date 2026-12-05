@@ -33,6 +33,8 @@ export type SignupData = {
   hospitalityType: string | null;
   /** NexGain Retail only: the business type picked (an id from retail-business-types.ts). */
   retailType: string | null;
+  /** NexGain Entertainment & Leisure only: the venue type (an id from leisure-types.ts). */
+  leisureType: string | null;
   // Step 3
   businessType: string;
   teamSize: string;
@@ -54,6 +56,10 @@ export type SignupData = {
   menuCategories: string[];
   /** The hospitality type the menu categories were suggested for. */
   menuCategoriesFor: string | null;
+  /** NexGain Entertainment & Leisure only: the venue's sales types (editable). */
+  leisureSalesTypes: string[];
+  /** The venue type the sales types were suggested for. */
+  leisureSalesTypesFor: string | null;
   /** NexGain Retail only: the product categories the shop starts with. */
   retailCategories: CategoryDraft[];
   /** The retail type the categories were suggested for. */
@@ -95,6 +101,7 @@ export const EMPTY_SIGNUP: SignupData = {
   bookingTypes: [],
   hospitalityType: null,
   retailType: null,
+  leisureType: null,
   // The business structure (Sole Trader, Company...): empty until the owner picks one.
   businessType: '',
   teamSize: '1–5',
@@ -108,6 +115,8 @@ export const EMPTY_SIGNUP: SignupData = {
   ownerWorks: null,
   menuCategories: [],
   menuCategoriesFor: null,
+  leisureSalesTypes: [],
+  leisureSalesTypesFor: null,
   retailCategories: [],
   retailCategoriesFor: null,
   financialYearStartMonth: 7,

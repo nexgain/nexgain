@@ -367,25 +367,67 @@ function scheduleClashes(s: BusinessSnapshot, today: DateKey): Insight[] {
 /** Licences, tickets and certificates that have expired or expire in the next 30 days. */
 function expiringQualifications(s: BusinessSnapshot, today: DateKey): Insight[] {
   const soon = addDays(today, 30);
-  const names = new Map(s.employees.filter((e) => e.status !== 'inactive').map((e) => [e.id, e.name]));
+  const active = new Map(s.employees.filter((e) => e.status !== 'inactive').map((e) => [e.id, e]));
   return s.qualifications
-    .filter((q) => q.expiryDate && q.expiryDate <= soon && names.has(q.employeeId))
+    .filter((q) => q.expiryDate && q.expiryDate <= soon && active.has(q.employeeId))
     .map((q) => {
       const days = daysBetween(today, q.expiryDate!);
-      const name = names.get(q.employeeId)!;
+      const person = active.get(q.employeeId)!;
+      const name = person.name;
       const expired = days < 0;
+      const contractor = person.employmentType === 'Contractor';
+      const severity: Severity = expired ? 'high' : days <= 14 ? 'medium' : 'low';
       return insight({
         key: `qualification:${q.id}:${q.expiryDate}`,
         check: 'qualification_expiring',
         area: 'team',
-        severity: expired ? 'high' : days <= 14 ? 'medium' : 'low',
+        severity,
         title: expired
           ? `${name}'s ${q.name} expired ${plural(-days, 'day')} ago`
           : `${name}'s ${q.name} expires ${days === 0 ? 'today' : `in ${plural(days, 'day')}`}`,
-        summary: `${q.name} ${expired ? 'expired' : 'expires'} on ${formatDate(q.expiryDate!)}.${expired ? ` ${name.split(' ')[0]} shouldn't do work that needs it until it's renewed.` : ''}`,
-        suggestion: `Ask ${name.split(' ')[0]} to renew it and upload the new one in their NexGain profile (Qualifications).`,
+        summary: `${contractor ? 'Contractor licence: ' : ''}${q.name} ${expired ? 'expired' : 'expires'} on ${formatDate(q.expiryDate!)}.${expired ? ` ${name.split(' ')[0]} shouldn't do work that needs it until it's renewed.` : ''}`,
+        suggestion: contractor
+          ? `Ask ${name.split(' ')[0]} to renew it and update it in their NexGain profile (My licences). You can see it on the Contractors page.`
+          : `Ask ${name.split(' ')[0]} to renew it and upload the new one in their NexGain profile (Qualifications).`,
         related: [{ type: 'team_member', id: q.employeeId }],
-        metrics: { expiry_date: q.expiryDate, days_left: days },
+        metrics: { expiry_date: q.expiryDate, days_left: days, contractor: contractor ? 'yes' : 'no' },
+        // Contractors: the owner is also told in Notifications (once) as soon as it's within 30 days.
+        ...(contractor ? { placements: contractorAlertPlacements(severity) } : {}),
+      });
+    });
+}
+
+/** Contractor licence / insurance alerts: as usual, plus always a notification to the owner. */
+function contractorAlertPlacements(severity: Severity): Placement[] {
+  const p = placementsFor('team', severity);
+  return p.includes('notification') ? p : [...p, 'notification'];
+}
+
+/** Contractors' insurance (e.g. public liability) that has expired or expires in the next 30 days. */
+function expiringContractorInsurance(s: BusinessSnapshot, today: DateKey): Insight[] {
+  const soon = addDays(today, 30);
+  const contractors = new Map(s.employees.filter((e) => e.status !== 'inactive' && e.employmentType === 'Contractor').map((e) => [e.id, e.name]));
+  return s.contractorInsurance
+    .filter((i) => i.expiryDate && i.expiryDate <= soon && contractors.has(i.employeeId))
+    .map((i) => {
+      const days = daysBetween(today, i.expiryDate!);
+      const name = contractors.get(i.employeeId)!;
+      const expired = days < 0;
+      const severity: Severity = expired ? 'high' : days <= 14 ? 'medium' : 'low';
+      const what = `${i.kind} insurance`;
+      return insight({
+        key: `contractor_insurance:${i.id}:${i.expiryDate}`,
+        check: 'contractor_insurance_expiring',
+        area: 'team',
+        severity,
+        title: expired
+          ? `${name}'s ${what} expired ${plural(-days, 'day')} ago`
+          : `${name}'s ${what} expires ${days === 0 ? 'today' : `in ${plural(days, 'day')}`}`,
+        summary: `${what}${i.provider ? ` with ${i.provider}` : ''} ${expired ? 'expired' : 'expires'} on ${formatDate(i.expiryDate!)}.${expired ? ` ${name.split(' ')[0]} may not be covered for work until it's renewed.` : ''}`,
+        suggestion: `Ask ${name.split(' ')[0]} to renew it and update it in their NexGain profile (My insurance). You can see it on the Contractors page.`,
+        related: [{ type: 'team_member', id: i.employeeId }],
+        metrics: { expiry_date: i.expiryDate, days_left: days, contractor: 'yes' },
+        placements: contractorAlertPlacements(severity),
       });
     });
 }
@@ -718,6 +760,7 @@ export function runHealthCheck(s: BusinessSnapshot, now = new Date()): Insight[]
     ...labourCostShare(s, today),
     ...overdueSuper(s, today),
     ...expiringQualifications(s, today),
+    ...expiringContractorInsurance(s, today),
     ...unassignedJobs(s, now, today),
     ...scheduleClashes(s, today),
     // From receipts, so it works with or without a bank connected.

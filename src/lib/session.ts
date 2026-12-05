@@ -25,6 +25,8 @@ import { clearNotifications, loadNotifications, subscribeToNotifications } from 
 import { loadPayRuns, payRunsStore } from '@/data/pay-runs';
 import { loadPayslips, payslipsStore } from '@/data/payroll';
 import { qualificationsStore } from '@/data/qualifications';
+import { clearLeave, loadLeave } from '@/data/leave/store';
+import { contractorsOf, coverStore, insuranceStore, loadCover } from '@/data/contractors';
 import { clearReminders, loadReminders } from '@/data/reminders';
 import { loadShifts, shiftsStore } from '@/data/shifts';
 import { loadSuperPayments, superPaymentsStore } from '@/data/super-payments';
@@ -63,12 +65,15 @@ async function load(userId: string) {
 
   if (role === 'owner' && business?.id) {
     const businessId = business.id;
-    const reloadTeam = refresh(() =>
-      // Saving super details also updates the employee, so this reloads them too (the owner's Super page updates by itself).
-      Promise.all([loadTeam(businessId, businessStore.get()?.businessName ?? businessName), loadInvites(), loadEmployeeSuper()]),
+    // Contractors' licence and insurance expiry dates (the Contractors page badges).
+    const loadContractorCover = () => loadCover(contractorsOf(employeesStore.get()).map((e) => e.id));
+    const reloadCover = refresh(loadContractorCover);
+    // Saving super details also updates the employee, so this reloads them too (the owner's Super page updates by itself).
+    const reloadTeamAndCover = refresh(() =>
+      Promise.all([loadTeam(businessId, businessStore.get()?.businessName ?? businessName), loadInvites(), loadEmployeeSuper()]).then(loadContractorCover),
     );
     await Promise.all([
-      loadTeam(businessId, businessName),
+      loadTeam(businessId, businessName).then(reloadCover),
       loadInvites().catch(() => {}),
       loadDocs().catch(() => {}),
       loadBusinessPayment().catch(() => {}),
@@ -90,6 +95,8 @@ async function load(userId: string) {
       loadReminders().catch(() => {}),
       loadEvents().catch(() => {}),
       loadContractorInvoices().catch(() => {}),
+      // Leave & Pay Rates, leave and balances (nothing until the leave database update has run).
+      loadLeave(businessId).catch(() => {}),
       loadAiInsights().catch(() => {}),
       loadSavedChats(userId),
     ]);
@@ -101,7 +108,10 @@ async function load(userId: string) {
     const filter = `business_id=eq.${businessId}`;
     const live = supabase
       .channel(`business-${businessId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'employees', filter }, reloadTeam)
+      // (Someone becoming or no longer being a contractor changes the Contractors page badges too.)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'employees', filter }, reloadTeamAndCover)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'employee_qualifications', filter }, reloadCover)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'contractor_insurances', filter }, reloadCover)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'employee_invites', filter }, refresh(loadInvites))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clock_sessions', filter }, refresh(loadClockSessions))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'shifts', filter }, refresh(loadShifts))
@@ -138,6 +148,8 @@ async function load(userId: string) {
       loadMyAssignedJobs().catch(() => {}),
       // Only contractors can see any (the database returns none for other workers).
       isContractor(me) ? loadContractorInvoices().catch(() => {}) : Promise.resolve(),
+      // Their own leave and balances (contractors have none).
+      me && !isContractor(me) ? loadLeave(me.businessId).catch(() => {}) : Promise.resolve(),
     ]);
 
     // A new roster or pay notification means there's something new to show.
@@ -147,7 +159,11 @@ async function load(userId: string) {
           refresh(loadShifts)();
           refresh(loadMyAssignedJobs)();
         }
-        if (n.type === 'payslip_available') refresh(loadPayslips)();
+        if (n.type === 'payslip_available') {
+          refresh(loadPayslips)();
+          // Paid: leave earned this pay run is now on their balance.
+          if (me && !isContractor(me)) refresh(() => loadLeave(me.businessId))();
+        }
         if (n.type === 'invoice_status') refresh(loadContractorInvoices)();
       }),
     );
@@ -196,6 +212,9 @@ export function endSession() {
   clearBank();
   clearReceipts();
   qualificationsStore.set({});
+  insuranceStore.set({});
+  clearLeave();
+  coverStore.set([]);
   currentEmployeeStore.set(null);
   clearNotifications();
   shiftsStore.set([]);

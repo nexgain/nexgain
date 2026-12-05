@@ -16,7 +16,7 @@ import { SignupShell } from '@/components/signup/signup-shell';
 import { businessStore } from '@/data/business';
 import { homeFor } from '@/data/systems';
 import { signUp } from '@/lib/auth';
-import { completeEmployeeSignup, findInvite, saveQualifications } from '@/lib/employee-signup';
+import { completeEmployeeSignup, findInvite, saveQualifications, saveSignupInsurance } from '@/lib/employee-signup';
 import { reloadSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -115,7 +115,12 @@ export default function EmployeeSignupScreen() {
         }
       }
       const employee = await completeEmployeeSignup(data);
-      const failed = await saveQualifications({ id: employee.id, businessId: employee.business_id }, data.qualifications);
+      const saved = { id: employee.id, businessId: employee.business_id };
+      const failed = [
+        ...(await saveQualifications(saved, data.qualifications)),
+        // Contractors only (nobody else is asked for insurance).
+        ...(data.employmentType === 'Contractor' ? await saveSignupInsurance(saved, data.insurance) : []),
+      ];
       await reloadSession();
       setFailedUploads(failed);
       setJoinedBusiness(data.business?.name ?? 'your employer');

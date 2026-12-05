@@ -2,9 +2,10 @@
 // returned, damaged / lost, set to a counted number, or moved between stores.
 // Every change goes in the stock history (with who did it).
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider, KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { Chips, itemName, QuantityBox, stockStyles } from '@/systems/retail/components/owner/stock-ui';
 import { Button } from '@/systems/retail/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
@@ -68,64 +69,66 @@ export function ChangeStock({ product, variant, onClose, onDone }: { product: Pr
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <Text style={styles.sheetTitle}>{name}</Text>
-        <Text style={stockStyles.muted}>
-          {here} in stock{manyStores && store ? ` at ${stores.find((s) => s.id === store)?.name}` : ''}
-        </Text>
-        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
-          <Chips
-            label="What happened"
-            value={kind}
-            onChange={(k) => {
-              setKind(k);
-              setQuantity(k === 'count' ? here : 1);
-            }}
-            options={kinds.map((k) => ({ value: k.value, label: k.label }))}
-          />
-          <Text style={stockStyles.muted}>{KINDS.find((k) => k.value === kind)!.hint}</Text>
-          {manyStores && (
-            <>
-              <Text style={styles.label}>{kind === 'transfer' ? 'From store' : 'Store'}</Text>
-              <Chips label="Store" value={store ?? ''} onChange={(s) => setStore(s)} options={stores.map((s) => ({ value: s.id, label: s.name }))} />
-            </>
-          )}
-          {kind === 'transfer' && (
-            <>
-              <Text style={styles.label}>To store</Text>
-              <Chips label="To store" value={toStore ?? ''} onChange={(s) => setToStore(s)} options={stores.filter((s) => s.id !== store).map((s) => ({ value: s.id, label: s.name }))} />
-            </>
-          )}
-          <View style={styles.line}>
-            <Text style={styles.label}>{kind === 'count' ? 'Counted' : 'How many'}</Text>
-            <QuantityBox value={quantity} onChange={setQuantity} label="quantity" min={kind === 'count' ? 0 : 1} />
-          </View>
-          {kind === 'sold' && product.sellPrice !== null && <Text style={stockStyles.muted}>Recorded at {formatMoney(product.sellPrice)} each.</Text>}
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder="Note (optional)"
-            placeholderTextColor={C.textMuted}
-            maxLength={500}
-            accessibilityLabel="Note"
-            style={stockStyles.input}
-          />
-          {error && (
-            <Text style={stockStyles.error} accessibilityRole="alert">
-              {error}
-            </Text>
-          )}
-        </ScrollView>
-        <View style={styles.buttons}>
-          <View style={styles.flex}>
-            <Button fill label="Cancel" variant="secondary" onPress={onClose} />
-          </View>
-          <View style={styles.flex}>
-            <Button fill label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={busy} />
+      <KeyboardAvoider>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }]}>
+          <Text style={styles.sheetTitle}>{name}</Text>
+          <Text style={stockStyles.muted}>
+            {here} in stock{manyStores && store ? ` at ${stores.find((s) => s.id === store)?.name}` : ''}
+          </Text>
+          <KeyboardAwareScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            <Chips
+              label="What happened"
+              value={kind}
+              onChange={(k) => {
+                setKind(k);
+                setQuantity(k === 'count' ? here : 1);
+              }}
+              options={kinds.map((k) => ({ value: k.value, label: k.label }))}
+            />
+            <Text style={stockStyles.muted}>{KINDS.find((k) => k.value === kind)!.hint}</Text>
+            {manyStores && (
+              <>
+                <Text style={styles.label}>{kind === 'transfer' ? 'From store' : 'Store'}</Text>
+                <Chips label="Store" value={store ?? ''} onChange={(s) => setStore(s)} options={stores.map((s) => ({ value: s.id, label: s.name }))} />
+              </>
+            )}
+            {kind === 'transfer' && (
+              <>
+                <Text style={styles.label}>To store</Text>
+                <Chips label="To store" value={toStore ?? ''} onChange={(s) => setToStore(s)} options={stores.filter((s) => s.id !== store).map((s) => ({ value: s.id, label: s.name }))} />
+              </>
+            )}
+            <View style={styles.line}>
+              <Text style={styles.label}>{kind === 'count' ? 'Counted' : 'How many'}</Text>
+              <QuantityBox value={quantity} onChange={setQuantity} label="quantity" min={kind === 'count' ? 0 : 1} />
+            </View>
+            {kind === 'sold' && product.sellPrice !== null && <Text style={stockStyles.muted}>Recorded at {formatMoney(product.sellPrice)} each.</Text>}
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Note (optional)"
+              placeholderTextColor={C.textMuted}
+              maxLength={500}
+              accessibilityLabel="Note"
+              style={stockStyles.input}
+            />
+            {error && (
+              <Text style={stockStyles.error} accessibilityRole="alert">
+                {error}
+              </Text>
+            )}
+          </KeyboardAwareScrollView>
+          <View style={styles.buttons}>
+            <View style={styles.flex}>
+              <Button fill label="Cancel" variant="secondary" onPress={onClose} />
+            </View>
+            <View style={styles.flex}>
+              <Button fill label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={busy} />
+            </View>
           </View>
         </View>
-      </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

@@ -61,6 +61,8 @@ import { TAX_ESTIMATE_NOTE } from '@/data/tax';
 import { isUkBusiness } from '@/data/uk/wording';
 import { UkTaxFields } from '@/components/owner/uk-tax-fields';
 import { EmployeeSuperCard } from '@/systems/retail/components/owner/employee-super-card';
+import { EmployeeStpCard } from '@/modules/stp';
+import { EmployeeLeaveCard } from '@/components/leave/employee-leave-card';
 
 const TABS = ['Details', 'Pay & Payroll', 'Qualifications', 'Documents', 'Availability'] as const;
 type Tab = (typeof TABS)[number];
@@ -321,6 +323,11 @@ function PayTab({ employee }: { employee: Employee }) {
           were paid at.
         </Text>
       </Card>
+
+      {/* Annual and sick leave (not for contractors). */}
+      <EmployeeLeaveCard employee={employee} />
+      {/* Single Touch Payroll details (Australia only; not for contractors). */}
+      <EmployeeStpCard employee={employee} />
 
       <Card title="Tax" icon={OwnerIcons.percent}>
         {isContractor(employee) ? (

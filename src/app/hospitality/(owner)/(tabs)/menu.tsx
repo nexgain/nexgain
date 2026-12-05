@@ -5,21 +5,28 @@ import { InviteCodeCard } from '@/components/owner/employee-ui';
 import { ActionRow, Card, OwnerIcons, OwnerScreen, PageHeader } from '@/components/owner/ui';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
+import { useHasOrdering } from '@/systems/hospitality/data/ordering';
+import { DeleteAccountButton } from '@/components/account/delete-account';
 
 // Hospitality owner screens that don't fit in the tab bar. No jobs, quotes,
 // invoices, reminders or services (those are System 1 only).
 export default function HospitalityMoreScreen() {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  // Contractors whose licence or insurance has expired or expires within 30 days.
+  const contractorAlerts = useContractorAlerts();
   const business = useBusiness();
   const usesSuper = businessUsesSuper(business);
   const usesGst = businessUsesGst(business);
+  // Restaurants and cafes: ordering food in from suppliers.
+  const ordering = useHasOrdering();
   const superRecords = useEmployeeSuper();
   const stapledChecks = useEmployees().filter((e) => superStatusOf(e, superRecords.find((r) => r.employeeId === e.id)) === 'Stapled fund check needed').length;
 
@@ -47,9 +54,55 @@ export default function HospitalityMoreScreen() {
             showDivider
           />
           <ActionRow
+            icon={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }}
+            label="Roster"
+            onPress={() => router.navigate('/hospitality/roster')}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
+            label="Insights"
+            onPress={() => router.navigate('/hospitality/insights')}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'creditcard.fill', android: 'payments', web: 'payments' }}
+            label="Expenses"
+            onPress={() => router.navigate('/hospitality/expenses' as Href)}
+            showDivider
+          />
+          {ordering && (
+            <>
+              <ActionRow
+                icon={{ ios: 'shippingbox.fill', android: 'local_shipping', web: 'local_shipping' }}
+                label="Orders to suppliers"
+                onPress={() => router.navigate('/hospitality/orders')}
+                showDivider
+              />
+              <ActionRow
+                icon={{ ios: 'building.2.fill', android: 'storefront', web: 'storefront' }}
+                label="Suppliers"
+                onPress={() => router.navigate('/hospitality/suppliers')}
+                showDivider
+              />
+              <ActionRow
+                icon={{ ios: 'carrot.fill', android: 'egg', web: 'egg' }}
+                label="Ingredients"
+                onPress={() => router.navigate('/hospitality/ingredients')}
+                showDivider
+              />
+            </>
+          )}
+          <ActionRow
             icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
             label="Employees"
             onPress={() => router.navigate('/employees' as Href)}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' }}
+            label={contractorAlerts > 0 ? `Contractors (${contractorAlerts} licence or insurance alert${contractorAlerts === 1 ? '' : 's'})` : 'Contractors'}
+            onPress={() => router.navigate('/contractors' as Href)}
             showDivider
           />
           <ActionRow
@@ -91,6 +144,8 @@ export default function HospitalityMoreScreen() {
           }}
         />
       </Card>
+      {/* Permanently deletes this account (asks twice first). */}
+      <DeleteAccountButton audience="owner" />
     </OwnerScreen>
   );
 }

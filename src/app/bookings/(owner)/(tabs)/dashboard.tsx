@@ -20,6 +20,7 @@ import { TodayBookings } from '@/systems/bookings/components/owner/today-booking
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { transactionItems, useBankAccounts, useBankTransactions } from '@/data/bank';
 import { ownerFirstName, useBusiness } from '@/data/business';
+import { useContractorInvoices } from '@/data/contractor-invoices';
 import { useEmployees } from '@/data/employees';
 import {
   expenseEntries,
@@ -38,6 +39,7 @@ import { formatPrice, useBookings, useBookingStaff, useBookingWords } from '@/sy
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
 import { GstTile } from '@/systems/bookings/components/owner/gst-tile';
 import { BookingLinkCard } from '@/systems/bookings/components/owner/booking-link-card';
+import { StpBanner } from '@/modules/stp';
 
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 
@@ -59,7 +61,8 @@ export default function OwnerDashboardScreen() {
   const [thisMonth, lastMonth] = financeRanges(now);
   // Paid invoices plus bookings that have happened.
   const revenue = [...revenueEntries(useDocs()), ...bookingRevenueEntries(useBookings(), useBookingStaff(), now)];
-  const expenses = expenseEntries(useExpenses(), usePayslipRecords(), useEmployees());
+  // (Paid contractor invoices count as "Contractors", not wages.)
+  const expenses = expenseEntries(useExpenses(), usePayslipRecords(), useEmployees(), useContractorInvoices());
   const revenueNow = sumEntries(inRange(revenue, thisMonth));
   const expensesNow = sumEntries(inRange(expenses, thisMonth));
 
@@ -93,6 +96,9 @@ export default function OwnerDashboardScreen() {
           </Pressable>
         }
       />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <BookingLinkCard showSettingsLink />
 

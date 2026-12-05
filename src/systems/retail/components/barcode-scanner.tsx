@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
+import { KeyboardAvoider } from '@/components/keyboard/keyboard-aware';
 
 /** The kinds of barcode on products and shop labels. */
 export const PRODUCT_BARCODES: BarcodeType[] = ['code128', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code39', 'code93', 'itf14', 'qr'];
@@ -62,75 +63,77 @@ export function BarcodeScanner({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={styles.close}>
-            <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} tintColor="#fff" size={18} />
-          </Pressable>
-          <View style={styles.flex}>
-            <Text style={styles.title}>{title}</Text>
-            <Text style={styles.hint}>{hint}</Text>
-          </View>
-        </View>
-
-        <View style={styles.cameraBox}>
-          {!permission ? (
-            <Text style={styles.message}>Starting the camera…</Text>
-          ) : !permission.granted ? (
-            <View style={styles.permission}>
-              <Text style={styles.message}>NexGain needs your camera to scan barcodes. You can also type the barcode below.</Text>
-              {permission.canAskAgain ? (
-                <Pressable onPress={requestPermission} accessibilityRole="button" style={styles.button}>
-                  <Text style={styles.buttonText}>Allow camera</Text>
-                </Pressable>
-              ) : (
-                <Pressable onPress={() => Linking.openSettings()} accessibilityRole="button" style={styles.button}>
-                  <Text style={styles.buttonText}>Open Settings</Text>
-                </Pressable>
-              )}
+      <KeyboardAvoider>
+        <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
+          <View style={styles.header}>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={styles.close}>
+              <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} tintColor="#fff" size={18} />
+            </Pressable>
+            <View style={styles.flex}>
+              <Text style={styles.title}>{title}</Text>
+              <Text style={styles.hint}>{hint}</Text>
             </View>
-          ) : canUseCamera && visible ? (
-            <>
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                barcodeScannerSettings={{ barcodeTypes: PRODUCT_BARCODES }}
-                onBarcodeScanned={(result) => handle(result.data)}
-              />
-              <View style={styles.frame} pointerEvents="none" />
-            </>
+          </View>
+
+          <View style={styles.cameraBox}>
+            {!permission ? (
+              <Text style={styles.message}>Starting the camera…</Text>
+            ) : !permission.granted ? (
+              <View style={styles.permission}>
+                <Text style={styles.message}>NexGain needs your camera to scan barcodes. You can also type the barcode below.</Text>
+                {permission.canAskAgain ? (
+                  <Pressable onPress={requestPermission} accessibilityRole="button" style={styles.button}>
+                    <Text style={styles.buttonText}>Allow camera</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable onPress={() => Linking.openSettings()} accessibilityRole="button" style={styles.button}>
+                    <Text style={styles.buttonText}>Open Settings</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : canUseCamera && visible ? (
+              <>
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  barcodeScannerSettings={{ barcodeTypes: PRODUCT_BARCODES }}
+                  onBarcodeScanned={(result) => handle(result.data)}
+                />
+                <View style={styles.frame} pointerEvents="none" />
+              </>
+            ) : null}
+          </View>
+
+          {lastScan ? (
+            <Text style={styles.lastScan} accessibilityLiveRegion="polite">
+              {lastScan}
+            </Text>
           ) : null}
-        </View>
 
-        {lastScan ? (
-          <Text style={styles.lastScan} accessibilityLiveRegion="polite">
-            {lastScan}
-          </Text>
-        ) : null}
-
-        <View style={styles.typeRow}>
-          <TextInput
-            value={typed}
-            onChangeText={setTyped}
-            onSubmitEditing={submitTyped}
-            placeholder="Or type the barcode"
-            placeholderTextColor="#8a8f98"
-            autoCapitalize="characters"
-            autoCorrect={false}
-            returnKeyType="search"
-            accessibilityLabel="Type the barcode"
-            style={styles.input}
-          />
-          <Pressable onPress={submitTyped} accessibilityRole="button" accessibilityLabel="Find this barcode" style={styles.go}>
-            <Text style={styles.buttonText}>Go</Text>
-          </Pressable>
+          <View style={styles.typeRow}>
+            <TextInput
+              value={typed}
+              onChangeText={setTyped}
+              onSubmitEditing={submitTyped}
+              placeholder="Or type the barcode"
+              placeholderTextColor="#8a8f98"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="Type the barcode"
+              style={styles.input}
+            />
+            <Pressable onPress={submitTyped} accessibilityRole="button" accessibilityLabel="Find this barcode" style={styles.go}>
+              <Text style={styles.buttonText}>Go</Text>
+            </Pressable>
+          </View>
+          {keepOpen && (
+            <Pressable onPress={onClose} accessibilityRole="button" style={styles.done}>
+              <Text style={styles.buttonText}>Done scanning</Text>
+            </Pressable>
+          )}
         </View>
-        {keepOpen && (
-          <Pressable onPress={onClose} accessibilityRole="button" style={styles.done}>
-            <Text style={styles.buttonText}>Done scanning</Text>
-          </Pressable>
-        )}
-      </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }

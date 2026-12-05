@@ -13,6 +13,9 @@ const TOP_LEVEL = new Set([
   '/dashboard',
   // Hospitality owner (its other main pages share the names above)
   '/menu-items',
+  // Entertainment & Leisure owner
+  '/finances',
+  '/venue-calendar',
   '/sales',
   '/calendar',
   '/transactions',
@@ -22,6 +25,7 @@ const TOP_LEVEL = new Set([
   '/jobs',
   '/roster',
   '/employees',
+  '/contractors',
   '/super',
   '/gst',
   '/contractor-invoices',

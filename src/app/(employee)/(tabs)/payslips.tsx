@@ -8,6 +8,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { formatShortDate } from '@/data/employee-roster';
 import { formatCurrency, usePayslipViews, type PayslipView } from '@/data/employee-payslips';
+import { IncomeStatementNote } from '@/modules/stp';
 
 const TABS = ['Payslips', 'Payment History'] as const;
 type Tab = (typeof TABS)[number];
@@ -106,6 +107,9 @@ export default function PayslipsScreen() {
           </Text>
         </View>
       </View>
+
+      {/* Australia: STP / myGov income statement note and tax details (not for contractors). */}
+      <IncomeStatementNote />
     </EmployeeScreen>
   );
 }

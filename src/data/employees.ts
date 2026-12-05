@@ -52,6 +52,8 @@ export type Employee = {
   /** Contractors only: their ABN (11 digits) and whether they charge GST. */
   abn: string;
   gstRegistered: boolean;
+  /** Contractors only: their own business / trading name (optional). */
+  businessName: string;
   /** Business name (where they work). */
   site: string;
   email: string;
@@ -88,6 +90,12 @@ export type Employee = {
   ukTaxCode: string | null;
   /** UK businesses only: a Scottish taxpayer (S code). Their pay is blocked until Scottish tax is supported. */
   scottishTaxpayer: boolean;
+  /**
+   * Set when they deleted their own account: a former employee, kept only so
+   * the owner keeps past payslips and invoices (and can pay any final wages).
+   * Never shown in the Employees / Contractors lists or roster pickers.
+   */
+  deletedAt: string | null;
 };
 
 type EmployeeRow = {
@@ -103,6 +111,7 @@ type EmployeeRow = {
   employment_type: string | null;
   abn?: string | null;
   gst_registered?: boolean | null;
+  business_name?: string | null;
   pay_rate: number | string | null;
   super_fund: string | null;
   super_fund_usi?: string | null;
@@ -119,6 +128,7 @@ type EmployeeRow = {
   overtime_rate?: number | string | null;
   start_date: string | null;
   photo_path: string | null;
+  deleted_at?: string | null;
   employee_private?: { account_last4: string | null; has_tfn: boolean; bank_country?: string | null } | null;
 };
 
@@ -138,6 +148,7 @@ export function fromRow(row: EmployeeRow, businessName = '', photoUrl: string | 
     employmentType: row.employment_type ?? '',
     abn: row.abn ?? '',
     gstRegistered: row.gst_registered ?? false,
+    businessName: row.business_name ?? '',
     site: businessName,
     email: row.email,
     phone: row.phone ?? '',
@@ -164,6 +175,7 @@ export function fromRow(row: EmployeeRow, businessName = '', photoUrl: string | 
     taxFreeThreshold: row.tax_free_threshold ?? true,
     ukTaxCode: row.uk_tax_code ?? null,
     scottishTaxpayer: row.scottish_taxpayer ?? false,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
@@ -220,6 +232,7 @@ type EditableFields =
   | 'startDate'
   | 'abn'
   | 'gstRegistered'
+  | 'businessName'
   | 'superFund'
   | 'superFundUsi'
   | 'superMemberNumber'
@@ -240,6 +253,7 @@ export async function updateEmployee(id: string, changes: Partial<Pick<Employee,
   if (changes.overtimeRate !== undefined) cols.overtime_rate = changes.overtimeRate;
   if (changes.abn !== undefined) cols.abn = changes.abn.replace(/\D/g, '') || null;
   if (changes.gstRegistered !== undefined) cols.gst_registered = changes.gstRegistered;
+  if (changes.businessName !== undefined) cols.business_name = changes.businessName.trim() || null;
   if (changes.status !== undefined) cols.status = changes.status;
   if (changes.superFund !== undefined) cols.super_fund = changes.superFund.trim() || null;
   if (changes.superFundUsi !== undefined) cols.super_fund_usi = changes.superFundUsi.trim() || null;

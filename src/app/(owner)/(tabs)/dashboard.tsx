@@ -21,6 +21,7 @@ import { UpcomingSection } from '@/components/owner/upcoming';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { transactionItems, useBankAccounts, useBankTransactions } from '@/data/bank';
 import { ownerFirstName, useBusiness } from '@/data/business';
+import { useContractorInvoices } from '@/data/contractor-invoices';
 import { useEmployees } from '@/data/employees';
 import {
   expenseEntries,
@@ -35,6 +36,7 @@ import { useDocs } from '@/data/invoices';
 import { formatMoney, usePayslipRecords } from '@/data/payroll';
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
 import { GstTile } from '@/components/owner/gst-tile';
+import { StpBanner } from '@/modules/stp';
 
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 
@@ -54,7 +56,8 @@ export default function OwnerDashboardScreen() {
   // This month's money in and out, compared with last month.
   const [thisMonth, lastMonth] = financeRanges(now);
   const revenue = revenueEntries(useDocs());
-  const expenses = expenseEntries(useExpenses(), usePayslipRecords(), useEmployees());
+  // (Paid contractor invoices count as "Contractors", not wages.)
+  const expenses = expenseEntries(useExpenses(), usePayslipRecords(), useEmployees(), useContractorInvoices());
   const revenueNow = sumEntries(inRange(revenue, thisMonth));
   const expensesNow = sumEntries(inRange(expenses, thisMonth));
 
@@ -88,6 +91,9 @@ export default function OwnerDashboardScreen() {
           </Pressable>
         }
       />
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <StatGrid columns={2}>
         <Pressable

@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { router } from '@/lib/nav';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DateField } from '@/components/employee/date-field';
@@ -14,9 +16,12 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useCurrentEmployee } from '@/data/current-employee';
 import {
   addQualification,
+  deleteQualification,
   formatFileSize,
   MAX_DOCUMENT_BYTES,
   QUALIFICATION_TYPES,
+  updateQualification,
+  useQualifications,
   type QualificationDocument,
 } from '@/data/qualifications';
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
@@ -34,19 +39,25 @@ function toDocument(file: PickedFile): QualificationDocument | string {
   return { ...file, kind: isPdf ? 'pdf' : 'image' };
 }
 
+const isListedType = (name: string): name is QualificationType => (QUALIFICATION_TYPES as readonly string[]).includes(name);
+
+// Adds a licence / qualification, or (opened with ?id=) updates or renews one.
 export default function AddQualificationScreen() {
   const desktopPage = useDesktopPageStyle('form');
   const insets = useSafeAreaInsets();
-  const [type, setType] = useState<QualificationType | null>(null);
-  const [otherName, setOtherName] = useState('');
-  const [issueDate, setIssueDate] = useState<Date | null>(null);
-  const [expiryDate, setExpiryDate] = useState<Date | null>(null);
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const me = useCurrentEmployee();
+  const existing = useQualifications(me?.id)?.find((q) => q.id === id) ?? null;
+  const [type, setType] = useState<QualificationType | null>(existing ? (isListedType(existing.name) ? existing.name : 'Other') : null);
+  const [otherName, setOtherName] = useState(existing && !isListedType(existing.name) ? existing.name : '');
+  const [licenceNumber, setLicenceNumber] = useState(existing?.licenceNumber ?? '');
+  const [issueDate, setIssueDate] = useState<Date | null>(existing?.issueDate ?? null);
+  const [expiryDate, setExpiryDate] = useState<Date | null>(existing?.expiryDate ?? null);
   const [document, setDocument] = useState<QualificationDocument | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const me = useCurrentEmployee();
 
   const typeError = !type ? 'Choose a qualification type.' : undefined;
   const otherError =
@@ -112,12 +123,9 @@ export default function AddQualificationScreen() {
     setSaving(true);
     setSaveError(null);
     try {
-      await addQualification(me, {
-        name: type === 'Other' ? otherName.trim() : type,
-        issueDate,
-        expiryDate,
-        document,
-      });
+      const input = { name: type === 'Other' ? otherName.trim() : type, licenceNumber, issueDate, expiryDate, document };
+      if (existing) await updateQualification(me, existing, input);
+      else await addQualification(me, input);
       router.back();
     } catch {
       setSaveError('Couldn’t save your qualification. Check your internet connection and try again.');
@@ -126,10 +134,27 @@ export default function AddQualificationScreen() {
     }
   }
 
+  function remove() {
+    if (!existing) return;
+    const go = () =>
+      deleteQualification(existing)
+        .then(() => router.back())
+        .catch(() => setSaveError('Couldn’t remove it. Check your internet connection and try again.'));
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Remove ${existing.name}?`)) go();
+      return;
+    }
+    Alert.alert(`Remove ${existing.name}?`, undefined, [
+      { text: 'Remove', style: 'destructive', onPress: go },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+
   return (
     <View style={styles.screen}>
+      {existing && <Stack.Screen options={{ title: 'Update Qualification' }} />}
       {/* "automatic": on iPhone the page starts below the see-through title bar instead of under it. */}
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic">
         <FormField label="Qualification Type" error={submitted ? typeError : undefined}>
           <SelectField
             title="Qualification Type"
@@ -154,6 +179,18 @@ export default function AddQualificationScreen() {
           </FormField>
         )}
 
+        <FormField label="Licence / Certificate Number (optional)">
+          <TextInput
+            value={licenceNumber}
+            onChangeText={setLicenceNumber}
+            placeholder="e.g. 123456C"
+            placeholderTextColor={C.textMuted}
+            style={styles.input}
+            autoCapitalize="characters"
+            accessibilityLabel="Licence or certificate number"
+          />
+        </FormField>
+
         <FormField label="Issue Date">
           <DateField
             label="Issue Date"
@@ -176,7 +213,12 @@ export default function AddQualificationScreen() {
           />
         </FormField>
 
-        <FormField label="Upload Document" error={uploadError ?? undefined}>
+        <FormField label={existing?.document ? 'Replace Document (optional)' : 'Upload Document'} error={uploadError ?? undefined}>
+          {existing?.document?.uri && !document ? (
+            <Pressable onPress={() => Linking.openURL(existing.document!.uri!)} accessibilityRole="link">
+              <Text style={styles.link}>View current file: {existing.document.name}</Text>
+            </Pressable>
+          ) : null}
           {document ? (
             <Card style={styles.preview}>
               <View style={styles.previewThumb}>
@@ -226,7 +268,7 @@ export default function AddQualificationScreen() {
             </Pressable>
           )}
         </FormField>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         {saveError ? <Text style={styles.saveError}>{saveError}</Text> : null}
@@ -236,8 +278,13 @@ export default function AddQualificationScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: saving }}
           style={({ pressed }) => [styles.saveButton, (pressed || saving) && styles.pressed]}>
-          {saving ? <ActivityIndicator color={C.onPrimary} /> : <Text style={styles.saveButtonText}>Save Qualification</Text>}
+          {saving ? <ActivityIndicator color={C.onPrimary} /> : <Text style={styles.saveButtonText}>{existing ? 'Save Changes' : 'Save Qualification'}</Text>}
         </Pressable>
+        {existing && (
+          <Pressable onPress={remove} accessibilityRole="button" style={({ pressed }) => [styles.removeLink, pressed && styles.pressed]}>
+            <Text style={styles.removeText}>Remove</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -354,6 +401,21 @@ const styles = StyleSheet.create({
     borderRadius: Radius.medium,
     alignItems: 'center',
     backgroundColor: C.primary,
+  },
+  link: {
+    color: C.primary,
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: Spacing.two,
+  },
+  removeLink: {
+    alignItems: 'center',
+    paddingTop: Spacing.three - 4,
+  },
+  removeText: {
+    color: C.danger,
+    fontSize: 15,
+    fontWeight: '600',
   },
   saveButtonText: {
     color: C.onPrimary,

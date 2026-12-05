@@ -10,7 +10,7 @@ function TabIcon({ name, color, size }: { name: SymbolViewProps['name']; color: 
 }
 
 // The hospitality owner's tab bar: Dashboard, Menu, Sales, Transactions,
-// Payroll and More. (No quotes, invoices, jobs or bookings.) Every other page
+// Payroll, AI and More. (No quotes, invoices, jobs or bookings.) Every other page
 // lives in the stack in ../_layout.tsx and opens on top of these tabs.
 export default function HospitalityTabsLayout() {
   // On a computer the side menu replaces the tab bar.
@@ -57,6 +57,13 @@ export default function HospitalityTabsLayout() {
         options={{
           title: 'Payroll',
           tabBarIcon: (props) => <TabIcon name={{ ios: 'dollarsign.circle.fill', android: 'payments', web: 'payments' }} {...props} />,
+        }}
+      />
+      <Tabs.Screen
+        name="ai"
+        options={{
+          title: 'AI',
+          tabBarIcon: (props) => <TabIcon name={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }} {...props} />,
         }}
       />
       <Tabs.Screen

@@ -27,6 +27,7 @@ import { employeeInitials, useCurrentEmployee } from '@/data/current-employee';
 import { getPayPeriods, hoursInPeriod } from '@/data/payroll';
 import { useShifts } from '@/data/shifts';
 import { useIsDesktop } from '@/hooks/use-desktop';
+import { MyLeaveCard } from '@/components/leave/my-leave-card';
 
 function useNow() {
   const [now, setNow] = useState(() => new Date());
@@ -223,6 +224,9 @@ export default function HomeScreen() {
 
       {/* NexGain Bookings: the business's booking link to share. */}
       <BusinessLinkCard />
+
+      {/* Leave balances and hours worked (not for contractors). */}
+      <MyLeaveCard />
     </EmployeeScreen>
   );
 }

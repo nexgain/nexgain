@@ -5,6 +5,7 @@ import { router } from '@/lib/nav';
 import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { useJobs } from '@/data/jobs';
@@ -20,6 +21,7 @@ import { logOut } from '@/lib/auth';
 export function OwnerDesktopShell({ children }: { children: ReactNode }) {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  const contractorAlerts = useContractorAlerts();
   const cantSend = reminderProblems(useJobs(), useReminders()).length;
   const business = useBusiness();
   const usesSuper = businessUsesSuper(business);
@@ -90,6 +92,13 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
           href: '/employees' as Href,
           match: ['/employees', '/employee/', '/employee-status'],
+        },
+        {
+          label: 'Contractors',
+          icon: { ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' },
+          href: '/contractors' as Href,
+          match: ['/contractors'],
+          badge: contractorAlerts,
         },
         {
           label: 'GST',

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLocalSearchParams, type Href } from 'expo-router';
-import { router, useIsHospitality } from '@/lib/nav';
+import { router, useIsLeisure, useIsVenue } from '@/lib/nav';
+import { useCategoryLabel } from '@/systems/leisure/data/labels';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { OptionSheet } from '@/components/owner/form';
@@ -49,7 +50,10 @@ export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const feed = useMoneyFeed();
   // Hospitality has no invoices or jobs to link a transaction to.
-  const hospitality = useIsHospitality();
+  // Venues (Hospitality and Entertainment & Leisure): money in is sales, functions and deposits; no jobs.
+  const hospitality = useIsVenue();
+  const leisure = useIsLeisure();
+  const label = useCategoryLabel();
   const txn = feed.transactions.find((t) => t.id === id);
   const account = feed.accounts.find((a) => a.id === txn?.accountId);
   const receipt = useReceipts().find((r) => r.bankTransactionId === id);
@@ -79,7 +83,7 @@ export default function TransactionDetailScreen() {
     setNote(null);
     try {
       const moved = await chooseCategory(txn.id, category);
-      setNote(`NexGain will sort ${title} as ${category} from now on${moved > 0 ? ` (${moved} more moved too)` : ''}.`);
+      setNote(`NexGain will sort ${title} as ${label(category)} from now on${moved > 0 ? ` (${moved} more moved too)` : ''}.`);
     } catch {
       setError('Couldn’t change the category. Check your internet connection and try again.');
     }
@@ -260,7 +264,7 @@ export default function TransactionDetailScreen() {
           </Text>
         )}
         <View>
-          {(hospitality ? hospitalityCategoriesFor(txn.amount) : TRANSACTION_CATEGORIES).map((category, i) => {
+          {(hospitality ? hospitalityCategoriesFor(txn.amount, leisure) : TRANSACTION_CATEGORIES).map((category, i) => {
             const selected = category === txn.category;
             return (
               <Pressable
@@ -270,7 +274,7 @@ export default function TransactionDetailScreen() {
                 accessibilityState={{ selected }}
                 style={({ pressed }) => [styles.option, i > 0 && styles.divider, pressed && styles.pressed]}>
                 <Icon name={categoryIcon(category)} color={selected ? C.accent : C.textSecondary} size={16} />
-                <Text style={[styles.optionText, selected && styles.optionSelected]}>{category}</Text>
+                <Text style={[styles.optionText, selected && styles.optionSelected]}>{label(category)}</Text>
                 {selected && <Icon name={OwnerIcons.check} color={C.accent} size={18} />}
               </Pressable>
             );

@@ -61,8 +61,10 @@ import { isUkBusiness } from '@/data/uk/wording';
 import { UkTaxFields } from '@/components/owner/uk-tax-fields';
 import { supabase } from '@/lib/supabase';
 import { EmployeeSuperCard } from '@/systems/bookings/components/owner/employee-super-card';
+import { EmployeeStpCard } from '@/modules/stp';
 import { StaffPricesCard } from '@/systems/bookings/components/owner/staff-prices-card';
 import { myStaff, useBookingSettings, useBookingStaff } from '@/systems/bookings/data/bookings';
+import { EmployeeLeaveCard } from '@/components/leave/employee-leave-card';
 
 // NexGain Bookings adds "Bookings": the services they do and their own prices.
 const TABS = ['Details', 'Bookings', 'Pay & Payroll', 'Qualifications', 'Documents', 'Availability', 'Job Notes'] as const;
@@ -341,6 +343,11 @@ function PayTab({ employee }: { employee: Employee }) {
           were paid at.
         </Text>
       </Card>
+
+      {/* Annual and sick leave (not for contractors). */}
+      <EmployeeLeaveCard employee={employee} />
+      {/* Single Touch Payroll details (Australia only; not for contractors). */}
+      <EmployeeStpCard employee={employee} />
 
       <Card title="Tax" icon={OwnerIcons.percent}>
         {isContractor(employee) ? (

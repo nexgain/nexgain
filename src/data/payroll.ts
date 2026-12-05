@@ -13,6 +13,8 @@ import {
 import { clockStore, type ClockSession } from '@/data/clock-records';
 import { formatShortDate } from '@/data/employee-roster';
 import { employeesStore, getsSuper, isContractor, overtimeRateOf, type Employee, type PayType } from '@/data/employees';
+import type { ExtraLine, PayExtras } from '@/data/leave/rules';
+import { extrasForPay, payslipExtrasStore, savePayRunExtras } from '@/data/leave/store';
 import { payRunsStore } from '@/data/pay-runs';
 import { paySchedule, schedulePeriods } from '@/data/pay-schedule';
 import { createStore } from '@/data/store';
@@ -21,6 +23,9 @@ import { newId, warnSaveFailed } from '@/lib/ids';
 import { taxOnPay, taxSetupFor } from '@/data/tax';
 import { ukFrequencyOf, ukPayLine, ukSalaryPay } from '@/data/uk/pay-line';
 import { supabase } from '@/lib/supabase';
+import { withholdingOf } from '@/modules/stp/store';
+
+const dateKeyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** United Kingdom businesses use UK payroll (src/data/uk): PAYE tax codes and National Insurance. */
 const isUk = (business: { country?: string | null } | null | undefined) => business?.country === 'GB';
@@ -84,6 +89,14 @@ export type PayLine = {
   ukTaxPeriod?: string | null;
   /** UK businesses only: why this person can't be paid yet (e.g. a Scottish taxpayer or an unsupported tax code). */
   ukProblem?: string | null;
+  /**
+   * Weekend, public holiday and leave pay, and the leave earned (Leave & Pay
+   * Rates, src/data/leave). Only once the owner has saved those settings;
+   * null otherwise, and the pay is exactly as before.
+   */
+  extras?: PayExtras | null;
+  /** The extra pay lines to show (from extras, or what an approved payslip saved). */
+  extraLines?: ExtraLine[];
 };
 
 export type PayTotals = {
@@ -242,6 +255,8 @@ export function calculatePayLine(
   weeks = 1,
   /** The pay period (and pay day), used by UK payroll only. */
   period?: { start: Date; end: Date; payDate?: Date },
+  /** Weekend, public holiday and leave pay (see src/data/leave). null = none, so pay is as before. */
+  extras: PayExtras | null = null,
 ): PayLine {
   const rate = employee.payRate;
   const salaried = employee.payType === 'salary';
@@ -257,21 +272,32 @@ export function calculatePayLine(
   const overtimeRate = salaried ? null : overtimeRateOf(employee);
   const business = businessStore.get();
   // United Kingdom: its own payroll (PAYE tax codes, National Insurance). Every other country is unchanged below.
-  if (isUk(business)) return ukLine(employee, split, status, weeks, period);
-  const ordinaryPay = roundCents(salaried ? (rate / 52) * weeks : ordinaryHours * rate);
-  const overtimePay = roundCents(overtimeHours * (overtimeRate ?? 0));
-  const gross = roundCents(ordinaryPay + overtimePay);
+  if (isUk(business)) return ukLine(employee, split, status, weeks, period, extras);
+  // Hours paid at a weekend / public holiday rate are in their own lines (extras), not here.
+  const ordinaryPay = roundCents(salaried ? (rate / 52) * weeks : (ordinaryHours - (extras?.movedOrdinary ?? 0)) * rate);
+  const overtimePay = roundCents((overtimeHours - (extras?.movedOvertime ?? 0)) * (overtimeRate ?? 0));
+  const gross = roundCents(ordinaryPay + overtimePay + (extras?.amount ?? 0));
   // Worked out from this pay (see data/tax.ts). null when the business's country
   // has no tax brackets and no rate has been entered yet.
   const tax = taxOnPay(
     gross,
     taxSetupFor(business),
-    { contractor: isContractor(employee), claimsTaxFreeThreshold: employee.taxFreeThreshold },
+    // Australia: the TFN declaration answers (residency, no TFN...) and the pay date pick the ATO formula.
+    {
+      contractor: isContractor(employee),
+      claimsTaxFreeThreshold: employee.taxFreeThreshold,
+      ...withholdingOf(employee.id),
+      payDate: period?.payDate ? dateKeyOf(period.payDate) : period?.end ? dateKeyOf(period.end) : undefined,
+    },
     weeks,
   );
   // No super outside Australia (getsSuper checks the business's country).
+  // Paid leave and pay for ordinary hours (incl. weekends) count as ordinary pay for super.
   const qualifyingEarnings = getsSuper(employee, business)
-    ? qualifyingEarningsOf({ ordinaryPay, overtimePay }, superIncludesOf(business))
+    ? qualifyingEarningsOf(
+        { ordinaryPay: ordinaryPay + (extras?.superOrdinary ?? 0), overtimePay: overtimePay + (extras?.superOvertime ?? 0) },
+        superIncludesOf(business),
+      )
     : null;
   return {
     employee,
@@ -288,6 +314,7 @@ export function calculatePayLine(
     qualifyingEarnings,
     super: qualifyingEarnings === null ? null : roundCents(qualifyingEarnings * superRateOf(business)),
     status,
+    ...(extras ? { extras, extraLines: extras.lines } : {}),
   };
 }
 
@@ -297,7 +324,14 @@ export function calculatePayLine(
  * from this tax year's payslips), employee and employer National Insurance,
  * and net = gross - tax - employee NI. No super (UK pensions come later).
  */
-function ukLine(employee: Employee, split: HoursSplit, status: PayStatus, weeks: number, period?: { start: Date; end: Date; payDate?: Date }): PayLine {
+function ukLine(
+  employee: Employee,
+  split: HoursSplit,
+  status: PayStatus,
+  weeks: number,
+  period?: { start: Date; end: Date; payDate?: Date },
+  extras: PayExtras | null = null,
+): PayLine {
   const rate = employee.payRate!;
   const salaried = employee.payType === 'salary';
   const hours = split.total;
@@ -309,10 +343,13 @@ function ukLine(employee: Employee, split: HoursSplit, status: PayStatus, weeks:
   const start = period?.start ?? new Date(end.getFullYear(), end.getMonth(), end.getDate() - Math.round(weeks * 7));
   const schedule = paySchedule().frequency;
   const kind = ukFrequencyOf(start, end, schedule);
-  const ordinaryPay = roundCents(salaried ? ukSalaryPay(rate, kind.frequency, weeks) : ordinaryHours * rate);
-  const overtimePay = roundCents(overtimeHours * (overtimeRate ?? 0));
-  const gross = roundCents(ordinaryPay + overtimePay);
-  const base = { employee, hours, ordinaryHours, overtimeHours, rate, overtimeRate, ordinaryPay, overtimePay, gross, qualifyingEarnings: null, super: null, status };
+  const ordinaryPay = roundCents(salaried ? ukSalaryPay(rate, kind.frequency, weeks) : (ordinaryHours - (extras?.movedOrdinary ?? 0)) * rate);
+  const overtimePay = roundCents((overtimeHours - (extras?.movedOvertime ?? 0)) * (overtimeRate ?? 0));
+  const gross = roundCents(ordinaryPay + overtimePay + (extras?.amount ?? 0));
+  const base = {
+    employee, hours, ordinaryHours, overtimeHours, rate, overtimeRate, ordinaryPay, overtimePay, gross, qualifyingEarnings: null, super: null, status,
+    ...(extras ? { extras, extraLines: extras.lines } : {}),
+  };
   // Contractors invoice and handle their own tax and NI.
   if (isContractor(employee)) return { ...base, tax: 0, net: gross, employeeNi: 0, employerNi: 0, ukTaxCode: null, ukTaxPeriod: null, ukProblem: null };
   const r = ukPayLine({ employee, gross, periodStart: start, periodEnd: end, payDate: period?.payDate, schedule, payslips: payslipsStore.get() });
@@ -365,13 +402,19 @@ function payableLines(
   return employees
     .map((employee) => {
       const payslip = paid.find((p) => p.employeeId === employee.id && p.periodStart === periodId);
-      if (payslip) return lineFromPayslip(employee, payslip);
+      if (payslip) {
+        // Approved: exactly what the payslip saved (and its weekend / leave lines, if any).
+        const saved = payslipExtrasStore.get()[payslip.id];
+        return { ...lineFromPayslip(employee, payslip), ...(saved ? { extraLines: saved.lines } : {}) };
+      }
+      const salaried = employee.payType === 'salary';
       return calculatePayLine(
         employee,
         splitHours(sessions, employee.id, range, rules, now),
         statuses[employee.id] ?? 'Pending',
         weeks,
         { start: range.start, end: range.end },
+        extrasForPay(employee, sessions, range, weeks, salaried ? null : overtimeRateOf(employee), now),
       );
     })
     .filter((l) => l.employee.status !== 'inactive' || l.hours > 0 || l.status !== 'Pending')
@@ -580,7 +623,16 @@ export async function approvePayments(payPeriod: Pick<Period, 'start' | 'end'>, 
     .filter((e) => employeeIds.includes(e.id) && !alreadyPaid.has(e.id) && !isContractor(e))
     // Each employee's current rates and the current overtime rule; the payslip
     // keeps them, so later changes don't affect it.
-    .map((e) => calculatePayLine(e, splitHours(sessions, e.id, period, rules), 'Pending', weeks, { ...period, payDate: fromDayKey(payDate) }))
+    .map((e) =>
+      calculatePayLine(
+        e,
+        splitHours(sessions, e.id, period, rules),
+        'Pending',
+        weeks,
+        { ...period, payDate: fromDayKey(payDate) },
+        extrasForPay(e, sessions, period, weeks, e.payType === 'salary' ? null : overtimeRateOf(e)),
+      ),
+    )
     // No pay rate, or tax can't be worked out yet (no brackets or rate for the country; UK: e.g. a Scottish taxpayer).
     .filter((l) => l.rate !== null && l.gross !== null && l.tax !== null);
   // What each person's super was worked out on, for their super record.
@@ -656,6 +708,15 @@ export async function approvePayments(payPeriod: Pick<Period, 'start' | 'end'>, 
     ...all,
   ]);
   loadSuperPayments().catch(() => {});
+  // Weekend / public holiday / leave lines and leave earned, for each payslip
+  // (only when Leave & Pay Rates are switched on). The pay itself is already
+  // saved above; balances change when the pay run is marked paid.
+  const withExtras = lines
+    .map((l) => ({ line: l, payslip: created.find((p) => p.employeeId === l.employee.id) }))
+    .filter((x): x is { line: PayLine & { extras: PayExtras }; payslip: PayslipRecord } => !!x.line.extras && !!x.payslip)
+    .map((x) => ({ payslipId: x.payslip.id, employeeId: x.line.employee.id, extras: x.line.extras }));
+  const extrasProblem = await savePayRunExtras(run.id, withExtras);
+  if (extrasProblem) console.warn('Leave and weekend pay details were not saved for this pay run:', extrasProblem);
   return run.id;
 }
 

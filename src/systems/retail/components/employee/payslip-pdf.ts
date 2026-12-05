@@ -1,4 +1,6 @@
 // One payslip as a single portrait A4 PDF, laid out like the on-screen payslip.
+import { balancesOf, extraRows, ordinaryHoursShown, overtimeHoursShown, savedExtras } from '@/components/leave/payslip-leave';
+import { daysText, hoursText } from '@/data/leave/rules';
 import { superRateOf, type BusinessProfile } from '@/data/business';
 import { formatShortDate } from '@/data/employee-roster';
 import { formatCurrency as money, formatHrs, type PayslipView } from '@/data/employee-payslips';
@@ -12,11 +14,18 @@ export type PayslipPerson = { name: string; position: string; employeeId: string
 const rateText = (v: PayslipView, rate: number) => (v.salaried ? `${money(rate)}/yr` : `${money(rate)}/hr`);
 
 export function buildPayslipHtml(v: PayslipView, business: BusinessProfile | null, person: PayslipPerson) {
+  // Weekend / public holiday / leave lines and leave balances (only on payslips that have them).
+  const extras = savedExtras(v.id);
+  const balances = balancesOf(extras);
   const earnings = [
-    ['Ordinary Hours', formatHrs(v.ordinaryHours), rateText(v, v.ordinaryRate), money(v.ordinaryPay)],
-    ['Overtime', formatHrs(v.overtimeHours), v.salaried ? '—' : rateText(v, v.overtimeRate), money(v.overtimePay)],
+    ['Ordinary Hours', formatHrs(ordinaryHoursShown(v.ordinaryHours, extras)), rateText(v, v.ordinaryRate), money(v.ordinaryPay)],
+    ['Overtime', formatHrs(overtimeHoursShown(v.overtimeHours, extras)), v.salaried ? '—' : rateText(v, v.overtimeRate), money(v.overtimePay)],
+    ...extraRows(extras).map((r) => [esc(r.label), r.hours, r.rate, money(r.amount)]),
     ['Allowances', '—', '—', money(v.allowances)],
   ];
+  const leaveHtml = balances
+    ? `<div class="card"><h2>Leave balances</h2><table><tr><td>Annual leave</td><td class="num">${hoursText(balances.annual)} (${esc(daysText(balances.annual))})</td></tr><tr><td>Sick &amp; carer’s leave</td><td class="num">${hoursText(balances.sick)} (${esc(daysText(balances.sick))})</td></tr></table><div class="muted">After this pay, once it’s marked as paid.</div></div>`
+    : '';
   // United Kingdom: PAYE income tax and employee National Insurance on separate lines.
   const uk = isUkBusiness(business);
   const ukTax = `Income tax (PAYE${v.record.taxCode ? `, ${esc(v.record.taxCode)}` : ''}${v.record.taxPeriod ? ` ${esc(v.record.taxPeriod)}` : ''})`;
@@ -127,6 +136,7 @@ export function buildPayslipHtml(v: PayslipView, business: BusinessProfile | nul
       <div class="note">${uk ? esc(UK_TAX_NOTE) : TAX_ESTIMATE_NOTE}${businessUsesSuper(business) ? ' Superannuation is paid by your employer on top of your pay. It is not taken out of your net pay.' : ''}</div>
     </div>
 
+    ${leaveHtml}
     <div class="net"><div class="label">Net Pay</div><div class="value">${money(v.net)}</div></div>
   </body></html>`;
 }

@@ -15,7 +15,9 @@ import { sessionStorage as phoneStorage } from '@/lib/session-storage';
 import { supabase } from '@/lib/supabase';
 
 import { rosterReply, type RosterProposal } from '../../supabase/functions/_shared/ai/roster';
-import type { ResultCard } from '../../supabase/functions/_shared/ai/types';
+import type { ActionCard, ResultCard } from '../../supabase/functions/_shared/ai/types';
+
+export type { ActionCard };
 
 /** How many previous chats are kept on the phone (oldest are dropped). */
 const MAX_SAVED_CHATS = 30;
@@ -31,6 +33,10 @@ export type ChatMessage = {
   roster?: RosterProposal;
   /** The roster was confirmed (or cancelled), so the pick-list is done. */
   rosterDone?: boolean;
+  /** NexGain Hospitality: changes waiting for the owner's Yes / No (nothing is saved until Yes). */
+  actions?: ActionCard[];
+  /** Which of those were answered: Yes (saved) or No. */
+  actionsDone?: Record<string, 'yes' | 'no'>;
 };
 
 export type Chat = {
@@ -113,7 +119,7 @@ function addAnswer(answer: ChatMessage, history?: unknown[]) {
   persist();
 }
 
-type AssistantReply = { reply: string; cards: ResultCard[]; newMessages: unknown[] };
+type AssistantReply = { reply: string; cards: ResultCard[]; actions?: ActionCard[]; newMessages: unknown[] };
 
 /** Adds the owner's message to the open chat and shows "Looking into it…". False if busy. */
 function addQuestion(text: string) {
@@ -154,7 +160,10 @@ export async function askAssistant(question: string) {
     });
     return;
   }
-  addAnswer({ id: newId(), role: 'assistant', text: data.reply, cards: data.cards ?? [] }, [...history, ...(data.newMessages ?? [])]);
+  addAnswer(
+    { id: newId(), role: 'assistant', text: data.reply, cards: data.cards ?? [], ...(data.actions?.length ? { actions: data.actions } : {}) },
+    [...history, ...(data.newMessages ?? [])],
+  );
 }
 
 /** "Roster staff" on a job card: shows who can be rostered on that job (no AI involved). */
@@ -195,6 +204,23 @@ export function confirmRoster(messageId: string, employeeIds: string[] | null) {
     text: `Done! ${who} ${result.names.length === 1 ? 'is' : 'are'} now rostered on ${proposal.jobLabel}, ${proposal.when}. ${result.names.length === 1 ? 'They' : 'Each of them'} will get a "New shift assigned" notification, and the job now shows as Assigned.`,
     cards: [],
   });
+}
+
+/**
+ * The owner answered a change card (Yes = saved by the app, No = nothing
+ * saved): the card is marked done and the result is added to the chat.
+ */
+export function answerAction(messageId: string, actionId: string, answer: 'yes' | 'no', resultText: string) {
+  const message = aiChatStore.get().current.messages.find((m) => m.id === messageId);
+  if (!message || message.actionsDone?.[actionId]) return;
+  aiChatStore.set((s) => ({
+    ...s,
+    current: {
+      ...s.current,
+      messages: s.current.messages.map((m) => (m.id === messageId ? { ...m, actionsDone: { ...(m.actionsDone ?? {}), [actionId]: answer } } : m)),
+    },
+  }));
+  addAnswer({ id: newId(), role: 'assistant', text: resultText, cards: [] });
 }
 
 /** Asks the last question again after it failed. */

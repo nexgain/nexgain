@@ -6,6 +6,7 @@ import { InviteCodeCard } from '@/components/owner/employee-ui';
 import { ActionRow, Card, OwnerIcons, OwnerScreen, PageHeader } from '@/components/owner/ui';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { useJobs } from '@/data/jobs';
@@ -13,11 +14,14 @@ import { reminderProblems, useReminders } from '@/data/reminders';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
+import { DeleteAccountButton } from '@/components/account/delete-account';
 
 // Owner screens that don't fit in the tab bar.
 export default function OwnerMoreScreen() {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  // Contractors whose licence or insurance has expired or expires within 30 days.
+  const contractorAlerts = useContractorAlerts();
   const cantSend = reminderProblems(useJobs(), useReminders()).length;
   // Super: Australian businesses only.
   const usesSuper = businessUsesSuper(useBusiness());
@@ -74,6 +78,12 @@ export default function OwnerMoreScreen() {
             onPress={() => router.navigate('/employees' as Href)}
             showDivider
           />
+          <ActionRow
+            icon={{ ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' }}
+            label={contractorAlerts > 0 ? `Contractors (${contractorAlerts} licence or insurance alert${contractorAlerts === 1 ? '' : 's'})` : 'Contractors'}
+            onPress={() => router.navigate('/contractors' as Href)}
+            showDivider
+          />
           {usesGst && (
             <ActionRow icon={OwnerIcons.receipt} label="GST" onPress={() => router.navigate('/gst')} showDivider />
           )}
@@ -115,6 +125,8 @@ export default function OwnerMoreScreen() {
           }}
         />
       </Card>
+      {/* Permanently deletes this account (asks twice first). */}
+      <DeleteAccountButton audience="owner" />
     </OwnerScreen>
   );
 }

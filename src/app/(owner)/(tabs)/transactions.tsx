@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
-import { router, useIsHospitality } from '@/lib/nav';
+import { router, useIsVenue } from '@/lib/nav';
+import { useCategoryLabel } from '@/systems/leisure/data/labels';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SwitchRow } from '@/components/owner/form';
@@ -37,7 +38,9 @@ const PREVIEW = 5;
 export default function TransactionsScreen() {
   const feed = useMoneyFeed();
   // Hospitality has no jobs: no "Link expenses to jobs" setting.
-  const hospitality = useIsHospitality();
+  // Venues (Hospitality and Entertainment & Leisure): money in is matched to recorded sales.
+  const hospitality = useIsVenue();
+  const label = useCategoryLabel();
   const { accounts, transactions: txns, connected, preview } = feed;
   const typedExpenses = useExpenses();
   // The sample preview shows the sample bank only.
@@ -321,7 +324,7 @@ export default function TransactionsScreen() {
           return (
             <Card
               key={s.category}
-              title={s.category}
+              title={label(s.category)}
               icon={categoryIcon(s.category)}
               right={<Text style={styles.sectionTotal}>{signedMoney(s.total)}</Text>}>
               <Text style={styles.muted}>

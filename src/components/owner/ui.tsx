@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { type Href } from 'expo-router';
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { router } from '@/lib/nav';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -73,9 +74,9 @@ export function OwnerScreen({
   const desktop = useIsDesktop();
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
+      <KeyboardAwareScrollView ref={scrollRef} contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
         {children}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }
@@ -207,6 +208,10 @@ export function StatCard({
   value,
   change,
   changeLabel = 'vs last week',
+  detail,
+  onPress,
+  badge,
+  accessibilityLabel,
 }: {
   icon: IconName;
   label: string;
@@ -214,10 +219,17 @@ export function StatCard({
   /** e.g. "+4.2%". null shows "—" until there's data to compare. */
   change?: string | null;
   changeLabel?: string;
+  /** A second line instead of the change, e.g. "2 on the way". */
+  detail?: string;
+  /** Tapping the tile opens a page. */
+  onPress?: () => void;
+  /** A small red number in the corner (e.g. unpaid invoices). Hidden when 0 or missing. */
+  badge?: number;
+  accessibilityLabel?: string;
 }) {
   const desktop = useIsDesktop();
-  return (
-    <View style={[styles.card, desktop && styles.cardDesktop, styles.statCard]}>
+  const content = (
+    <>
       <View style={styles.statTop}>
         <Text style={styles.statLabel} numberOfLines={2}>
           {label}
@@ -227,10 +239,31 @@ export function StatCard({
       <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
         {value}
       </Text>
-      <Text style={styles.statChange}>
-        {change ?? '—'} {changeLabel}
-      </Text>
-    </View>
+      {detail !== undefined ? (
+        <Text style={styles.statDetail} numberOfLines={1}>
+          {detail}
+        </Text>
+      ) : (
+        <Text style={styles.statChange}>
+          {change ?? '—'} {changeLabel}
+        </Text>
+      )}
+      {badge ? (
+        <View style={styles.statBadge}>
+          <Text style={styles.statBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+        </View>
+      ) : null}
+    </>
+  );
+  if (!onPress) return <View style={[styles.card, desktop && styles.cardDesktop, styles.statCard]}>{content}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [styles.card, desktop && styles.cardDesktop, styles.statCard, pressed && styles.statPressed]}>
+      {content}
+    </Pressable>
   );
 }
 
@@ -590,6 +623,28 @@ const styles = StyleSheet.create({
     color: C.textSecondary,
     fontSize: 12,
   },
+  statDetail: {
+    color: C.text,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  statPressed: { opacity: 0.7 },
+  statBadge: {
+    position: 'absolute',
+    // Over the corner of the tile's icon (inside the tile, so no phone clips it).
+    top: 6,
+    right: 6,
+    minWidth: 24,
+    height: 24,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.danger,
+    borderWidth: 2,
+    borderColor: C.surface,
+  },
+  statBadgeText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   tabScroll: {
     flexGrow: 0,
   },

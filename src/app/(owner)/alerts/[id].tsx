@@ -60,10 +60,12 @@ export default function OwnerNotificationDetail() {
     ? () => router.navigate({ pathname: '/team-invoice/[id]', params: { id: n.relatedId! } })
     : undefined;
 
-  // NexGain Hospitality's overdue invoices open the invoice (and its "Send reminder email" button).
+  // NexGain Hospitality's (and Entertainment & Leisure's) overdue invoices open the
+  // invoice (and its "Send reminder email" button). The link is kept inside the
+  // business's own system (/hospitality or /leisure) by src/lib/nav.ts.
   const openHospitalityInvoice = (remind: boolean) =>
     n.relatedDocId
-      ? () => router.navigate({ pathname: '/hospitality/invoice/[id]', params: { id: n.relatedDocId!, ...(remind ? { remind: '1' } : {}) } })
+      ? () => router.navigate({ pathname: '/invoice/[id]' as never, params: { id: n.relatedDocId!, ...(remind ? { remind: '1' } : {}) } })
       : undefined;
 
   const actions: DetailAction[] = typeInfo(n).actions.map((label) => ({

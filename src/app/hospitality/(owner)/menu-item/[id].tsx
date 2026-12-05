@@ -8,7 +8,9 @@ import { DateField, FieldButton, FormField, OptionSheet, SwitchRow, TextField } 
 import { Button, Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { formatMoney } from '@/data/payroll';
+import { MenuItemIngredients } from '@/systems/hospitality/components/owner/menu-item-ingredients';
 import { MenuPhoto, PhotoSheet, profitText, type PhotoChoice } from '@/systems/hospitality/components/owner/menu-ui';
+import { linkIngredient } from '@/systems/hospitality/data/ordering';
 import {
   deleteItem,
   removeMenuPhoto,
@@ -37,6 +39,7 @@ const fromKey = (key: string | null, fallback: Date) => {
 // Add or edit one menu item: name, category, sell price, optional cost to
 // make (shows the profit and margin), photo, description, on sale / hidden,
 // and specials with start and end dates. /hospitality/menu-item/new adds one.
+// Restaurants and cafes also see its Ingredients (to order them from suppliers).
 export default function MenuItemScreen() {
   const { id, category } = useLocalSearchParams<{ id: string; category?: string }>();
   const loaded = useHospitalityLoaded();
@@ -87,6 +90,8 @@ function ItemForm({ initial, categories }: { initial: MenuItemDraft; categories:
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Photos uploaded on this screen but not saved (removed again if they're replaced or the item isn't saved).
   const [uploaded, setUploaded] = useState<string[]>([]);
+  // A new item's ingredients, linked once it's saved.
+  const [pendingIngredients, setPendingIngredients] = useState<string[]>([]);
 
   const price = parseMoney(priceText);
   const cost = parseMoney(costText);
@@ -139,7 +144,9 @@ function ItemForm({ initial, categories }: { initial: MenuItemDraft; categories:
     setBusy(true);
     setError(null);
     try {
-      await saveItem(full);
+      const saved = await saveItem(full);
+      // A new item: its ingredients are linked now it has been saved.
+      for (const ingredientId of pendingIngredients) await linkIngredient(saved.id, ingredientId);
       // The old photo (replaced or removed) and any other unused uploads.
       if (initial.photoPath && initial.photoPath !== full.photoPath) removeMenuPhoto(initial.photoPath);
       uploaded.filter((p) => p !== full.photoPath).forEach(removeMenuPhoto);
@@ -244,6 +251,8 @@ function ItemForm({ initial, categories }: { initial: MenuItemDraft; categories:
           </View>
         )}
       </Card>
+
+      <MenuItemIngredients menuItemId={initial.id ?? null} pending={pendingIngredients} onPendingChange={setPendingIngredients} />
 
       {error && (
         <Text accessibilityRole="alert" style={styles.error}>

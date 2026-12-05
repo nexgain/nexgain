@@ -39,12 +39,14 @@ const money = (l: ReturnType<typeof calculatePayLine>) => ({
 });
 
 describe('Australia (unchanged)', () => {
+  // Tax: from the STP work (approved), Australian pay uses the ATO's PAYG withholding
+  // formulas (Schedule 1, whole dollars) instead of the yearly-bracket estimate.
   it('hourly, a week of 38 + 2 overtime hours at $30', () => {
     businessStore.set({ id: 'b1', country: 'AU' } as BusinessProfile);
     expect(money(calculatePayLine(person(), fortyHours, 'Pending', 1))).toEqual({
       gross: 1230,
-      tax: 211.29,
-      net: 1018.71,
+      tax: 217,
+      net: 1013,
       super: 136.8,
       ordinaryPay: 1140,
       overtimePay: 90,
@@ -54,7 +56,7 @@ describe('Australia (unchanged)', () => {
   it('salary $78,000, a fortnight, no tax-free threshold', () => {
     businessStore.set({ id: 'b1', country: 'AU' } as BusinessProfile);
     const line = calculatePayLine(person({ payType: 'salary', employmentType: 'Salary', payRate: 78_000, taxFreeThreshold: false }), fortyHours, 'Pending', 2);
-    expect(money(line)).toEqual({ gross: 3000, tax: 700.38, net: 2299.62, super: 360, ordinaryPay: 3000, overtimePay: 0 });
+    expect(money(line)).toEqual({ gross: 3000, tax: 830, net: 2170, super: 360, ordinaryPay: 3000, overtimePay: 0 });
   });
 
   it('keeps "Super", its brackets and the tax note', () => {

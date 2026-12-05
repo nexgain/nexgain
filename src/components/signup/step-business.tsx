@@ -10,8 +10,9 @@ import type { SystemType } from '@/data/systems';
 import { BookingTypePicker } from '@/systems/bookings/components/signup/booking-type-picker';
 import { RetailTypePicker } from '@/systems/retail/components/signup/retail-type-picker';
 import { HospitalityTypePicker } from '@/systems/hospitality/components/signup/hospitality-type-picker';
+import { LeisureTypePicker } from '@/systems/leisure/components/signup/leisure-type-picker';
 
-/** The four NexGain systems, chosen before the industry (see src/data/systems.ts). */
+/** The five NexGain systems, chosen before the industry (see src/data/systems.ts). */
 const SYSTEMS: { id: SystemType; title: string; subtitle: string; icon: IconName }[] = [
   {
     id: 'service',
@@ -36,6 +37,12 @@ const SYSTEMS: { id: SystemType; title: string; subtitle: string; icon: IconName
     title: 'Hospitality / Food & Drink',
     subtitle: 'Cafes, restaurants, bars, bakeries, takeaways and other food businesses.',
     icon: { ios: 'cup.and.saucer.fill', android: 'local_cafe', web: 'local_cafe' },
+  },
+  {
+    id: 'leisure',
+    title: 'Entertainment & Leisure',
+    subtitle: 'Bowling, arcades, golf, escape rooms, trampoline parks, cinemas, clubs and other venues.',
+    icon: { ios: 'ticket.fill', android: 'attractions', web: 'attractions' },
   },
 ];
 
@@ -63,6 +70,10 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
         ? data.retailType
           ? 'Type your type of shop.'
           : 'Choose your type of business.'
+        : data.systemType === 'leisure'
+        ? data.leisureType
+          ? 'Type your type of venue.'
+          : 'Choose your type of venue.'
         : data.systemType === 'hospitality'
         ? data.hospitalityType
           ? 'Type your type of business.'
@@ -163,7 +174,7 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
                 key={system.id}
                 onPress={() =>
                   // Switching clears the industry: each choice has its own list.
-                  selected ? undefined : update({ systemType: system.id, industry: null, industryText: '', bookingTypes: [], retailType: null, hospitalityType: null })
+                  selected ? undefined : update({ systemType: system.id, industry: null, industryText: '', bookingTypes: [], retailType: null, hospitalityType: null, leisureType: null })
                 }
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
@@ -193,6 +204,10 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
 
       {data.systemType === 'hospitality' && (
         <HospitalityTypePicker data={data} update={update} hasError={tried && !!errors.industry} error={tried && errors.industry} />
+      )}
+
+      {data.systemType === 'leisure' && (
+        <LeisureTypePicker data={data} update={update} hasError={tried && !!errors.industry} error={tried && errors.industry} />
       )}
 
       {data.systemType === 'service' && (

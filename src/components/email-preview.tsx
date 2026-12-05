@@ -90,7 +90,7 @@ function EmailPreview({ request }: { request: EmailPreviewRequest }) {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <View style={styles.header}>
           <Pressable
             onPress={() => request.finish('not_sent')}

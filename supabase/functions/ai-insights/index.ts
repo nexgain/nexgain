@@ -15,6 +15,10 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import { adminDb, CORS, env, ownerBusinessId, reply } from '../_shared/connections.ts';
 import { bookingInsights, type BookingRow } from '../_shared/ai/booking-insights.ts';
+import { HOSPITALITY_CHECKS, hospitalityInsights } from '../_shared/ai/hospitality.ts';
+import { loadHospitalityData } from '../_shared/ai/hospitality-data.ts';
+import { LEISURE_CHECKS, leisureInsights } from '../_shared/ai/leisure.ts';
+import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
 import { runHealthCheck } from '../_shared/ai/insights.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { retailInsights } from '../_shared/ai/retail-insights.ts';
@@ -65,18 +69,7 @@ async function retailChecks(db: SupabaseClient, businessId: string): Promise<Ins
  * in the app, and overdue invoices get their own notification each morning
  * (see 20261129000000_hospitality_invoices.sql).
  */
-const HOSPITALITY_CHECKS = new Set([
-  'overdue_invoices',
-  'super_overdue',
-  'qualification_expiring',
-  'schedule_clash',
-  'staff_overbooked',
-  'product_price_increase',
-  'same_item_costs_more',
-  'supplier_costs_more',
-  'recurring_costs',
-  'unusual_spending',
-]);
+// (The list lives in _shared/ai/hospitality.ts, so the AI chat uses the same one.)
 
 /** Checks one business and brings its ai_insights rows up to date. Returns how many it found. */
 async function checkBusiness(db: SupabaseClient, businessId: string, ownerId: string | null) {
@@ -84,8 +77,21 @@ async function checkBusiness(db: SupabaseClient, businessId: string, ownerId: st
   if (!snapshot) return 0;
   const { data: system } = await db.from('businesses').select('system_type').eq('id', businessId).maybeSingle();
   const hospitality = system?.system_type === 'hospitality';
-  const serviceChecks = runHealthCheck(snapshot).filter((i) => !hospitality || HOSPITALITY_CHECKS.has(i.check));
-  const found = [...serviceChecks, ...(await bookingChecks(db, businessId)), ...(await retailChecks(db, businessId))];
+  const leisure = system?.system_type === 'leisure';
+  const serviceChecks = runHealthCheck(snapshot).filter(
+    (i) => (!hospitality || HOSPITALITY_CHECKS.has(i.check)) && (!leisure || LEISURE_CHECKS.has(i.check)),
+  );
+  // Leisure venues: quiet days with high wages, best / worst sales types, spend per guest, holidays coming up.
+  const leisureData = leisure ? await loadLeisureData(db, businessId, snapshot) : null;
+  // Cafes and restaurants: supplier price rises, spending vs sales, best / slow sellers, margin and wages.
+  const hospitalityData = hospitality ? await loadHospitalityData(db, businessId, snapshot) : null;
+  const found = [
+    ...serviceChecks,
+    ...(await bookingChecks(db, businessId)),
+    ...(await retailChecks(db, businessId)),
+    ...(hospitalityData ? hospitalityInsights(hospitalityData, snapshot) : []),
+    ...(leisureData ? leisureInsights(leisureData, snapshot) : []),
+  ];
   const nowIso = new Date().toISOString();
 
   const { data: existingData, error: readError } = await db

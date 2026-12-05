@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
+import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { router } from '@/lib/nav';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -130,7 +131,7 @@ export default function JobReportScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, desktopPage]} keyboardShouldPersistTaps="handled">
         <Card style={styles.summary}>
           <IconBadge name={Icons.work} />
           <View style={styles.flex}>
@@ -231,7 +232,7 @@ export default function JobReportScreen() {
             />
           </Card>
         </Section>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         <Pressable onPress={submit} accessibilityRole="button" style={({ pressed }) => [styles.submit, pressed && styles.pressed]}>

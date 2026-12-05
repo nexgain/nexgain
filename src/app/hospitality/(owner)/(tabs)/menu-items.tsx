@@ -2,19 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { Button, Card, EmptyState, Icon, OwnerScreen, PageHeader, TabRow } from '@/components/owner/ui';
+import { Button, Card, EmptyState, Icon, OwnerScreen, PageHeader } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { router } from '@/lib/nav';
 import { BackLink, MenuIcons, MenuItemRow } from '@/systems/hospitality/components/owner/menu-ui';
 import { setItemActive, useHospitalityLoaded, useMenuCategories, useMenuItems, type MenuItem } from '@/systems/hospitality/data/menu';
+import { useHasOrdering } from '@/systems/hospitality/data/ordering';
 import { dateKey, isSpecialNow } from '@/systems/hospitality/data/sales-stats';
 
-const ALL = 'All';
-const SPECIALS = 'Specials';
+const SPECIALS = 'specials';
 const NO_CATEGORY = 'No category';
+const RIGHT = { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' } as const;
+const DOWN = { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' } as const;
 
-// The Menu tab: every item by category, searchable. Specials running today
-// are shown first. The switch on each item hides it (86'd or seasonal).
+// The Menu tab: the category headings ("Mains (8)"), each with an arrow:
+// tap it to open the category and see its meals, tap again to close it (all
+// start closed). Searching opens the categories with matches. Specials running
+// today are a heading at the top. The switch on each item hides it (86'd or seasonal).
 //
 // Opened from the Dashboard's "Open the menu" button (?from=dashboard), it
 // shows "‹ Dashboard" in the top left, and Android's back button goes back to
@@ -48,10 +52,16 @@ export default function MenuScreen() {
   );
 
   const loaded = useHospitalityLoaded();
+  // Restaurants and cafes: the Ingredients list (to order from suppliers).
+  const ordering = useHasOrdering();
   const categories = [...useMenuCategories()].sort((a, b) => a.sort - b.sort);
   const items = useMenuItems();
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState(ALL);
+  // Opened categories (all start closed).
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggleOpen = (id: string) => setOpened((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id]));
+  // While searching, categories with matches open by themselves.
+  const isOpen = (id: string, count: number) => opened.includes(id) || (!!query.trim() && count > 0);
   const [error, setError] = useState<string | null>(null);
   const today = dateKey(new Date());
 
@@ -65,9 +75,6 @@ export default function MenuScreen() {
     ...(uncategorised.length ? [{ id: 'none', name: NO_CATEGORY, items: uncategorised }] : []),
   ].map((s) => ({ ...s, items: s.items.filter(matches).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)) }));
 
-  const tabs = [ALL, ...(specials.length ? [SPECIALS] : []), ...sections.map((s) => s.name)];
-  const active = tabs.includes(tab) ? tab : ALL;
-  const shown = active === ALL ? sections : sections.filter((s) => s.name === active);
 
   async function toggle(item: MenuItem, on: boolean) {
     setError(null);
@@ -130,8 +137,6 @@ export default function MenuScreen() {
         />
       </View>
 
-      {tabs.length > 1 && <TabRow tabs={tabs} active={active} onChange={setTab} />}
-
       {error && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
@@ -148,36 +153,58 @@ export default function MenuScreen() {
         </Card>
       ) : (
         <>
-          {(active === ALL || active === SPECIALS) && specials.length > 0 && (
-            <Card title="Specials today" icon={MenuIcons.star}>
-              <View>{specials.map(row)}</View>
+          {specials.length > 0 && (
+            <Card>
+              <CategoryHeading name="Specials today" count={specials.length} open={isOpen(SPECIALS, specials.length)} onPress={() => toggleOpen(SPECIALS)} />
+              {isOpen(SPECIALS, specials.length) && <View>{specials.map(row)}</View>}
             </Card>
           )}
-          {active !== SPECIALS &&
-            shown.map((s) =>
-              s.items.length === 0 && q ? null : (
-                <Card key={s.id} title={s.name}>
-                  {s.items.length ? (
+          {sections.map((s) =>
+            s.items.length === 0 && q ? null : (
+              <Card key={s.id}>
+                <CategoryHeading name={s.name} count={s.items.length} open={isOpen(s.id, s.items.length)} onPress={() => toggleOpen(s.id)} />
+                {isOpen(s.id, s.items.length) &&
+                  (s.items.length ? (
                     <View>{s.items.map(row)}</View>
                   ) : (
                     <Text style={styles.muted}>Nothing in this category yet. Tap + to add an item.</Text>
-                  )}
-                </Card>
-              ),
-            )}
-          {q && specials.length === 0 && shown.every((s) => s.items.length === 0) && (
+                  ))}
+              </Card>
+            ),
+          )}
+          {q && specials.length === 0 && sections.every((s) => s.items.length === 0) && (
             <Card>
               <EmptyState icon={MenuIcons.search} message={`Nothing on the menu matches “${query.trim()}”.`} />
             </Card>
           )}
           <Button label="Edit categories" icon={MenuIcons.category} variant="secondary" onPress={() => router.push('/hospitality/menu-categories')} />
+          {ordering && <Button label="Ingredients" icon={MenuIcons.category} variant="secondary" onPress={() => router.push('/hospitality/ingredients')} />}
         </>
       )}
     </OwnerScreen>
   );
 }
 
+/** A category heading: "Mains (8)" with an arrow (right = closed, down = open). Tap to open or close. */
+function CategoryHeading({ name, count, open, onPress }: { name: string; count: number; open: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      accessibilityLabel={`${name}, ${count} item${count === 1 ? '' : 's'}. ${open ? 'Close' : 'Open'}`}
+      style={({ pressed }) => [styles.heading, pressed && styles.pressed]}>
+      <Text style={styles.headingText} numberOfLines={1}>
+        {name} ({count})
+      </Text>
+      <Icon name={open ? DOWN : RIGHT} color={C.textSecondary} size={16} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, minHeight: 48 },
+  headingText: { flex: 1, color: C.text, fontSize: 18, fontWeight: '700' },
   pressed: { opacity: 0.7 },
   loading: { marginTop: Spacing.five },
   addButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accent },

@@ -1,9 +1,11 @@
 // Money in and money out, for the Dashboard, Revenue, Expenses and Analytics.
 //   Revenue  = invoices marked Paid (counted on the day they were paid).
 //   Expenses = approved payroll (gross wages + super, from payslips)
+//              + contractor invoices marked paid (their own "Contractors" category, never wages)
 //              + expenses the owner enters (stored in the "expenses" table).
 // Nothing is copied: revenue and wages are worked out from invoices and payslips.
 import { businessStore } from '@/data/business';
+import type { ContractorInvoice } from '@/data/contractor-invoices';
 import type { Employee } from '@/data/employees';
 import { employeeFullName } from '@/data/employees';
 import { docTotals, type SalesDoc } from '@/data/invoices';
@@ -13,6 +15,9 @@ import { createStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 
 export const WAGES_CATEGORY = 'Wages & super';
+
+/** Contractor invoices the owner has paid: kept apart from wages. */
+export const CONTRACTORS_CATEGORY = 'Contractors';
 
 export const EXPENSE_CATEGORIES = [
   'Fuel',
@@ -36,7 +41,23 @@ export type Expense = {
   category: string;
   description: string;
   receiptPath: string | null;
+  // NexGain Hospitality's Expenses page fills these in (the other systems leave them out).
+  /** Who was paid. */
+  payee?: string;
+  paymentMethod?: ExpensePaymentMethod | null;
+  /** The GST part, recorded separately (null = not recorded). */
+  gst?: number | null;
+  /** Where it came from. */
+  source?: ExpenseSource;
+  /** NexGain Hospitality: the supplier it was paid to. */
+  supplierId?: string | null;
+  /** The bank transaction it is (once the bank feed is connected): never counted twice. */
+  transactionId?: string | null;
 };
+
+export type ExpensePaymentMethod = 'card' | 'bank_transfer' | 'cash' | 'invoice';
+/** manual = typed in; invoice / supplier_order = a supplier invoice marked paid; bank = from the bank feed; payroll = wages. */
+export type ExpenseSource = 'manual' | 'invoice' | 'supplier_order' | 'bank' | 'payroll';
 
 /** One line on the Revenue or Expenses page. */
 export type MoneyEntry = {
@@ -46,8 +67,8 @@ export type MoneyEntry = {
   title: string;
   subtitle: string;
   category: string;
-  /** 'booking' = a NexGain Bookings appointment (System 2 only). 'sale' = stock sold (NexGain Retail only). */
-  source: 'invoice' | 'payroll' | 'expense' | 'booking' | 'sale';
+  /** 'booking' = a NexGain Bookings appointment (System 2 only). 'sale' = stock sold (NexGain Retail only). 'contractor' = a paid contractor invoice (docId is the invoice). */
+  source: 'invoice' | 'payroll' | 'expense' | 'booking' | 'sale' | 'contractor';
   /** The invoice (revenue) or expense this came from, to open it. */
   docId?: string;
   /** The booking this came from (NexGain Bookings), to open it. */
@@ -112,8 +133,26 @@ export function revenueEntries(docs: SalesDoc[]): MoneyEntry[] {
 // Expenses: payroll + entered expenses
 // ---------------------------------------------------------------------------
 
-export function expenseEntries(expenses: Expense[], payslips: PayslipRecord[], employees: Employee[]): MoneyEntry[] {
+export function expenseEntries(
+  expenses: Expense[],
+  payslips: PayslipRecord[],
+  employees: Employee[],
+  contractorInvoices: ContractorInvoice[] = [],
+): MoneyEntry[] {
   const names = new Map(employees.map((e) => [e.id, employeeFullName(e)]));
+  // Contractors are paid by invoice only: counted on the day the owner marked it paid.
+  const contractors: MoneyEntry[] = contractorInvoices
+    .filter((i) => i.status === 'paid' && i.paidAt)
+    .map((i) => ({
+      id: `contractor-invoice-${i.id}`,
+      date: new Date(i.paidAt!),
+      amount: i.total,
+      title: `Contractor – ${names.get(i.employeeId) ?? i.sentDetails?.name ?? 'Former contractor'}`,
+      subtitle: `Invoice ${i.number}`,
+      category: CONTRACTORS_CATEGORY,
+      source: 'contractor',
+      docId: i.id,
+    }));
   const wages: MoneyEntry[] = payslips.map((p) => ({
     id: `payslip-${p.id}`,
     date: p.paidAt ? new Date(p.paidAt) : fromDateKey(p.payDate ?? p.periodEnd),
@@ -133,7 +172,7 @@ export function expenseEntries(expenses: Expense[], payslips: PayslipRecord[], e
     source: 'expense',
     expense: e,
   }));
-  return [...wages, ...entered].sort((a, b) => b.date.getTime() - a.date.getTime());
+  return [...wages, ...contractors, ...entered].sort((a, b) => b.date.getTime() - a.date.getTime());
 }
 
 /** Totals per category, biggest first. */
@@ -152,6 +191,12 @@ type ExpenseRow = {
   category: string;
   description: string;
   receipt_path: string | null;
+  payee?: string | null;
+  payment_method?: ExpensePaymentMethod | null;
+  gst?: number | string | null;
+  source?: ExpenseSource | null;
+  supplier_id?: string | null;
+  transaction_id?: string | null;
 };
 
 const fromRow = (r: ExpenseRow): Expense => ({
@@ -161,6 +206,12 @@ const fromRow = (r: ExpenseRow): Expense => ({
   category: r.category,
   description: r.description,
   receiptPath: r.receipt_path,
+  payee: r.payee ?? '',
+  paymentMethod: r.payment_method ?? null,
+  gst: r.gst === null || r.gst === undefined ? null : Number(r.gst),
+  source: r.source ?? 'manual',
+  supplierId: r.supplier_id ?? null,
+  transactionId: r.transaction_id ?? null,
 });
 
 export const expensesStore = createStore<Expense[]>([]);
@@ -170,7 +221,8 @@ export function useExpenses() {
 }
 
 export async function loadExpenses() {
-  const { data, error } = await supabase.from('expenses').select('id, date, amount, category, description, receipt_path').order('date', { ascending: false });
+  // Every column ('*'): the hospitality details come too, and it still works before they exist.
+  const { data, error } = await supabase.from('expenses').select('*').order('date', { ascending: false });
   if (error) throw error;
   expensesStore.set((data as ExpenseRow[]).map(fromRow));
 }
@@ -205,12 +257,19 @@ export async function saveExpense(input: ExpenseInput, existing?: Expense) {
     category: input.category,
     description: input.description.trim(),
     receipt_path: receiptPath,
+    // Only when given (NexGain Hospitality's Expenses page): the other systems never send these.
+    ...(input.payee !== undefined ? { payee: input.payee.trim().slice(0, 120) } : {}),
+    ...(input.paymentMethod !== undefined ? { payment_method: input.paymentMethod } : {}),
+    ...(input.gst !== undefined ? { gst: input.gst === null ? null : Math.round(input.gst * 100) / 100 } : {}),
+    ...(input.source !== undefined ? { source: input.source } : {}),
+    ...(input.supplierId !== undefined ? { supplier_id: input.supplierId } : {}),
+    ...(input.transactionId !== undefined ? { transaction_id: input.transactionId } : {}),
     updated_at: new Date().toISOString(),
   };
   const query = existing
     ? supabase.from('expenses').update(cols).eq('id', existing.id)
     : supabase.from('expenses').insert(cols);
-  const { data, error } = await query.select('id, date, amount, category, description, receipt_path').single<ExpenseRow>();
+  const { data, error } = await query.select('*').single<ExpenseRow>();
   if (error) {
     if (input.receipt && receiptPath) supabase.storage.from('business-files').remove([receiptPath]).catch(() => {});
     throw error;

@@ -137,6 +137,16 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
 
       {contractor && (
         <>
+          <Field label="Business name" optional hint="Your business or trading name, if you have one. Shown on your invoices.">
+            <Input
+              value={data.businessName}
+              onChangeText={(businessName) => update({ businessName })}
+              placeholder="e.g. Smith Electrical Pty Ltd"
+              autoCapitalize="words"
+              accessibilityLabel="Business name"
+              icon={{ ios: 'building.2', android: 'business', web: 'business' }}
+            />
+          </Field>
           <Field label="ABN" error={tried && errors.abn} hint="Your Australian Business Number, shown on your invoices.">
             <Input
               value={data.abn}

@@ -17,7 +17,7 @@ import {
 } from '@/data/invoices';
 import { formatMoney } from '@/data/payroll';
 import { fromDateKey } from '@/data/shifts';
-import { systemOf } from '@/data/systems';
+import { isVenueSystem, systemOf } from '@/data/systems';
 import { openEmailDraft, type EmailResult } from '@/lib/email';
 
 function escape(text: string) {
@@ -66,7 +66,8 @@ export function buildDocHtml(doc: SalesDoc, payment: BusinessPayment, { receipt 
   const business = businessStore.get();
   // NexGain Hospitality invoices: no "Job" box; the customer's business, a deposit and the amount owing.
   // (Everyone else's quotes and invoices are exactly as before.)
-  const food = systemOf(business) === 'hospitality';
+  // Venues (Hospitality and Entertainment & Leisure): deposits and the customer's business name.
+  const food = isVenueSystem(systemOf(business));
   const deposit = food ? (doc.hospitality?.deposit ?? 0) : 0;
   const depositPaid = food && deposit > 0 && !!doc.hospitality?.depositPaid;
   const owing = Math.round((total - (depositPaid ? deposit : 0)) * 100) / 100;

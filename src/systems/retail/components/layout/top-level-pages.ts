@@ -18,6 +18,7 @@ const TOP_LEVEL = new Set([
   '/retail/ai-assistant',
   '/retail/roster',
   '/retail/employees',
+  '/retail/contractors',
   '/retail/super',
   '/retail/gst',
   '/retail/contractor-invoices',

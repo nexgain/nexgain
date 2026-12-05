@@ -9,7 +9,7 @@ import { useEffect } from 'react';
 
 import { businessStore, useBusiness } from '@/data/business';
 import { createStore } from '@/data/store';
-import { systemOf } from '@/data/systems';
+import { isVenueSystem, systemOf } from '@/data/systems';
 import { newId } from '@/lib/ids';
 import { supabase } from '@/lib/supabase';
 import { cleanCategories } from '@/systems/hospitality/constants/hospitality-types';
@@ -34,7 +34,24 @@ export type MenuItem = {
   sort: number;
 };
 
-export type SaleSource = 'sale' | 'day' | 'import';
+/**
+ * Where a sale came from. Every sale lives in the one menu_sales table, so the
+ * Sales tab, Dashboard, Expenses page (profit) and the AI all count it:
+ *   sale / day / import: recorded in the app
+ *   pos:    the card machine / POS (coming)
+ *   stripe: card payments taken through NexGain (coming)
+ *   online: online orders (coming)
+ */
+export type SaleSource = 'sale' | 'day' | 'import' | 'pos' | 'stripe' | 'online';
+
+export const SALE_SOURCE_LABEL: Record<SaleSource, string> = {
+  sale: 'Sale',
+  day: 'End of day',
+  import: 'Imported',
+  pos: 'Card machine',
+  stripe: 'Card payment',
+  online: 'Online order',
+};
 
 export type SaleLine = {
   menuItemId: string | null;
@@ -46,6 +63,9 @@ export type SaleLine = {
   unitCost: number | null;
 };
 
+/** How a sale was paid (NexGain Entertainment & Leisure records it; null when not said). */
+export type SalePayment = 'card' | 'cash' | 'mixed' | 'other';
+
 export type Sale = {
   id: string;
   /** ISO time it was sold. */
@@ -54,10 +74,12 @@ export type Sale = {
   note: string;
   total: number;
   lines: SaleLine[];
-  /** in_person, online, qr_table or pickup_delivery (till / online sales; recorded sales are in person). */
-  channel: string;
-  /** card / cash / other / mixed (till sales), or null. */
-  paymentMethod: string | null;
+  /** How many guests (leisure venues; null when not recorded). */
+  guests?: number | null;
+  /** Card or cash (leisure venues, and till / online sales from Square...; null when not recorded). */
+  payment?: SalePayment | null;
+  /** in_person, online, qr_table or pickup_delivery (till / online sales; missing or in_person = recorded in person). */
+  channel?: string;
 };
 
 export const menuCategoriesStore = createStore<MenuCategory[]>([]);
@@ -103,14 +125,17 @@ const itemFromRow = (r: ItemRow): MenuItem => ({
   sort: r.sort,
 });
 
-type SaleRow = {
+export type SaleRow = {
   id: string;
   sold_at: string;
   source: SaleSource;
   note: string | null;
   total: number | string;
+  /** Added by 20261209000000_leisure.sql (missing before it's run). */
+  guests?: number | null;
+  payment_method?: SalePayment | null;
+  /** Added by the sales imports file (missing before it's run). */
   channel?: string | null;
-  payment_method?: string | null;
   menu_sale_items: {
     menu_item_id: string | null;
     item_name: string;
@@ -121,14 +146,15 @@ type SaleRow = {
   }[];
 };
 
-const saleFromRow = (r: SaleRow): Sale => ({
+export const saleFromRow = (r: SaleRow): Sale => ({
   id: r.id,
   soldAt: r.sold_at,
   source: r.source,
   note: r.note ?? '',
   total: Number(r.total),
+  guests: r.guests === null || r.guests === undefined ? null : Number(r.guests),
+  payment: r.payment_method ?? null,
   channel: r.channel ?? 'in_person',
-  paymentMethod: r.payment_method ?? null,
   lines: (r.menu_sale_items ?? []).map((i) => ({
     menuItemId: i.menu_item_id,
     name: i.item_name,
@@ -139,27 +165,22 @@ const saleFromRow = (r: SaleRow): Sale => ({
   })),
 });
 
-const SALE_COLUMNS = 'id, sold_at, source, note, total, menu_sale_items (menu_item_id, item_name, category_name, quantity, unit_price, unit_cost)';
-
 /** Sales this far back are loaded (enough for this and last financial year). */
 const SALES_DAYS = 800;
+
+/** "*" so the newer columns (guests, payment_method, channel) are read when they exist and nothing breaks before. */
+export const SALE_SELECT = '*, menu_sale_items (menu_item_id, item_name, category_name, quantity, unit_price, unit_cost)';
 
 async function fetchSales(): Promise<Sale[]> {
   const since = new Date(Date.now() - SALES_DAYS * 86_400_000).toISOString();
   const all: Sale[] = [];
-  // channel / payment_method come with the sales-imports database file (left out until it's run).
-  let columns = `${SALE_COLUMNS}, channel, payment_method`;
   for (let from = 0; ; from += 1000) {
-    let { data, error } = await supabase
+    const { data, error } = await supabase
       .from('menu_sales')
-      .select(columns)
+      .select(SALE_SELECT)
       .gte('sold_at', since)
       .order('sold_at', { ascending: false })
       .range(from, from + 999);
-    if (error?.code === '42703' && columns !== SALE_COLUMNS) {
-      columns = SALE_COLUMNS;
-      ({ data, error } = await supabase.from('menu_sales').select(columns).gte('sold_at', since).order('sold_at', { ascending: false }).range(from, from + 999));
-    }
     if (error) throw error;
     all.push(...(data as unknown as SaleRow[]).map(saleFromRow));
     if (!data || data.length < 1000) return all;
@@ -195,11 +216,14 @@ export function clearHospitalityData() {
   photoUrls.clear();
 }
 
-/** Hospitality owner screens: loads the menu and sales (only for hospitality businesses). */
+/**
+ * Hospitality and Entertainment & Leisure owner screens: loads the menu (a
+ * leisure venue's sales types) and sales. Only for those two systems.
+ */
 export function useHospitalitySync() {
   const business = useBusiness();
   const businessId = business?.id ?? null;
-  const hospitality = systemOf(business) === 'hospitality';
+  const hospitality = isVenueSystem(systemOf(business));
   useEffect(() => {
     if (!businessId || !hospitality) return;
     loadHospitalityData().catch(() => hospitalityLoadedStore.set(true));
@@ -424,7 +448,7 @@ export async function recordSale(entries: SaleEntry[], options: { soldAt?: Date;
   }
   const { data: saved, error: readError } = await supabase
     .from('menu_sales')
-    .select('id, sold_at, source, note, total, menu_sale_items (menu_item_id, item_name, category_name, quantity, unit_price, unit_cost)')
+    .select(SALE_SELECT)
     .eq('id', sale.id)
     .single();
   if (readError) throw readError;

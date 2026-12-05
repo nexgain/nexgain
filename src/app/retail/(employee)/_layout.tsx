@@ -51,6 +51,9 @@ export default function EmployeeLayout() {
           <Stack.Screen name="contractor-invoice/[id]" options={{ title: 'Invoice' }} />
           <Stack.Screen name="qualifications" options={{ title: 'Qualifications', ...menuPage }} />
           <Stack.Screen name="add-qualification" options={{ title: 'Add Qualification' }} />
+          <Stack.Screen name="insurance" options={{ title: 'My Insurance' }} />
+          <Stack.Screen name="my-leave" options={{ title: 'My Leave' }} />
+          <Stack.Screen name="tax-details" options={{ title: 'Tax details' }} />
           <Stack.Screen name="notification/[id]" options={{ title: 'Notification' }} />
         </Stack>
       </EmployeeDesktopShell>

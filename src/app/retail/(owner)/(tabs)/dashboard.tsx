@@ -39,6 +39,7 @@ import {
   useSuppliers,
   type LowStockAlert,
 } from '@/systems/retail/data/stock';
+import { StpBanner } from '@/modules/stp';
 
 /** How many low stock alerts show on Home (the rest: See all). */
 const ALERTS_SHOWN = 5;
@@ -132,6 +133,9 @@ export default function RetailHomeScreen() {
           </Pressable>
         ) : null}
       </View>
+
+      {/* Single Touch Payroll reminders (Australia only). */}
+      <StpBanner />
 
       <TileGrid>
         <Tile

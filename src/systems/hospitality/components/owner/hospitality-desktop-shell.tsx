@@ -4,12 +4,14 @@ import type { Href } from 'expo-router';
 import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell';
 import { useBusiness } from '@/data/business';
 import { useContractorInvoices } from '@/data/contractor-invoices';
+import { useContractorAlerts } from '@/data/contractors';
 import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { useEmployees } from '@/data/employees';
 import { ownerNotifications, useNotifications } from '@/data/notifications';
 import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
+import { useHasOrdering } from '@/systems/hospitality/data/ordering';
 
 /**
  * Hospitality owner menu for the computer layout: the bottom tabs plus
@@ -19,11 +21,15 @@ import { router } from '@/lib/nav';
 export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
+  const contractorAlerts = useContractorAlerts();
   const business = useBusiness();
   const superRecords = useEmployeeSuper();
   const stapledChecks = useEmployees().filter(
     (e) => superStatusOf(e, superRecords.find((r) => r.employeeId === e.id)) === 'Stapled fund check needed',
   ).length;
+
+  // Restaurants and cafes: ordering from suppliers.
+  const ordering = useHasOrdering();
 
   const sections: NavSection[] = [
     {
@@ -40,6 +46,37 @@ export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'cart.fill', android: 'point_of_sale', web: 'point_of_sale' },
           href: '/hospitality/sales',
           match: ['/sales', '/sale/', '/record-sale', '/end-of-day'],
+        },
+        {
+          label: 'AI',
+          icon: { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' },
+          href: '/hospitality/ai',
+          match: ['/ai'],
+        },
+        {
+          label: 'Insights',
+          icon: { ios: 'lightbulb.fill', android: 'lightbulb', web: 'lightbulb' },
+          href: '/hospitality/insights',
+          match: ['/insights'],
+        },
+        {
+          label: 'Expenses',
+          icon: { ios: 'creditcard.fill', android: 'payments', web: 'payments' },
+          href: '/hospitality/expenses' as Href,
+          match: ['/expenses'],
+        },
+        {
+          label: 'Roster',
+          icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
+          href: '/hospitality/roster',
+          match: ['/roster'],
+        },
+        {
+          label: 'Orders',
+          icon: { ios: 'shippingbox.fill', android: 'local_shipping', web: 'local_shipping' },
+          href: '/hospitality/orders',
+          match: ['/orders', '/order/', '/suppliers', '/supplier/', '/ingredients'],
+          hidden: !ordering,
         },
         {
           label: 'Transactions',
@@ -63,6 +100,13 @@ export function HospitalityDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
           href: '/hospitality/employees' as Href,
           match: ['/employees', '/employee/', '/employee-status'],
+        },
+        {
+          label: 'Contractors',
+          icon: { ios: 'person.text.rectangle.fill', android: 'badge', web: 'badge' },
+          href: '/hospitality/contractors' as Href,
+          match: ['/contractors'],
+          badge: contractorAlerts,
         },
         { label: 'GST', icon: { ios: 'doc.text.fill', android: 'receipt_long', web: 'receipt_long' }, href: '/hospitality/gst', match: ['/gst'], hidden: !businessUsesGst(business) },
         {
