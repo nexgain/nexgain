@@ -10,7 +10,7 @@ import * as MailComposer from 'expo-mail-composer';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
-import { INCOME_CATEGORY, TRANSFERS_CATEGORY, type TransactionItem } from '@/data/bank';
+import { INCOME_CATEGORY, type TransactionItem, isMovedMoney } from '@/data/bank';
 import type { BusinessProfile } from '@/data/business';
 import { formatShortDate } from '@/data/employee-roster';
 import { employeeFullName, type Employee } from '@/data/employees';
@@ -80,7 +80,7 @@ export function buildRows(input: ExportInput) {
     return name;
   };
 
-  const periodItems = items.filter((i) => inRange(i.date, range) && i.category !== TRANSFERS_CATEGORY);
+  const periodItems = items.filter((i) => inRange(i.date, range) && !isMovedMoney(i.category));
   const periodPayslips = payslips.filter((p) => inRange(p.paidAt ? new Date(p.paidAt) : fromDateKey(p.payDate ?? p.periodEnd), range));
 
   // Income: from the bank when it's connected (so paid invoices aren't counted twice), otherwise paid invoices.

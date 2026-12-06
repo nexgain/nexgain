@@ -21,6 +21,8 @@
 // (src/systems/hospitality/data/money.ts): card/till payouts are matched to the
 // day's recorded sales, and a payment is only ever linked to an invoice after
 // the owner says yes.
+import { useMemo } from 'react';
+
 import { businessStore, updateBusiness, useBusiness } from '@/data/business';
 import {
   bankSyncListeners,
@@ -28,7 +30,8 @@ import {
   INCOME_CATEGORY,
   isBankConnected,
   setTransactionCategory,
-  TRANSFERS_CATEGORY,
+  isMovedMoney,
+  withPayouts,
   useBankAccounts,
   useBankConnection,
   useBankTransactions,
@@ -44,7 +47,9 @@ import { financeRanges, type FinanceRange } from '@/data/finance';
 import { useJobs, type Job } from '@/data/jobs';
 import { formatMoney } from '@/data/payroll';
 import { useReceipts } from '@/data/receipts';
+import { usePayoutSources } from '@/data/sales-connections';
 import { createStore } from '@/data/store';
+import { useStripeStatus } from '@/data/stripe';
 import { supabase } from '@/lib/supabase';
 import { buildHospitalitySample } from '@/systems/hospitality/data/bank-sample';
 import { infoOf } from '@/systems/hospitality/data/invoice-status';
@@ -180,6 +185,13 @@ export function useMoneyFeed(): MoneyFeed {
   const sales = useSales();
   // Venues (Hospitality and Entertainment & Leisure) match card payouts to their recorded sales.
   const hospitality = business?.systemType === 'hospitality' || business?.systemType === 'leisure';
+  // Payouts from a connected till / online shop / Stripe: their sales are
+  // already counted as income, so the payout isn't counted again.
+  const stripeStatus = useStripeStatus();
+  const payoutSources = usePayoutSources(business?.systemType === 'bookings' && !!stripeStatus?.chargesEnabled);
+  const payoutKey = [...payoutSources].sort().join(',');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const withPaid = useMemo(() => withPayouts(transactions, payoutSources), [transactions, payoutKey]);
   const linkExpensesToJobs = business?.linkExpensesToJobs ?? false;
   if (preview) {
     return {
@@ -199,7 +211,7 @@ export function useMoneyFeed(): MoneyFeed {
     preview: false,
     connected: isBankConnected(connection),
     accounts,
-    transactions,
+    transactions: withPaid,
     invoices: unpaidInvoicesOf(docs),
     jobs: jobOptionsOf(jobs, clients),
     linkExpensesToJobs,
@@ -364,7 +376,7 @@ export function hospitalityReviewItems(feed: MoneyFeed): HospitalityReviewItem[]
     .filter(
       (t) =>
         t.amount < 0 &&
-        t.category !== TRANSFERS_CATEGORY &&
+        !isMovedMoney(t.category) &&
         t.categorySource === 'auto' &&
         !t.categoryReviewDone &&
         t.confidence !== null &&
@@ -398,7 +410,7 @@ export function reviewItems(feed: MoneyFeed): ReviewItem[] {
       else if (match.kind === 'none') invoiceItems.push({ kind: 'income', txn: t });
       continue;
     }
-    if (t.category === TRANSFERS_CATEGORY) continue;
+    if (isMovedMoney(t.category)) continue;
     if (t.categorySource === 'auto' && !t.categoryReviewDone && t.confidence !== null && t.confidence < REVIEW_BELOW) {
       categoryItems.push({ kind: 'category', txn: t });
       continue;

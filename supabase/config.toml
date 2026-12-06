@@ -88,3 +88,12 @@ verify_jwt = false
 # renter-stripe-connect: a chair renter connects their own Stripe account (as stripe-connect).
 [functions.renter-stripe-connect]
 verify_jwt = false
+
+# Sales from tills and online shops.
+# sales-sync: "Sync now" and the first 90-day import (signed-in owner only).
+[functions.sales-sync]
+verify_jwt = true
+
+# square-webhook: Square isn't signed in; every message's Square signature is checked.
+[functions.square-webhook]
+verify_jwt = false

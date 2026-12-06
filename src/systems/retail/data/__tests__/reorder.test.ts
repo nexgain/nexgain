@@ -83,8 +83,8 @@ describe('sales', () => {
 
   it('turns sales into revenue (returns taken off)', () => {
     const sales: Sale[] = [
-      { id: 's1', variantId: 'h-m', productId: 'hoodie', itemName: 'Classic Hoodie · M', quantity: 2, unitPrice: 79, total: 158, gst: 14.36, storeId: null, employeeId: 'e1', soldBy: 'Mia', soldAt: daysAgo(1) },
-      { id: 's2', variantId: 'h-m', productId: 'hoodie', itemName: 'Classic Hoodie · M', quantity: -1, unitPrice: 79, total: -79, gst: -7.18, storeId: null, employeeId: null, soldBy: 'Jordan', soldAt: daysAgo(0.5) },
+      { id: 's1', variantId: 'h-m', productId: 'hoodie', itemName: 'Classic Hoodie · M', quantity: 2, unitPrice: 79, total: 158, gst: 14.36, storeId: null, employeeId: 'e1', soldBy: 'Mia', soldAt: daysAgo(1), channel: 'in_person' },
+      { id: 's2', variantId: 'h-m', productId: 'hoodie', itemName: 'Classic Hoodie · M', quantity: -1, unitPrice: 79, total: -79, gst: -7.18, storeId: null, employeeId: null, soldBy: 'Jordan', soldAt: daysAgo(0.5), channel: 'in_person' },
     ];
     const entries = retailRevenueEntries(sales);
     expect(entries.map((e) => e.amount)).toEqual([-79, 158]);
@@ -94,10 +94,10 @@ describe('sales', () => {
 
   it('adds up sales, GST, items and returns, and sales by person', () => {
     const sales: Sale[] = [
-      { id: 'a', variantId: 'h-m', productId: 'hoodie', itemName: 'Hoodie', quantity: 2, unitPrice: 55, total: 110, gst: 10, storeId: null, employeeId: 'e1', soldBy: 'Mia', soldAt: daysAgo(2) },
-      { id: 'b', variantId: 'h-s', productId: 'hoodie', itemName: 'Hoodie', quantity: 1, unitPrice: 55, total: 55, gst: 5, storeId: null, employeeId: null, soldBy: 'Jordan', soldAt: daysAgo(3) },
-      { id: 'c', variantId: 'h-s', productId: 'hoodie', itemName: 'Hoodie', quantity: -1, unitPrice: 55, total: -55, gst: -5, storeId: null, employeeId: 'e1', soldBy: 'Mia', soldAt: daysAgo(1) },
-      { id: 'd', variantId: 'h-s', productId: 'hoodie', itemName: 'Hoodie', quantity: 1, unitPrice: 55, total: 55, gst: 5, storeId: null, employeeId: null, soldBy: 'Jordan', soldAt: daysAgo(90) },
+      { id: 'a', variantId: 'h-m', productId: 'hoodie', itemName: 'Hoodie', quantity: 2, unitPrice: 55, total: 110, gst: 10, storeId: null, employeeId: 'e1', soldBy: 'Mia', soldAt: daysAgo(2), channel: 'in_person' },
+      { id: 'b', variantId: 'h-s', productId: 'hoodie', itemName: 'Hoodie', quantity: 1, unitPrice: 55, total: 55, gst: 5, storeId: null, employeeId: null, soldBy: 'Jordan', soldAt: daysAgo(3), channel: 'in_person' },
+      { id: 'c', variantId: 'h-s', productId: 'hoodie', itemName: 'Hoodie', quantity: -1, unitPrice: 55, total: -55, gst: -5, storeId: null, employeeId: 'e1', soldBy: 'Mia', soldAt: daysAgo(1), channel: 'in_person' },
+      { id: 'd', variantId: 'h-s', productId: 'hoodie', itemName: 'Hoodie', quantity: 1, unitPrice: 55, total: 55, gst: 5, storeId: null, employeeId: null, soldBy: 'Jordan', soldAt: daysAgo(90), channel: 'in_person' },
     ];
     const start = new Date(daysAgo(30));
     expect(salesTotals(sales, start, NOW)).toEqual({ total: 110, gst: 10, exGst: 100, items: 3, returned: 1 });

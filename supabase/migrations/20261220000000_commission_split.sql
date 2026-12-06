@@ -15,7 +15,7 @@
 -- worker's own split or the default at that moment), so changing the split
 -- later never changes old bookings.
 --
--- Run once, after 20261215000000_worker_abn.sql:
+-- Run once, after 20261219000000_worker_abn.sql:
 --   Supabase > SQL Editor > New query > paste this whole file > Run.
 -- Safe to run again.
 -- =====================================================================
@@ -82,7 +82,7 @@ create trigger commission_settlements_notify after insert on public.commission_s
 
 -- ---------------------------------------------------------------------
 -- The split on each completed booking: the worker's own %, or the default
--- (replaces the version in 20261213000000_booking_pay_arrangements.sql).
+-- (replaces the version in 20261217000000_booking_pay_arrangements.sql).
 -- ---------------------------------------------------------------------
 create or replace function private.booking_commission_split()
 returns trigger language plpgsql security definer set search_path = '' as $$

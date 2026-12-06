@@ -76,8 +76,10 @@ export type Sale = {
   lines: SaleLine[];
   /** How many guests (leisure venues; null when not recorded). */
   guests?: number | null;
-  /** Card or cash (leisure venues; null when not recorded). */
+  /** Card or cash (leisure venues, and till / online sales from Square...; null when not recorded). */
   payment?: SalePayment | null;
+  /** in_person, online, qr_table or pickup_delivery (till / online sales; missing or in_person = recorded in person). */
+  channel?: string;
 };
 
 export const menuCategoriesStore = createStore<MenuCategory[]>([]);
@@ -132,6 +134,8 @@ export type SaleRow = {
   /** Added by 20261209000000_leisure.sql (missing before it's run). */
   guests?: number | null;
   payment_method?: SalePayment | null;
+  /** Added by the sales imports file (missing before it's run). */
+  channel?: string | null;
   menu_sale_items: {
     menu_item_id: string | null;
     item_name: string;
@@ -150,6 +154,7 @@ export const saleFromRow = (r: SaleRow): Sale => ({
   total: Number(r.total),
   guests: r.guests === null || r.guests === undefined ? null : Number(r.guests),
   payment: r.payment_method ?? null,
+  channel: r.channel ?? 'in_person',
   lines: (r.menu_sale_items ?? []).map((i) => ({
     menuItemId: i.menu_item_id,
     name: i.item_name,
@@ -163,7 +168,7 @@ export const saleFromRow = (r: SaleRow): Sale => ({
 /** Sales this far back are loaded (enough for this and last financial year). */
 const SALES_DAYS = 800;
 
-/** "*" so the newer columns (guests, payment_method) are read when they exist and nothing breaks before. */
+/** "*" so the newer columns (guests, payment_method, channel) are read when they exist and nothing breaks before. */
 export const SALE_SELECT = '*, menu_sale_items (menu_item_id, item_name, category_name, quantity, unit_price, unit_cost)';
 
 async function fetchSales(): Promise<Sale[]> {

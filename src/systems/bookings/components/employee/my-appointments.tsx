@@ -20,6 +20,7 @@ import {
   useBusinessTimeZone,
   awaitingDeposit,
   depositText,
+  tillPaidText,
   type Booking,
 } from '@/systems/bookings/data/bookings';
 
@@ -136,6 +137,7 @@ function AppointmentCard({ booking: b, timeZone }: { booking: Booking; timeZone:
       {depositText(b) ? (
         <Text style={[styles.deposit, awaitingDeposit(b) && styles.awaiting]}>{depositText(b)}</Text>
       ) : null}
+      {tillPaidText(b) ? <Text style={styles.deposit}>{tillPaidText(b)}</Text> : null}
       {b.notes ? <Text style={styles.notes}>Notes: {b.notes}</Text> : null}
       {b.status === 'confirmed' &&
         (started ? (

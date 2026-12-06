@@ -7,11 +7,12 @@ import { ScreenHeader } from '@/components/owner/invoices-ui';
 import { TransactionRow } from '@/components/owner/transactions-ui';
 import { Card, EmptyState, goBack, OwnerIcons, OwnerScreen, RangeSelect } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
-import { transactionItems, TRANSFERS_CATEGORY, type TransactionItem } from '@/data/bank';
+import { transactionItems, type TransactionItem, isMovedMoney } from '@/data/bank';
 import { useExpenses } from '@/data/finance';
 import { transactionRanges, useMoneyFeed } from '@/data/money-sorting';
 import { formatMoney } from '@/data/payroll';
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
+import { usePayoutNotes, useSalesIncome } from '@/data/sales-connections';
 
 // "Money in" / "Money out" from the Transactions page: every transaction in
 // that direction for the chosen period, newest first, whatever its category.
@@ -27,11 +28,13 @@ export default function MoneyDirectionScreen() {
   const range = ranges.find((r) => r.id === rangeId) ?? ranges[0];
 
   // transactionItems already sorts newest first.
-  const items = transactionItems(feed.transactions, feed.accounts, feed.preview ? [] : typedExpenses).filter(
+  const salesIncome = useSalesIncome();
+  const payoutNotes = usePayoutNotes(feed.transactions);
+  const items = transactionItems(feed.transactions, feed.accounts, feed.preview ? [] : typedExpenses, feed.preview ? [] : salesIncome, payoutNotes).filter(
     (i) =>
       i.date >= range.start &&
       i.date < range.end &&
-      i.category !== TRANSFERS_CATEGORY &&
+      !isMovedMoney(i.category) &&
       (moneyIn ? i.amount > 0 : i.amount < 0),
   );
   const total = items.reduce((sum, i) => sum + Math.abs(i.amount), 0);
@@ -39,6 +42,7 @@ export default function MoneyDirectionScreen() {
 
   function open(item: TransactionItem) {
     if (item.source === 'bank') router.push({ pathname: '/transaction/[id]', params: { id: item.id } } as Href);
+    else if (item.source === 'sales' || item.source === 'deposit') return;
     else router.push({ pathname: '/expenses/edit', params: { id: item.expense!.id } } as Href);
   }
 

@@ -1,3 +1,4 @@
+import { SalesConnections } from '@/components/owner/sales-connections';
 import { ConnectApps } from '@/systems/retail/components/owner/connect-apps';
 import { goBack, OwnerScreen, PageHeader } from '@/systems/retail/components/owner/ui';
 import { updateBusiness, useBusiness } from '@/data/business';
@@ -26,6 +27,7 @@ export default function IntegrationsScreen() {
         apps={apps}
         onToggleApp={toggleBusinessApp}
       />
+      <SalesConnections />
     </OwnerScreen>
   );
 }

@@ -5,7 +5,7 @@
 --   COMMISSION workers and CHAIR RENTERS can change their own prices. For
 --   everyone else, a service they tick uses the price the owner set (or the
 --   usual price), and they can't change it.
--- Nothing else changes. Run once, after 20261213000000_booking_pay_arrangements.sql:
+-- Nothing else changes. Run once, after 20261217000000_booking_pay_arrangements.sql:
 --   Supabase > SQL Editor > New query > paste this whole file > Run.
 -- Safe to run again.
 -- =====================================================================

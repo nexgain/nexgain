@@ -1,5 +1,5 @@
 // NexGain Bookings ONLY: chair rent. The database makes each rent charge from
-// the renter's rent and how often (see 20261213000000_booking_pay_arrangements.sql)
+// the renter's rent and how often (see 20261217000000_booking_pay_arrangements.sql)
 // and reminds the renter before it's due.
 //   Owner: "Rent due" (dashboard tile + Chair Rent page), Mark as paid.
 //   Renter: Rent page with what they owe, due dates, past payments, Pay rent (Stripe).

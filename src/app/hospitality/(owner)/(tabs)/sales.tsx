@@ -2,17 +2,27 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Card, EmptyState, Icon, OwnerIcons, OwnerScreen, PageHeader, RangeSelect, StatCard, StatGrid, TabRow } from '@/components/owner/ui';
+import { DateField } from '@/components/owner/form';
 import { Colors as C, Spacing } from '@/constants/theme';
 import { useDocs } from '@/data/invoices';
 import { formatMoney } from '@/data/payroll';
+import { CHANNEL_FILTERS, CHANNEL_NAME, channelMatches, type Channel, type ChannelFilter } from '@/data/sales-connections';
 import { router } from '@/lib/nav';
 import { InvoiceRow } from '@/systems/hospitality/components/owner/invoice-ui';
 import { MenuIcons, saleWhen } from '@/systems/hospitality/components/owner/menu-ui';
 import { hospitalityInvoices, hospitalityStatus, invoiceAmounts, paidInvoicesIn } from '@/systems/hospitality/data/invoice-status';
-import { SALE_SOURCE_LABEL, useHospitalityLoaded, useSales } from '@/systems/hospitality/data/menu';
+import { SALE_SOURCE_LABEL, useHospitalityLoaded, useSales, type Sale } from '@/systems/hospitality/data/menu';
 import { itemSales, salesIn, salesPeriods, salesTotals } from '@/systems/hospitality/data/sales-stats';
 
 const SOURCE_LABEL = SALE_SOURCE_LABEL;
+const METHOD_LABEL: Record<string, string> = { card: 'Card', cash: 'Cash', mixed: 'Card + cash', other: 'Other payment' };
+
+/** "Square · In person · Card", or "Sale" for ones recorded in NexGain. */
+function saleSource(s: Sale) {
+  if (s.source !== 'import') return SOURCE_LABEL[s.source];
+  return [s.note || SOURCE_LABEL.import, CHANNEL_NAME[s.channel as Channel] ?? null, s.payment ? (METHOD_LABEL[s.payment] ?? null) : null].filter(Boolean).join(' · ');
+}
+const CHANNEL_OPTIONS = CHANNEL_FILTERS.map((c) => ({ id: c.value, label: c.value === 'all' ? 'In person & online' : c.label }));
 
 const TABS = ['All sales', 'Invoices', 'Unpaid', 'Overdue'] as const;
 type Tab = (typeof TABS)[number];
@@ -26,12 +36,25 @@ export default function SalesScreen() {
   const sales = useSales();
   const invoices = hospitalityInvoices(useDocs());
   const [tab, setTab] = useState<Tab>('All sales');
-  const periods = salesPeriods();
+  const [customStart, setCustomStart] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [customEnd, setCustomEnd] = useState(() => new Date());
+  const periods = [
+    ...salesPeriods(),
+    {
+      id: 'custom',
+      label: 'Custom dates',
+      start: new Date(customStart.getFullYear(), customStart.getMonth(), customStart.getDate()),
+      end: new Date(customEnd.getFullYear(), customEnd.getMonth(), customEnd.getDate() + 1),
+    },
+  ];
   const [periodId, setPeriodId] = useState('today');
   const period = periods.find((p) => p.id === periodId) ?? periods[0];
+  const [channel, setChannel] = useState<ChannelFilter>('all');
   const [showAll, setShowAll] = useState(false);
+  // The In person / Online filter only once some sales come from a till or online.
+  const hasOnline = sales.some((s) => s.source === 'import');
 
-  const inPeriod = salesIn(sales, period.start, period.end);
+  const inPeriod = salesIn(sales, period.start, period.end).filter((s) => channelMatches(channel, s.channel));
   const totals = salesTotals(inPeriod);
   // Paid invoices count once, by the day they were paid (never the bank payment as well).
   const catering = paidInvoicesIn(invoices, period.start, period.end).reduce((sum, d) => sum + invoiceAmounts(d).total, 0);
@@ -58,7 +81,26 @@ export default function SalesScreen() {
         <InvoiceList tab={tab} invoices={invoices} />
       ) : (
         <>
-          <RangeSelect options={periods} value={period} onChange={(p) => setPeriodId(p.id)} />
+          <View style={styles.filters}>
+            <RangeSelect options={periods} value={period} onChange={(p) => setPeriodId(p.id)} />
+            {hasOnline && (
+              <RangeSelect
+                options={CHANNEL_OPTIONS}
+                value={CHANNEL_OPTIONS.find((o) => o.id === channel) ?? CHANNEL_OPTIONS[0]}
+                onChange={(o) => setChannel(o.id)}
+              />
+            )}
+          </View>
+          {period.id === 'custom' && (
+            <View style={styles.filters}>
+              <View style={styles.flex}>
+                <DateField label="From" value={customStart} onChange={setCustomStart} />
+              </View>
+              <View style={styles.flex}>
+                <DateField label="To" value={customEnd} onChange={setCustomEnd} />
+              </View>
+            </View>
+          )}
 
           <StatGrid columns={3}>
             <StatCard
@@ -116,7 +158,7 @@ export default function SalesScreen() {
                           {s.lines.map((l) => `${l.quantity}× ${l.name}`).join(', ') || 'No items'}
                         </Text>
                         <Text style={styles.muted}>
-                          {SOURCE_LABEL[s.source]} · {saleWhen(s)}
+                          {saleSource(s)} · {saleWhen(s)}
                         </Text>
                       </View>
                       <Text style={styles.amount}>{formatMoney(s.total)}</Text>
@@ -181,6 +223,7 @@ function InvoiceList({ tab, invoices }: { tab: Exclude<Tab, 'All sales'>; invoic
 }
 
 const styles = StyleSheet.create({
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' },
   owingBox: { gap: 4, padding: Spacing.three, borderRadius: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border },
   owingLabel: { color: C.textSecondary, fontSize: 13, fontWeight: '600' },
   owingValue: { color: C.text, fontSize: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },

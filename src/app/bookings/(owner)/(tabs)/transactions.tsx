@@ -8,7 +8,7 @@ import { ReceiptIcons, useAddReceipt } from '@/systems/bookings/components/owner
 import { categoryIcon, signedMoney, TransactionRow } from '@/systems/bookings/components/owner/transactions-ui';
 import { ActionRow, Button, Card, EmptyState, Icon, OwnerIcons, OwnerScreen, PageHeader, RangeSelect, TabRow } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
-import { categorySections, syncBank, syncBankIfStale, transactionItems, TRANSFERS_CATEGORY, useBankSyncing, type TransactionItem } from '@/data/bank';
+import { categorySections, syncBank, syncBankIfStale, transactionItems, useBankSyncing, type TransactionItem, isMovedMoney } from '@/data/bank';
 import { useExpenses } from '@/data/finance';
 import {
   setLinkExpensesToJobs,
@@ -20,6 +20,7 @@ import {
 import { formatMoney } from '@/data/payroll';
 import { indexReceipts, receiptStatus, unmatchedReceipts, useReceipts } from '@/data/receipts';
 import { depositIncomes, useBookings } from '@/systems/bookings/data/bookings';
+import { usePayoutNotes, useSalesIncome } from '@/data/sales-connections';
 
 const ALL = 'All';
 const FILTERS = ['All', 'Missing receipts'] as const;
@@ -73,7 +74,10 @@ export default function TransactionsScreen() {
 
   // Card deposits from bookings (Stripe) count as income too (not in the sample preview).
   const deposits = depositIncomes(useBookings());
-  const all = transactionItems(txns, accounts, expenses, preview ? [] : deposits);
+  // Till sales (Square...) count as income too; payouts get a note on what they cover.
+  const salesIncome = useSalesIncome();
+  const payoutNotes = usePayoutNotes(txns);
+  const all = transactionItems(txns, accounts, expenses, preview ? [] : [...deposits, ...salesIncome], payoutNotes);
   const inPeriod = all.filter((i) => i.date >= range.start && i.date < range.end);
   const receiptIndex = indexReceipts(receipts);
   const statusOf = (item: TransactionItem) => receiptStatus(item, receiptIndex);
@@ -81,7 +85,7 @@ export default function TransactionsScreen() {
   const items = filter === 'Missing receipts' ? inPeriod.filter((i) => statusOf(i) === 'missing') : inPeriod;
   const sections = categorySections(items);
   const unmatched = unmatchedReceipts(receipts);
-  const counted = inPeriod.filter((i) => i.category !== TRANSFERS_CATEGORY);
+  const counted = inPeriod.filter((i) => !isMovedMoney(i.category));
   const moneyIn = counted.filter((i) => i.amount > 0).reduce((sum, i) => sum + i.amount, 0);
   const moneyOut = counted.filter((i) => i.amount < 0).reduce((sum, i) => sum - i.amount, 0);
   const recent = inPeriod.slice(0, PREVIEW);
@@ -93,6 +97,7 @@ export default function TransactionsScreen() {
   function open(item: TransactionItem) {
     if (item.source === 'bank') router.push({ pathname: '/bookings/transaction/[id]', params: { id: item.id } } as Href);
     else if (item.source === 'deposit' && item.bookingId) router.push({ pathname: '/bookings/booking/[id]', params: { id: item.bookingId } } as Href);
+    else if (item.source === 'sales') return;
     else router.push({ pathname: '/bookings/expenses/edit', params: { id: item.expense!.id } } as Href);
   }
 

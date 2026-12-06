@@ -16,7 +16,7 @@
 -- The worker answers at sign-up; after that only the owner can change it.
 -- Nothing changes for any other worker type or any other NexGain system.
 --
--- Run once, after 20261214000000_staff_price_rules.sql:
+-- Run once, after 20261218000000_staff_price_rules.sql:
 --   Supabase > SQL Editor > New query > paste this whole file > Run.
 -- Safe to run again.
 -- =====================================================================
@@ -62,7 +62,7 @@ revoke execute on function public.booking_set_my_abn(boolean, text) from public,
 grant execute on function public.booking_set_my_abn(boolean, text) to authenticated;
 
 -- Commission payouts: decided by the ABN answer now (replaces the version in
--- 20261213000000_booking_pay_arrangements.sql; nothing else changed).
+-- 20261217000000_booking_pay_arrangements.sql; nothing else changed).
 create or replace function public.create_commission_payout(p_employee uuid, p_start date, p_end date)
 returns public.commission_payouts language plpgsql security definer set search_path = '' as $$
 declare

@@ -5,7 +5,7 @@ import type { Sale } from '@/systems/hospitality/data/menu';
 import { isSpecialNow, itemSales, profitOf, salesIn, salesPeriods, salesTotals, specialEnded } from '@/systems/hospitality/data/sales-stats';
 import { cleanCategories, findHospitalityType, HOSPITALITY_TYPES } from '@/systems/hospitality/constants/hospitality-types';
 
-const sale = (id: string, soldAt: string, lines: Sale['lines']): Sale => ({ id, soldAt, source: 'sale', note: '', total: 0, lines });
+const sale = (id: string, soldAt: string, lines: Sale['lines']): Sale => ({ id, soldAt, source: 'sale', note: '', total: 0, lines, channel: 'in_person' });
 const line = (menuItemId: string | null, name: string, quantity: number, unitPrice: number, unitCost: number | null = null) => ({
   menuItemId,
   name,

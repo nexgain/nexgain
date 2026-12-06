@@ -4,6 +4,7 @@
 // useBookingsSync() in the NexGain Bookings layouts. Updates live when a
 // customer books, moves or cancels online.
 import { loadPayArrangements, payArrangementsStore } from '@/systems/bookings/data/pay-arrangements';
+import type { ExtraIncome } from '@/data/bank';
 import { useEffect } from 'react';
 
 import { businessStore, useBusiness } from '@/data/business';
@@ -127,6 +128,10 @@ export type Booking = {
   depositRefunded: number;
   /** When the deposit was paid (counts as income in Transactions). */
   depositPaidAt: string | null;
+  /** Paid at the till (a Square payment matched to this booking): when, how much, card / cash. */
+  paidAt: string | null;
+  paidAmount: number | null;
+  paidMethod: string | null;
   /** A late-cancellation fee, and whether it was collected. */
   cancellationFee: number;
   feeStatus: 'none' | 'pending' | 'charged' | 'failed' | 'waived';
@@ -265,6 +270,9 @@ type BookingRow = {
   shop_share?: number | string | null;
   tip?: number | string | null;
   commission_payout_id?: string | null;
+  paid_at?: string | null;
+  paid_amount?: number | string | null;
+  paid_method?: string | null;
 };
 
 const validDays = <T,>(v: unknown): v is T[] => Array.isArray(v) && v.length === 7;
@@ -359,6 +367,9 @@ export const bookingFromRow = (r: BookingRow): Booking => ({
   paymentStatus: r.payment_status ?? 'none',
   depositRefunded: Number(r.deposit_refunded ?? 0),
   depositPaidAt: r.deposit_paid_at ?? null,
+  paidAt: r.paid_at ?? null,
+  paidAmount: r.paid_amount === null || r.paid_amount === undefined ? null : Number(r.paid_amount),
+  paidMethod: r.paid_method ?? null,
   cancellationFee: Number(r.cancellation_fee ?? 0),
   feeStatus: r.fee_status ?? 'none',
   commissionPercent: r.commission_percent === null || r.commission_percent === undefined ? null : Number(r.commission_percent),
@@ -377,7 +388,9 @@ const BOOKING_COLUMNS =
 
 /** Added by later database files (reminders, cancellation fees, Stripe deposits): left out until those have been run. */
 const REMINDER_COLUMNS = 'reminder_status, reminder_reason, reminder_sent_at, cancellation_fee, fee_status, deposit_refunded, deposit_paid_at';
-/** Pay arrangements (20261213000000_booking_pay_arrangements.sql): left out until that file has been run. */
+/** Paid in the shop (20261213000000_sales_imports.sql): left out until that file has been run. */
+const PAID_COLUMNS = 'paid_at, paid_amount, paid_method';
+/** Pay arrangements (20261217000000_booking_pay_arrangements.sql): left out until that file has been run. */
 const SPLIT_COLUMNS = 'commission_percent, worker_share, shop_share, tip, commission_payout_id';
 
 /** Bookings from about 13 months ago onwards (enough for a year of analytics). */
@@ -385,7 +398,14 @@ async function fetchBookings() {
   const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
   const all: Booking[] = [];
   // Newest columns first; each fallback drops the ones a database that hasn't been updated yet doesn't have.
-  const choices = [`${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}, ${SPLIT_COLUMNS}`, `${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}`, BOOKING_COLUMNS];
+  const base = `${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}`;
+  const choices = [
+    `${base}, ${PAID_COLUMNS}, ${SPLIT_COLUMNS}`,
+    `${base}, ${SPLIT_COLUMNS}`,
+    `${base}, ${PAID_COLUMNS}`,
+    base,
+    BOOKING_COLUMNS,
+  ];
   let columns = choices[0];
   for (let from = 0; from < 50_000; from += 1000) {
     const page = () =>
@@ -1029,10 +1049,25 @@ export function cancellationFeeFor(price: number | null, settings: Pick<BookingS
 }
 
 /** Paid card deposits (less refunds), for the Transactions tab's Income. */
-export function depositIncomes(bookings: Booking[]) {
+export function depositIncomes(bookings: Booking[]): ExtraIncome[] {
   return bookings
     .filter((b) => b.depositPaidAt && depositIncome(b) > 0)
-    .map((b) => ({ bookingId: b.id, paidAt: b.depositPaidAt!, amount: depositIncome(b), customerName: b.customerName, serviceName: b.serviceName }));
+    .map((b) => ({
+      id: `deposit-${b.id}`,
+      date: new Date(b.depositPaidAt!),
+      amount: depositIncome(b),
+      title: `Deposit: ${b.customerName}`,
+      subtitle: `${b.serviceName} · paid by card (Stripe)`,
+      source: 'deposit' as const,
+      bookingId: b.id,
+    }));
+}
+
+/** "Paid at the till $45.00 (card)", or null when no till payment is matched to it. */
+export function tillPaidText(b: Pick<Booking, 'paidAt' | 'paidAmount' | 'paidMethod'>) {
+  if (!b.paidAt || b.paidAmount === null) return null;
+  const how = b.paidMethod === 'cash' ? 'cash' : b.paidMethod === 'mixed' ? 'card + cash' : b.paidMethod === 'card' ? 'card' : null;
+  return `Paid at the till ${formatPrice(b.paidAmount)}${how ? ` (${how})` : ''}`;
 }
 
 /** Whether this booking is still waiting for its deposit (the time is held while the customer pays). */

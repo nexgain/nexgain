@@ -63,6 +63,37 @@ export type BankTransaction = {
 
 export const INCOME_CATEGORY = 'Income';
 export const TRANSFERS_CATEGORY = 'Transfers';
+/**
+ * Money from a connected till / online shop / Stripe arriving in the bank. The
+ * sales themselves are already counted as income (from Square etc.), so the
+ * payout isn't counted again: like Transfers, it's neither income nor spending.
+ */
+export const PAYOUTS_CATEGORY = 'Payouts';
+
+/** Transfers and payouts: money moving around, not income or spending. */
+export const isMovedMoney = (category: string | null | undefined) => category === TRANSFERS_CATEGORY || category === PAYOUTS_CATEGORY;
+
+/** Where sales money can come from (a connected till, online shop or Stripe). */
+export type PayoutSource = 'square' | 'shopify' | 'stripe';
+
+/** Which connected service paid this money into the bank, going by its description. */
+export function payoutSourceOf(t: Pick<BankTransaction, 'amount' | 'merchant' | 'description'>): PayoutSource | null {
+  if (t.amount <= 0) return null;
+  const text = `${t.merchant ?? ''} ${t.description ?? ''}`.toLowerCase();
+  if (/\bsquare\b|squareup|\bsq \*|sq settlement/.test(text)) return 'square';
+  if (/shopify/.test(text)) return 'shopify';
+  if (/stripe/.test(text)) return 'stripe';
+  return null;
+}
+
+/** Payouts from connected services become "Payouts" (so the money isn't counted twice). */
+export function withPayouts<T extends BankTransaction>(txns: T[], connected: ReadonlySet<PayoutSource>): T[] {
+  if (!connected.size) return txns;
+  return txns.map((t) => {
+    const from = payoutSourceOf(t);
+    return from && connected.has(from) ? { ...t, category: PAYOUTS_CATEGORY } : t;
+  });
+}
 
 /** Money-in categories: "Income", or NexGain Hospitality's (Card / till sales, Delivery apps...). */
 export function isIncomeCategory(category: string | null | undefined) {
@@ -323,24 +354,46 @@ export type TransactionItem = {
   title: string;
   subtitle: string;
   category: string;
-  source: 'bank' | 'expense' | 'deposit';
+  source: 'bank' | 'expense' | 'deposit' | 'sales';
   bank?: BankTransaction;
   expense?: Expense;
   /** source 'deposit': the booking whose card deposit this is (NexGain Bookings, paid through Stripe). */
   bookingId?: string;
 };
 
-/** A booking deposit paid by card through Stripe (less any refund): money in. */
-export type DepositIncome = { bookingId: string; paidAt: string; amount: number; customerName: string; serviceName: string };
+/**
+ * Money in that isn't a bank transaction: a booking deposit paid by card
+ * (Stripe), or a day's sales from a connected till / online shop (Square...).
+ */
+export type ExtraIncome = {
+  id: string;
+  date: Date;
+  amount: number;
+  title: string;
+  subtitle: string;
+  source: 'deposit' | 'sales';
+  bookingId?: string;
+};
 
-export function transactionItems(txns: BankTransaction[], accounts: BankAccount[], expenses: Expense[], deposits: DepositIncome[] = []): TransactionItem[] {
+/**
+ * Every transaction in one list, newest first. `extra`: deposits and till /
+ * online sales (money in). `notes`: a different second line for some bank
+ * transactions (e.g. what a payout covers).
+ */
+export function transactionItems(
+  txns: BankTransaction[],
+  accounts: BankAccount[],
+  expenses: Expense[],
+  extra: ExtraIncome[] = [],
+  notes?: ReadonlyMap<string, string>,
+): TransactionItem[] {
   const accountName = new Map(accounts.map((a) => [a.id, [a.institution, a.name].filter(Boolean).join(' ')]));
   const fromBank: TransactionItem[] = txns.map((t) => ({
     id: t.id,
     date: fromDateKey(t.date),
     amount: t.amount,
     title: t.merchant || t.description || 'Bank transaction',
-    subtitle: accountName.get(t.accountId) ?? '',
+    subtitle: notes?.get(t.id) ?? accountName.get(t.accountId) ?? '',
     category: t.category,
     source: 'bank',
     bank: t,
@@ -355,19 +408,19 @@ export function transactionItems(txns: BankTransaction[], accounts: BankAccount[
     source: 'expense',
     expense: e,
   }));
-  const depositsIn: TransactionItem[] = deposits
+  const extraIn: TransactionItem[] = extra
     .filter((d) => d.amount > 0)
     .map((d) => ({
-      id: `deposit-${d.bookingId}`,
-      date: new Date(d.paidAt),
+      id: d.id,
+      date: d.date,
       amount: d.amount,
-      title: `Deposit: ${d.customerName}`,
-      subtitle: `${d.serviceName} · paid by card (Stripe)`,
+      title: d.title,
+      subtitle: d.subtitle,
       category: INCOME_CATEGORY,
-      source: 'deposit',
+      source: d.source,
       bookingId: d.bookingId,
     }));
-  return [...fromBank, ...typedIn, ...depositsIn].sort((a, b) => b.date.getTime() - a.date.getTime());
+  return [...fromBank, ...typedIn, ...extraIn].sort((a, b) => b.date.getTime() - a.date.getTime());
 }
 
 /** Groups transactions into sections by category: Income first, then the biggest spending, Transfers last. */
@@ -375,7 +428,7 @@ export function categorySections(items: TransactionItem[]) {
   const groups = new Map<string, TransactionItem[]>();
   for (const item of items) groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
   const rank = (category: string, total: number) =>
-    isIncomeCategory(category) ? -1e15 - Math.abs(total) : category === TRANSFERS_CATEGORY ? Infinity : category === 'Other' ? 1e12 : -Math.abs(total);
+    isIncomeCategory(category) ? -1e15 - Math.abs(total) : category === TRANSFERS_CATEGORY ? Infinity : category === PAYOUTS_CATEGORY ? 1e15 : category === 'Other' ? 1e12 : -Math.abs(total);
   return [...groups.entries()]
     .map(([category, list]) => ({
       category,

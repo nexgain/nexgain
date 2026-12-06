@@ -10,7 +10,7 @@
 // The worker type is employees.employment_type; the settings are in
 // worker_pay_arrangements (only the owner can change them; the worker can see
 // their own). The split on each booking is worked out by the database when the
-// booking is marked complete (see 20261213000000_booking_pay_arrangements.sql).
+// booking is marked complete (see 20261217000000_booking_pay_arrangements.sql).
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 

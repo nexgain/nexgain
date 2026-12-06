@@ -72,6 +72,7 @@ const sale = (variantId: string, quantity: number, unitPrice: number, soldAt: st
   employeeId: null,
   soldBy,
   soldAt,
+  channel: 'in_person',
 });
 
 const sales: Sale[] = [

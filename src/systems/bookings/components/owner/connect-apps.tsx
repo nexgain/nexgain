@@ -1,11 +1,13 @@
 // The app-connection list, shared by More > Integrations (dark) and owner sign-up
 // (light) so both always look and work the same: Email (Gmail, Outlook, Mail,
-// Other) and Bank account (src/data/bank.ts).
+// Other), Bank account (src/data/bank.ts) and, on NexGain Bookings' Integrations,
+// Card payments: Stripe for booking deposits (src/data/stripe.ts).
 // The other apps (Xero, Square, Stripe...) are hidden while
 // Features.showExtraIntegrations is off (src/constants/features.ts). When shown,
 // Square really connects (see src/data/connected-accounts.ts); every other app is
 // just marked as used ("Added - coming soon") or requested.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
@@ -41,6 +43,7 @@ import {
 import { format12h, formatShortDate } from '@/data/employee-roster';
 import { APP_CATALOG, CATEGORY_LABEL, findCatalogApp, type AppCategory, type CatalogApp } from '@/data/integration-apps';
 import { formatMoney } from '@/data/payroll';
+import { connectStripe, refreshStripeStatus, stripeLabel, useStripeStatus } from '@/data/stripe';
 import { emailAppHint } from '@/lib/email';
 
 type Palette = Record<'page' | 'card' | 'raised' | 'border' | 'text' | 'sub' | 'accent' | 'accentSoft' | 'success' | 'danger', string>;
@@ -132,6 +135,7 @@ export function ConnectApps({
   optionalNote,
   apps,
   onToggleApp,
+  showStripe = false,
 }: {
   theme: ConnectTheme;
   emailApp: EmailApp;
@@ -145,6 +149,8 @@ export function ConnectApps({
   apps: ChosenApp[];
   /** Adds the app if it isn't in `apps`, otherwise removes it. */
   onToggleApp: (app: ChosenApp) => void;
+  /** NexGain Bookings: show "Card payments" (connect Stripe to take booking deposits). */
+  showStripe?: boolean;
 }) {
   const p = PALETTES[theme];
   const [search, setSearch] = useState<{ category: AppCategory | null } | null>(null);
@@ -400,6 +406,8 @@ export function ConnectApps({
 
       <BankSection p={p} beforeConnect={beforeConnect} />
 
+      {showStripe && <StripeSection p={p} />}
+
       {Features.showExtraIntegrations && (
         <View style={styles.section}>
           <Text style={[styles.heading, { color: p.text }]}>Payments</Text>
@@ -474,6 +482,86 @@ const ADD_LOGO = { ios: 'plus', android: 'add', web: 'add' } as const;
 const CHEVRON_ICON = { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' } as const;
 
 type Message = { tone: 'ok' | 'error' | 'info'; text: string };
+
+/**
+ * Card payments: the owner connects their own Stripe account so customers can
+ * pay booking deposits by card. Shows where they're at: not connected, finish
+ * setting up, Stripe checking, or connected ✓.
+ */
+function StripeSection({ p }: { p: Palette }) {
+  const status = useStripeStatus();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+
+  // Get the latest each time the screen opens.
+  useFocusEffect(
+    useCallback(() => {
+      refreshStripeStatus().catch(() => {});
+    }, []),
+  );
+
+  async function connect() {
+    setBusy(true);
+    setMessage(null);
+    const r = await connectStripe();
+    setBusy(false);
+    if (!r.ok) return setMessage({ tone: 'error', text: r.message });
+    if (r.status.chargesEnabled) setMessage({ tone: 'ok', text: 'Stripe is connected. Turn on deposits in Bookings Settings › Deposits & Cancellation Fees.' });
+    else if (r.status.detailsSubmitted) setMessage({ tone: 'info', text: 'Thanks! Stripe is checking your details. This is usually quick; check back soon.' });
+    else if (r.status.connected) setMessage({ tone: 'error', text: 'Stripe isn’t finished yet. Tap “Finish” to carry on where you left off.' });
+  }
+
+  const ready = !!status?.chargesEnabled;
+  const sub = ready
+    ? 'Customers pay booking deposits by card. The money goes into your own Stripe account.'
+    : status?.connected
+      ? status.detailsSubmitted
+        ? 'Stripe is checking your details. Deposits can be switched on once it says yes.'
+        : 'Stripe still needs a few details (like your ABN and bank account).'
+      : 'Connect your own Stripe account so customers can pay a deposit when they book. Free to set up; Stripe charges a small fee per payment.';
+
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.heading, { color: p.text }]}>Card payments</Text>
+      <Group p={p}>
+        <AppRow
+          p={p}
+          logo={{ brand: 'stripe' }}
+          name={status === null ? 'Stripe' : stripeLabel(status)}
+          sub={sub}
+          subColor={ready ? p.success : undefined}
+          onPress={ready || busy ? undefined : connect}
+          accessibilityLabel={ready ? 'Stripe connected' : 'Stripe, not connected. Tap to connect.'}
+          right={
+            busy ? (
+              <ActivityIndicator color={p.accent} />
+            ) : ready ? (
+              <ConnectedLabel p={p} />
+            ) : (
+              <SmallButton
+                p={p}
+                label={status?.connected ? 'Finish' : 'Connect'}
+                filled
+                onPress={connect}
+                accessibilityLabel={status?.connected ? 'Finish setting up Stripe' : 'Connect Stripe to take deposits'}
+              />
+            )
+          }
+        />
+      </Group>
+      {message && (
+        <Text
+          accessibilityRole={message.tone === 'error' ? 'alert' : undefined}
+          style={[styles.message, { color: message.tone === 'error' ? p.danger : message.tone === 'ok' ? p.success : p.text }]}>
+          {message.text}
+        </Text>
+      )}
+      <Text style={[styles.hint, { color: p.sub }]}>
+        Stripe’s own pages open to set it up. See your payments, refunds and payouts any time at dashboard.stripe.com.
+      </Text>
+    </View>
+  );
+}
 
 /** Bank account: connect the business bank (view only) so its transactions come into NexGain. */
 function BankSection({ p, beforeConnect }: { p: Palette; beforeConnect?: () => Promise<boolean> }) {

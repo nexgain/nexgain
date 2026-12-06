@@ -8,6 +8,7 @@ import { homeFor, systemOf } from '@/data/systems';
 import { HospitalityDesktopShell } from '@/systems/hospitality/components/owner/hospitality-desktop-shell';
 import { useHospitalitySync } from '@/systems/hospitality/data/menu';
 import { useOrderingSync } from '@/systems/hospitality/data/ordering';
+import { useTillSalesSync } from '@/data/sales-connections';
 
 // Hospitality owner section: the tab bar ((tabs)/_layout.tsx) with every other
 // owner page opening on top of it.
@@ -22,6 +23,8 @@ export default function HospitalityOwnerLayout() {
   useHospitalitySync();
   // Restaurants and cafes: suppliers, ingredients and orders to suppliers.
   useOrderingSync();
+  // Sales from a connected till / online shop (Square...).
+  useTillSalesSync();
 
   // Only hospitality owners belong here: anyone else goes to their own home page.
   if (me) return <Redirect href={homeFor('employee', business)} />;
