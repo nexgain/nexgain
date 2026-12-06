@@ -273,7 +273,10 @@ export function hoursByDay(sessions: Session[], employeeId: string, period: { st
 // Pay: weekend, public holiday and leave lines
 // ---------------------------------------------------------------------------
 
-export type ExtraKind = 'saturday' | 'sunday' | 'publicHoliday' | 'publicHolidayNotWorked' | 'annualLeave' | 'sickLeave' | 'leaveLoading';
+export type ExtraKind = 'saturday' | 'sunday' | 'publicHoliday' | 'publicHolidayNotWorked' | 'annualLeave' | 'sickLeave' | 'leaveLoading'
+  // NexGain Bookings: employees on commission (src/systems/bookings/data/commission-pay.ts).
+  | 'commission'
+  | 'tips';
 
 export type ExtraLine = { kind: ExtraKind; label: string; hours: number; percent: number | null; amount: number };
 
@@ -285,6 +288,8 @@ export const EXTRA_LABELS: Record<ExtraKind, string> = {
   annualLeave: 'Annual leave',
   sickLeave: 'Sick & carer’s leave',
   leaveLoading: 'Annual leave loading',
+  commission: 'Commission',
+  tips: 'Tips',
 };
 
 /** Leave the owner recorded (see employee_leave). */

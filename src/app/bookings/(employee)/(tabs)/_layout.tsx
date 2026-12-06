@@ -5,6 +5,7 @@ import type { ColorValue } from 'react-native';
 import { EmployeeColors as C } from '@/constants/employee-theme';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { isContractor } from '@/data/employees';
+import { getsEarningsPage, isCommission, usePayArrangements } from '@/systems/bookings/data/pay-arrangements';
 import { employeeNotifications, useNotifications } from '@/data/notifications';
 import { useIsDesktop } from '@/hooks/use-desktop';
 
@@ -23,6 +24,10 @@ export default function EmployeeTabsLayout() {
   const unread = employeeNotifications(useNotifications(), currentEmployee?.id ?? null).filter((n) => !n.read).length;
   // Decided only by their employment type (set at sign-up, changeable by the owner).
   const contractor = isContractor(currentEmployee);
+  // Chair renters and contractors on commission: My earnings instead of payslips.
+  const earnings = getsEarningsPage(currentEmployee, usePayArrangements().list);
+  // Every commission worker gets My Earnings (those on payroll keep Payslips too).
+  const showEarnings = earnings || isCommission(currentEmployee);
   // On a computer the side menu (EmployeeDesktopShell) replaces the tab bar.
   const desktop = useIsDesktop();
 
@@ -76,12 +81,23 @@ export default function EmployeeTabsLayout() {
         name="payslips"
         options={{
           title: 'Payslips',
-          href: contractor ? null : undefined,
+          href: contractor || earnings ? null : undefined,
           tabBarIcon: (props) => (
             <TabIcon
               name={{ ios: 'doc.text.fill', android: 'receipt_long', web: 'receipt_long' }}
               {...props}
             />
+          ),
+        }}
+      />
+      {/* Chair renters and contractors on commission: My earnings, in the Payslips position. */}
+      <Tabs.Screen
+        name="earnings"
+        options={{
+          title: 'Earnings',
+          href: showEarnings && !contractor ? undefined : null,
+          tabBarIcon: (props) => (
+            <TabIcon name={{ ios: 'dollarsign.circle.fill', android: 'payments', web: 'payments' }} {...props} />
           ),
         }}
       />

@@ -2,6 +2,7 @@
 // section (their own profile) and the Owner section (payroll, roster, reports).
 // Loaded from the online database ("employees" table): an owner gets their
 // whole team, an employee gets only their own profile.
+import { isOffPayrollWorker } from '@/systems/bookings/data/pay-arrangements';
 import { setLoadedAvailability, type WeeklyAvailability } from '@/data/availability';
 import { businessStore } from '@/data/business';
 import { currentEmployeeStore } from '@/data/current-employee';
@@ -96,6 +97,12 @@ export type Employee = {
    * Never shown in the Employees / Contractors lists or roster pickers.
    */
   deletedAt: string | null;
+  /**
+   * NexGain Bookings chair renters and commission workers: working under their
+   * own ABN? true = not in payroll / super / STP; false = an employee; null =
+   * not answered yet. (Not used for anyone else.)
+   */
+  hasAbn?: boolean | null;
 };
 
 type EmployeeRow = {
@@ -129,6 +136,7 @@ type EmployeeRow = {
   start_date: string | null;
   photo_path: string | null;
   deleted_at?: string | null;
+  has_abn?: boolean | null;
   employee_private?: { account_last4: string | null; has_tfn: boolean; bank_country?: string | null } | null;
 };
 
@@ -176,6 +184,7 @@ export function fromRow(row: EmployeeRow, businessName = '', photoUrl: string | 
     ukTaxCode: row.uk_tax_code ?? null,
     scottishTaxpayer: row.scottish_taxpayer ?? false,
     deletedAt: row.deleted_at ?? null,
+    hasAbn: row.has_abn ?? null,
   };
 }
 
@@ -238,7 +247,8 @@ type EditableFields =
   | 'superMemberNumber'
   | 'taxFreeThreshold'
   | 'ukTaxCode'
-  | 'scottishTaxpayer';
+  | 'scottishTaxpayer'
+  | 'hasAbn';
 
 /** Owner or employee edits: shows straight away, then saves to the database. */
 export async function updateEmployee(id: string, changes: Partial<Pick<Employee, EditableFields>>) {
@@ -252,6 +262,7 @@ export async function updateEmployee(id: string, changes: Partial<Pick<Employee,
   if (changes.payType !== undefined) cols.pay_type = changes.payType;
   if (changes.overtimeRate !== undefined) cols.overtime_rate = changes.overtimeRate;
   if (changes.abn !== undefined) cols.abn = changes.abn.replace(/\D/g, '') || null;
+  if (changes.hasAbn !== undefined) cols.has_abn = changes.hasAbn;
   if (changes.gstRegistered !== undefined) cols.gst_registered = changes.gstRegistered;
   if (changes.businessName !== undefined) cols.business_name = changes.businessName.trim() || null;
   if (changes.status !== undefined) cols.status = changes.status;
@@ -360,6 +371,8 @@ export function isContractor(employee: Pick<Employee, 'employmentType'> | null |
  * invoice instead). Only in Australia: no business elsewhere has super (see businessUsesSuper).
  */
 export function getsSuper(employee: Pick<Employee, 'employmentType'> | null | undefined, business = businessStore.get()) {
+  // NexGain Bookings: chair renters and contractors on commission aren't paid by the shop, so no super.
+  if (isOffPayrollWorker(employee as (Pick<Employee, 'employmentType'> & { hasAbn?: boolean | null }) | null | undefined)) return false;
   return !!employee && !isContractor(employee) && businessUsesSuper(business);
 }
 

@@ -3,6 +3,7 @@
 // Supabase (see supabase/migrations/20261117000000_bookings.sql) and loaded by
 // useBookingsSync() in the NexGain Bookings layouts. Updates live when a
 // customer books, moves or cancels online.
+import { loadPayArrangements, payArrangementsStore } from '@/systems/bookings/data/pay-arrangements';
 import { useEffect } from 'react';
 
 import { businessStore, useBusiness } from '@/data/business';
@@ -44,6 +45,10 @@ export type BookingSettings = {
   cancellationFeeHours: number;
   /** "Do you do the work yourself?" Yes = the owner can be booked and has a schedule. */
   ownerWorks: boolean;
+  /** Commission workers: the worker's % by default (e.g. 70 = 70% to them, 30% to the shop). null = not set yet. */
+  defaultCommissionPercent: number | null;
+  /** Who takes the clients' payments for commission workers: the shop (it pays the worker) or the worker (they pay the shop). */
+  paymentCollector: 'shop' | 'worker';
   /** Booking business types chosen at sign-up (ids from constants/booking-business-types.ts). */
   businessTypes: string[];
 };
@@ -125,6 +130,17 @@ export type Booking = {
   /** A late-cancellation fee, and whether it was collected. */
   cancellationFee: number;
   feeStatus: 'none' | 'pending' | 'charged' | 'failed' | 'waived';
+  /**
+   * Commission / chair renter workers: the split saved when the booking was
+   * marked complete (null for wages staff, or before it's complete). Tips go
+   * 100% to the worker. See src/systems/bookings/data/pay-arrangements.ts.
+   */
+  commissionPercent?: number | null;
+  workerShare?: number | null;
+  shopShare?: number | null;
+  tip?: number;
+  /** Set once it's been paid out to a contractor on commission. */
+  commissionPayoutId?: string | null;
 };
 
 export const DEFAULT_OPENING_HOURS: OpeningDay[] = [
@@ -186,6 +202,8 @@ type SettingsRow = {
   cancellation_fee_hours?: number;
   owner_works?: boolean;
   business_types?: string[] | null;
+  default_commission_percent?: number | string | null;
+  payment_collector?: 'shop' | 'worker' | null;
 };
 type StaffRow = {
   id: string;
@@ -242,6 +260,11 @@ type BookingRow = {
   fee_status?: Booking['feeStatus'];
   deposit_refunded?: number | string;
   deposit_paid_at?: string | null;
+  commission_percent?: number | string | null;
+  worker_share?: number | string | null;
+  shop_share?: number | string | null;
+  tip?: number | string | null;
+  commission_payout_id?: string | null;
 };
 
 const validDays = <T,>(v: unknown): v is T[] => Array.isArray(v) && v.length === 7;
@@ -271,6 +294,8 @@ export const settingsFromRow = (r: SettingsRow): BookingSettings => ({
   cancellationFeeValue: Number(r.cancellation_fee_value ?? 0),
   cancellationFeeHours: r.cancellation_fee_hours ?? 24,
   ownerWorks: r.owner_works ?? true,
+  defaultCommissionPercent: r.default_commission_percent === null || r.default_commission_percent === undefined ? null : Number(r.default_commission_percent),
+  paymentCollector: r.payment_collector === 'worker' ? 'worker' : 'shop',
   businessTypes: r.business_types ?? [],
 });
 
@@ -336,6 +361,11 @@ export const bookingFromRow = (r: BookingRow): Booking => ({
   depositPaidAt: r.deposit_paid_at ?? null,
   cancellationFee: Number(r.cancellation_fee ?? 0),
   feeStatus: r.fee_status ?? 'none',
+  commissionPercent: r.commission_percent === null || r.commission_percent === undefined ? null : Number(r.commission_percent),
+  workerShare: r.worker_share === null || r.worker_share === undefined ? null : Number(r.worker_share),
+  shopShare: r.shop_share === null || r.shop_share === undefined ? null : Number(r.shop_share),
+  tip: Number(r.tip ?? 0),
+  commissionPayoutId: r.commission_payout_id ?? null,
 });
 
 const BOOKING_COLUMNS =
@@ -347,12 +377,16 @@ const BOOKING_COLUMNS =
 
 /** Added by later database files (reminders, cancellation fees, Stripe deposits): left out until those have been run. */
 const REMINDER_COLUMNS = 'reminder_status, reminder_reason, reminder_sent_at, cancellation_fee, fee_status, deposit_refunded, deposit_paid_at';
+/** Pay arrangements (20261213000000_booking_pay_arrangements.sql): left out until that file has been run. */
+const SPLIT_COLUMNS = 'commission_percent, worker_share, shop_share, tip, commission_payout_id';
 
 /** Bookings from about 13 months ago onwards (enough for a year of analytics). */
 async function fetchBookings() {
   const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
   const all: Booking[] = [];
-  let columns = `${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}`;
+  // Newest columns first; each fallback drops the ones a database that hasn't been updated yet doesn't have.
+  const choices = [`${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}, ${SPLIT_COLUMNS}`, `${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}`, BOOKING_COLUMNS];
+  let columns = choices[0];
   for (let from = 0; from < 50_000; from += 1000) {
     const page = () =>
       supabase
@@ -363,8 +397,8 @@ async function fetchBookings() {
         .order('id')
         .range(from, from + 999);
     let { data, error } = await page();
-    if (error?.code === '42703' && columns !== BOOKING_COLUMNS) {
-      columns = BOOKING_COLUMNS;
+    while (error?.code === '42703' && columns !== BOOKING_COLUMNS) {
+      columns = choices[choices.indexOf(columns) + 1];
       ({ data, error } = await page());
     }
     if (error) throw error;
@@ -411,6 +445,7 @@ export async function loadBookingsData() {
 }
 
 export function clearBookingsData() {
+  payArrangementsStore.set({ loaded: false, notReady: false, list: [] });
   bookingSettingsStore.set(null);
   bookingStaffStore.set([]);
   bookingServicesStore.set([]);
@@ -432,6 +467,8 @@ export function useBookingsSync() {
   useEffect(() => {
     if (!businessId || !bookingsSystem) return;
     loadBookingsData();
+    // Commission / chair renter settings (owner: everyone's; worker: their own).
+    loadPayArrangements();
     let timer: ReturnType<typeof setTimeout> | null = null;
     // Several changes together (e.g. a reschedule) reload once.
     const reload = () => {
@@ -482,6 +519,8 @@ function settingsColumns(p: Partial<BookingSettings>) {
   if (p.cancellationFeeValue !== undefined) c.cancellation_fee_value = p.cancellationFeeValue;
   if (p.cancellationFeeHours !== undefined) c.cancellation_fee_hours = p.cancellationFeeHours;
   if (p.ownerWorks !== undefined) c.owner_works = p.ownerWorks;
+  if (p.defaultCommissionPercent !== undefined) c.default_commission_percent = p.defaultCommissionPercent;
+  if (p.paymentCollector !== undefined) c.payment_collector = p.paymentCollector;
   return c;
 }
 

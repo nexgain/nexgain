@@ -1,7 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { comingSoon } from '@/components/auth/auth-screen';
-import { employeeSteps, maskLast4, type EmployeeSignupData, type EmployeeStepId } from '@/components/employee-signup/types';
+import { employeeSteps, maskLast4, type EmployeeSignupData, type EmployeeStepId, asksAboutAbn } from '@/components/employee-signup/types';
 import { Button, fieldStyles, SignupColors as C } from '@/components/signup/fields';
 import { choiceText } from '@/data/employee-super';
 
@@ -31,6 +31,10 @@ export function StepReview({
           { label: 'ABN', value: data.abn, step: 'personal' as const },
           { label: 'Registered for GST', value: data.gstRegistered ? 'Yes' : 'No', step: 'personal' as const },
         ]
+      : []),
+    // NexGain Bookings chair renters and commission workers.
+    ...(asksAboutAbn(data.employmentType)
+      ? [{ label: 'Working under an ABN', value: data.hasAbn === null ? '—' : data.hasAbn ? `Yes · ${data.abn}` : 'No', step: 'personal' as const }]
       : []),
     { label: 'Bank account', value: maskLast4(data.iban.replace(/\D/g, '').slice(-4) || data.accountNumber), step: 'bank' },
     // Australian businesses only (see businessUsesSuper).

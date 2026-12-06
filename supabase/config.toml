@@ -78,3 +78,13 @@ verify_jwt = false
 # stripe-refund: only the signed-in owner.
 [functions.stripe-refund]
 verify_jwt = true
+
+# NexGain Bookings chair renters (pay arrangements).
+# rent-pay: a renter pays rent with Stripe; Stripe sends them back here (not
+# signed in); the POST actions check the login themselves.
+[functions.rent-pay]
+verify_jwt = false
+
+# renter-stripe-connect: a chair renter connects their own Stripe account (as stripe-connect).
+[functions.renter-stripe-connect]
+verify_jwt = false

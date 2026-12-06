@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Card, employeeStyles, Icon, Icons } from '@/systems/bookings/components/employee/ui';
 import { BusinessLinkCard } from '@/systems/bookings/components/employee/business-link';
+import { TipAndSplit } from '@/systems/bookings/components/tip-split';
 import { EmployeeColors as C } from '@/constants/employee-theme';
 import { Radius, Spacing } from '@/constants/theme';
 import { useCurrentEmployee } from '@/data/current-employee';
@@ -157,6 +158,8 @@ function AppointmentCard({ booking: b, timeZone }: { booking: Booking; timeZone:
         ) : (
           <Text style={styles.muted}>You can mark it Completed or No-show once it starts.</Text>
         ))}
+      {/* Commission / chair renter: their share and the tip. */}
+      <TipAndSplit booking={b} asStaff />
       {(b.status === 'completed' || b.status === 'no_show') && (
         <Pressable onPress={() => mark('confirmed')} disabled={busy} accessibilityRole="button" hitSlop={6}>
           <Text style={styles.link}>Undo</Text>

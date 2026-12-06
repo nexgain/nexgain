@@ -47,6 +47,31 @@ export async function businessStripe(db: Db, businessId: string) {
   return { account: data.stripe_account_id as string, name: (data.name as string) ?? '' };
 }
 
+/**
+ * The Stripe account a booking's deposit goes to: a chair renter's own account
+ * (NexGain Bookings pay arrangements), otherwise the business's. null = it
+ * can't take payments. (anyStatus: for refunds of a deposit already taken.)
+ */
+export async function depositStripe(db: Db, row: { id: string; business_id: string }, anyStatus = false) {
+  const biz = await db.from('businesses').select('name, stripe_account_id, stripe_charges_enabled').eq('id', row.business_id).maybeSingle();
+  const name = (biz.data?.name as string) ?? '';
+  const { data: bk } = await db.from('bookings').select('staff_id').eq('id', row.id).maybeSingle();
+  if (bk?.staff_id) {
+    const { data: st } = await db.from('booking_staff').select('employee_id').eq('id', bk.staff_id).maybeSingle();
+    if (st?.employee_id) {
+      const { data: emp } = await db.from('employees').select('employment_type').eq('id', st.employee_id).maybeSingle();
+      if (emp?.employment_type === 'Chair renter') {
+        // Missing until the pay arrangements update is run: then no account (no deposit).
+        const { data: arr } = await db.from('worker_pay_arrangements').select('stripe_account_id, stripe_charges_enabled').eq('employee_id', st.employee_id).maybeSingle();
+        if (!arr?.stripe_account_id || (!anyStatus && !arr.stripe_charges_enabled)) return null;
+        return { account: arr.stripe_account_id as string, name };
+      }
+    }
+  }
+  if (!biz.data?.stripe_account_id || (!anyStatus && !biz.data.stripe_charges_enabled)) return null;
+  return { account: biz.data.stripe_account_id as string, name };
+}
+
 async function rpc<T>(db: Db, name: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await db.rpc(name, args);
   if (error) throw new Error(`${name}: ${error.message}`);
@@ -65,7 +90,7 @@ export type CheckoutResult = { url: string } | { paid: true } | { error: 'not_aw
 export async function startDepositCheckout(db: Db, token: string): Promise<CheckoutResult> {
   const row = await depositRow(db, { token });
   if (!row || !awaiting(row)) return { error: 'not_awaiting' };
-  const biz = await businessStripe(db, row.business_id);
+  const biz = await depositStripe(db, row);
   if (!biz) return { error: 'payments_off' };
 
   // The last payment page: if it was paid after all, use that; otherwise close it.
@@ -149,7 +174,7 @@ export async function settlePaidSession(db: Db, session: CheckoutSession, accoun
 export async function checkDepositPaid(db: Db, token: string) {
   const row = await depositRow(db, { token });
   if (!row || !row.checkout_session_id || !awaiting(row)) return;
-  const biz = await businessStripe(db, row.business_id);
+  const biz = await depositStripe(db, row);
   if (!biz) return;
   const session = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account });
   if (session.payment_status === 'paid') await settlePaidSession(db, session, biz.account);
@@ -159,7 +184,7 @@ export async function checkDepositPaid(db: Db, token: string) {
 export async function releaseUnpaid(db: Db, token: string) {
   const row = await depositRow(db, { token });
   if (!row || !awaiting(row)) return false;
-  const biz = await businessStripe(db, row.business_id);
+  const biz = await depositStripe(db, row);
   if (biz && row.checkout_session_id) {
     const s = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account }).catch(() => null);
     if (s?.payment_status === 'paid') {
@@ -185,7 +210,8 @@ export async function refundDeposit(db: Db, bookingId: string, amount: number, w
   const value = Math.round(amount * 100) / 100;
   if (!(value > 0)) return { ok: false, message: 'Enter an amount to refund above 0.' };
   if (value > left) return { ok: false, message: `You can refund up to ${left.toFixed(2)}.` };
-  const { data: biz } = await db.from('businesses').select('stripe_account_id').eq('id', row.business_id).maybeSingle();
+  const paidTo = await depositStripe(db, row, true);
+  const biz = paidTo ? { stripe_account_id: paidTo.account } : null;
   if (!biz?.stripe_account_id) return { ok: false, message: 'Stripe isn’t connected, so this can’t be refunded here.' };
   const total = Math.round((Number(row.deposit_refunded) + value) * 100) / 100;
   await refundPayment({

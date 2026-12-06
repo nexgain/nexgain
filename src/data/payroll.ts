@@ -24,6 +24,12 @@ import { taxOnPay, taxSetupFor } from '@/data/tax';
 import { ukFrequencyOf, ukPayLine, ukSalaryPay } from '@/data/uk/pay-line';
 import { supabase } from '@/lib/supabase';
 import { withholdingOf } from '@/modules/stp/store';
+import { systemOf } from '@/data/systems';
+import { commissionForPay } from '@/systems/bookings/data/commission-pay';
+import { isEmployeeOnCommission, isOffPayrollWorker } from '@/systems/bookings/data/pay-arrangements';
+
+/** Not paid through payroll: contractors (invoices), and NexGain Bookings chair renters and contractors on commission. */
+const offPayroll = (e: Employee) => isContractor(e) || isOffPayrollWorker(e);
 
 const dateKeyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -258,6 +264,18 @@ export function calculatePayLine(
   /** Weekend, public holiday and leave pay (see src/data/leave). null = none, so pay is as before. */
   extras: PayExtras | null = null,
 ): PayLine {
+  // NexGain Bookings only: an employee on commission is paid their commission
+  // share of completed bookings (plus tips), not an hourly rate. Commission
+  // counts towards super. Everyone else (and every other system): unchanged.
+  if (period && systemOf(businessStore.get()) === 'bookings' && isEmployeeOnCommission(employee)) {
+    const c = commissionForPay(employee.id, period);
+    const base: PayExtras = extras ?? {
+      lines: [], amount: 0, movedOrdinary: 0, movedOvertime: 0, superOrdinary: 0, superOvertime: 0,
+      accrualHours: 0, annualAccrued: 0, sickAccrued: 0, annualTaken: 0, sickTaken: 0, leaveTaken: [],
+    };
+    extras = { ...base, lines: [...base.lines, ...c.lines], amount: roundCents(base.amount + c.total), superOrdinary: roundCents(base.superOrdinary + c.commission) };
+    employee = { ...employee, payRate: 0, overtimeRate: 0, payType: 'hourly' };
+  }
   const rate = employee.payRate;
   const salaried = employee.payType === 'salary';
   const hours = split.total;
@@ -419,7 +437,8 @@ function payableLines(
     })
     .filter((l) => l.employee.status !== 'inactive' || l.hours > 0 || l.status !== 'Pending')
     // Contractors are paid through their invoices, not payroll (no double payments).
-    .filter((l) => !isContractor(l.employee) || l.status !== 'Pending');
+    // NexGain Bookings: chair renters and contractors on commission aren't in payroll either.
+    .filter((l) => !offPayroll(l.employee) || l.status !== 'Pending');
 }
 
 /** Pay for every employee in a period. Pass the payslips so approved weeks show what was paid. */
@@ -620,7 +639,7 @@ export async function approvePayments(payPeriod: Pick<Period, 'start' | 'end'>, 
   const lines = employeesStore
     .get()
     // Contractors are never paid through payroll (they invoice instead).
-    .filter((e) => employeeIds.includes(e.id) && !alreadyPaid.has(e.id) && !isContractor(e))
+    .filter((e) => employeeIds.includes(e.id) && !alreadyPaid.has(e.id) && !offPayroll(e))
     // Each employee's current rates and the current overtime rule; the payslip
     // keeps them, so later changes don't affect it.
     .map((e) =>

@@ -1,6 +1,8 @@
 // NexGain Bookings: the numbers for the dashboard, analytics and revenue pages.
 // A booking counts as money earned once its time has passed (or it's marked
 // Completed), unless it was cancelled or a no-show. Plain maths (tested).
+import { employeesStore } from '@/data/employees';
+import { isChairRenter } from '@/systems/bookings/data/pay-arrangements';
 import type { MoneyEntry } from '@/data/finance';
 import { zonedParts } from '@/systems/bookings/data/booking-time';
 import type { Booking, BookingStaff } from '@/systems/bookings/data/bookings';
@@ -15,8 +17,11 @@ export function countsAsRevenue(b: Booking, now = new Date()) {
 /** Bookings as revenue entries (for the revenue page, dashboard and analytics). */
 export function bookingRevenueEntries(bookings: Booking[], staff: BookingStaff[], now = new Date()): MoneyEntry[] {
   const names = new Map(staff.map((s) => [s.id, s.name]));
+  // Chair renters' clients pay the renter, not the shop: not the shop's revenue (the shop gets rent instead).
+  const people = employeesStore.get();
+  const renters = new Set(staff.filter((s) => isChairRenter(people.find((e) => e.id === s.employeeId))).map((s) => s.id));
   return bookings
-    .filter((b) => countsAsRevenue(b, now) && (b.price ?? 0) > 0)
+    .filter((b) => countsAsRevenue(b, now) && (b.price ?? 0) > 0 && !renters.has(b.staffId))
     .map((b) => ({
       id: `booking-${b.id}`,
       date: new Date(b.startsAt),

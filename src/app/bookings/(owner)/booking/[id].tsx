@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useEmployees } from '@/data/employees';
 import { ChoiceRow, SaveNote } from '@/systems/bookings/components/owner/booking-ui';
 import { ConfirmDialog } from '@/systems/bookings/components/owner/confirm-dialog';
 import { RefundDepositCard } from '@/systems/bookings/components/owner/refund-deposit-card';
+import { TipAndSplit } from '@/systems/bookings/components/tip-split';
+import { setsOwnHours, usePayArrangements } from '@/systems/bookings/data/pay-arrangements';
 import { DateField, FormField, TextField } from '@/systems/bookings/components/owner/form';
 import { Badge, Button, Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Spacing } from '@/constants/theme';
@@ -60,9 +63,13 @@ function useStartTimes(staffId: string | null, date: string, minutes: number, ig
   const shifts = useShifts();
   const bookings = useBookings();
   const timeOff = useTimeOff();
+  const employees = useEmployees();
+  const arrangements = usePayArrangements().list;
   if (!settings || !person) return [];
+  // Chair renters (and commission workers who set their own hours): their own hours, not the roster.
+  const worker = employees.find((e) => e.id === person.employeeId);
   return startTimes({
-    staff: person,
+    staff: setsOwnHours(worker, arrangements) ? { ...person, ownHours: person.hours } : person,
     dateKey: date,
     timeZone,
     durationMinutes: minutes,
@@ -380,6 +387,9 @@ function BookingDetails({ id }: { id: string }) {
           onPress={() => run(() => setBookingStatus(booking.id, 'confirmed'), 'Back to booked.')}
         />
       )}
+
+      {/* Commission / chair renter workers: the split and the tip. */}
+      <TipAndSplit booking={booking} asStaff={false} />
 
       <RefundDepositCard booking={booking} />
 

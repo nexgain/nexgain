@@ -13,6 +13,8 @@ import { supabase } from '@/lib/supabase';
 import { businessStore, type BusinessProfile } from '@/data/business';
 import { employeesStore, isContractor, type Employee } from '@/data/employees';
 import { createStore } from '@/data/store';
+import { arrangementOf, isOffPayrollWorker } from '@/systems/bookings/data/pay-arrangements';
+
 
 import {
   financialYearOf,
@@ -27,10 +29,15 @@ import {
   type TfnExemption,
 } from './shared';
 
+/** NexGain Bookings employees on commission: the owner's full-time / part-time / casual choice. */
+const BASIS_TYPE: Record<string, string> = { F: 'Full-time', P: 'Part-time', C: 'Casual' };
+
 export const isStpBusiness = (business: Pick<BusinessProfile, 'country'> | null | undefined) => business?.country === 'AU';
 
 /** Employees reported through STP: everyone except contractors and former employees with no pay. */
-export const isStpEmployee = (e: Pick<Employee, 'employmentType'>) => !isContractor(e);
+export const isStpEmployee = (e: Pick<Employee, 'employmentType'> & { id?: string; hasAbn?: boolean | null }) =>
+  // NexGain Bookings: chair renters and commission workers on an ABN (or not confirmed yet) aren't reported either.
+  !isContractor(e) && !isOffPayrollWorker(e);
 
 // ---------------------------------------------------------------------------
 // Business settings
@@ -163,7 +170,8 @@ export function stpEmployeeOf(e: Employee, s: EmployeeStp | undefined): StpEmplo
     startDate: e.startDate,
     endDate: s?.endDate ?? null,
     cessationReason: s?.cessationReason ?? null,
-    employmentType: e.employmentType,
+    // NexGain Bookings employees on commission: the full-time / part-time / casual the owner chose.
+    employmentType: e.employmentType === 'Commission' ? (BASIS_TYPE[arrangementOf(e.id)?.commissionBasis ?? ''] ?? 'Commission') : e.employmentType,
     salaryBasis: s?.salaryBasis ?? null,
     residency: s?.residency ?? 'resident',
     claimsTaxFreeThreshold: e.taxFreeThreshold,

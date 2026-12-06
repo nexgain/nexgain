@@ -219,18 +219,30 @@ async function build(ctx: Ctx, body: Body): Promise<
   // TODO(ATO): confirm the pay/update date to use for a finalisation sent after 30 June.
   const reportDate = run && kind === 'pay_event' ? run.pay_date : today > end ? end : today;
 
-  const [{ data: emps, error: e1 }, { data: stpRows, error: e2 }, { data: slips, error: e3 }, { data: voided, error: e4 }] = await Promise.all([
+  const [{ data: emps, error: e1 }, { data: stpRows, error: e2 }, { data: slips, error: e3 }, { data: voided, error: e4 }, { data: arrangements }, { data: abnRows }] = await Promise.all([
     ctx.db.from('employees').select('id, full_name, email, date_of_birth, start_date, employment_type, tax_free_threshold, employee_private(has_tfn)').eq('business_id', ctx.business.id),
     ctx.db.from('employee_stp').select('*').eq('business_id', ctx.business.id),
     ctx.db.from('payslips').select('id, employee_id, pay_run_id, pay_date, period_start, period_end, gross, ordinary_pay, overtime_pay, tax, super').eq('business_id', ctx.business.id).gte('pay_date', start).lte('pay_date', end),
     ctx.db.from('stp_voided_pay_runs').select('pay_run_id').eq('business_id', ctx.business.id),
+    // NexGain Bookings pay arrangements (missing until that update is run: then nobody has one).
+    ctx.db.from('worker_pay_arrangements').select('employee_id, commission_kind, commission_basis').eq('business_id', ctx.business.id),
+    // NexGain Bookings: "working under an ABN?" (missing until that update is run).
+    ctx.db.from('employees').select('id, has_abn').eq('business_id', ctx.business.id),
   ]);
+  const hasAbn = new Map(((abnRows ?? []) as { id: string; has_abn: boolean | null }[]).map((r) => [r.id, r.has_abn]));
+  const arrangementOf = new Map(((arrangements ?? []) as { employee_id: string; commission_kind: string | null; commission_basis: string | null }[]).map((a) => [a.employee_id, a]));
   if (e1 || e2 || e3 || e4) throw e1 ?? e2 ?? e3 ?? e4;
   const voidedRuns = new Set((voided ?? []).map((v: { pay_run_id: string }) => v.pay_run_id));
   if (run && kind === 'pay_event' && voidedRuns.has(run.id)) return { error: 'voided', message: 'This pay run was marked as a mistake, so it can’t be reported. Send a correction instead.' };
 
-  // Contractors are never reported.
-  const employeeRows = ((emps ?? []) as EmployeeRow[]).filter((e) => e.employment_type !== 'Contractor');
+  // Contractors are never reported, nor (NexGain Bookings) chair renters and contractors on commission.
+  // Employees on commission are reported with the full-time / part-time / casual the owner chose.
+  const BASIS: Record<string, string> = { F: 'Full-time', P: 'Part-time', C: 'Casual' };
+  const employeeRows = ((emps ?? []) as EmployeeRow[])
+    .filter((e) => e.employment_type !== 'Contractor' && e.employment_type !== 'Chair renter')
+    // Commission workers: only those who AREN'T on an ABN are employees (not answered yet = left out).
+    .filter((e) => !(e.employment_type === 'Commission' && hasAbn.get(e.id) !== false))
+    .map((e) => (e.employment_type === 'Commission' ? { ...e, employment_type: BASIS[arrangementOf.get(e.id)?.commission_basis ?? ''] ?? 'Commission' } : e));
   const employeeIds = new Set(employeeRows.map((e) => e.id));
   const stpById = new Map(((stpRows ?? []) as StpRow[]).map((r) => [r.employee_id, r]));
   const slipIds = (slips ?? []).map((p: { id: string }) => p.id);

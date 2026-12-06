@@ -16,7 +16,7 @@
 //
 // Setup: deploy as "stripe-webhook" with "Verify JWT" OFF (Stripe isn't signed in
 // to NexGain; the signature check replaces it). Secret: STRIPE_WEBHOOK_SECRET.
-import { settlePaidSession } from '../_shared/booking-deposits.ts';
+import { depositStripe, settlePaidSession } from '../_shared/booking-deposits.ts';
 import { adminDb } from '../_shared/connections.ts';
 import { verifyStripeSignature, type CheckoutSession } from '../_shared/stripe.ts';
 
@@ -78,8 +78,9 @@ Deno.serve(async (req) => {
         const pi = typeof obj.payment_intent === 'string' ? obj.payment_intent : null;
         if (pi && account) {
           const { data: bk } = await db.from('bookings').select('id, business_id').eq('payment_ref', pi).maybeSingle();
-          const { data: biz } = bk ? await db.from('businesses').select('stripe_account_id').eq('id', bk.business_id).maybeSingle() : { data: null };
-          if (bk && biz?.stripe_account_id === account) {
+          // The account the deposit was taken on (a chair renter's own, or the business's).
+          const paidTo = bk ? await depositStripe(db, bk, true) : null;
+          if (bk && paidTo?.account === account) {
             await db.rpc('booking_set_refunded', { p_booking: bk.id, p_total: Number(obj.amount_refunded ?? 0) / 100 });
           }
         }
@@ -90,6 +91,11 @@ Deno.serve(async (req) => {
         if (id) {
           await db
             .from('businesses')
+            .update({ stripe_charges_enabled: obj.charges_enabled === true, stripe_details_submitted: obj.details_submitted === true })
+            .eq('stripe_account_id', id);
+          // NexGain Bookings chair renters' own accounts.
+          await db
+            .from('worker_pay_arrangements')
             .update({ stripe_charges_enabled: obj.charges_enabled === true, stripe_details_submitted: obj.details_submitted === true })
             .eq('stripe_account_id', id);
         }

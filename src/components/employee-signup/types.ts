@@ -13,6 +13,10 @@ export type FoundBusiness = {
   industryCategory: string | null;
   /** e.g. "AU": decides which bank details are asked for. null for older businesses (treated as Australian). */
   country: string | null;
+  /** Which NexGain system the business uses (e.g. 'bookings'); null if unknown. */
+  systemType?: string | null;
+  /** NexGain Bookings: the shop's default commission split (the worker's %, null = not set) and who collects payments. */
+  commission?: { workerPercent: number | null; collector: 'shop' | 'worker' } | null;
 };
 
 export type PickedDocument = {
@@ -44,6 +48,22 @@ export type SignupInsurance = {
 
 export const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Casual', 'Salary', 'Contractor'] as const;
 
+/** NexGain Bookings only (barbers, salons...): extra worker types, shown only when joining a booking business. */
+export const BOOKING_WORKER_TYPES = ['Commission', 'Chair renter'] as const;
+export type WorkerType = (typeof EMPLOYMENT_TYPES)[number] | (typeof BOOKING_WORKER_TYPES)[number];
+
+/** The worker types someone joining this business can pick. */
+export const workerTypesFor = (business: FoundBusiness | null): readonly WorkerType[] =>
+  business?.systemType === 'bookings' ? [...EMPLOYMENT_TYPES, ...BOOKING_WORKER_TYPES] : EMPLOYMENT_TYPES;
+
+/** Chair renters and commission workers (NexGain Bookings) are asked "Are you working under an ABN?". */
+export const asksAboutAbn = (type: WorkerType | null) => type === 'Commission' || type === 'Chair renter';
+
+export const WORKER_TYPE_HINT: Partial<Record<WorkerType, string>> = {
+  Commission: 'You keep a % of each service you do. Your employer confirms the details.',
+  'Chair renter': 'You pay the shop rent and keep what you earn. Your employer confirms the rent.',
+};
+
 /** "51824753556" -> "51 824 753 556" while typing. */
 export function formatAbnInput(text: string) {
   const d = text.replace(/\D/g, '').slice(0, 11);
@@ -69,10 +89,12 @@ export type EmployeeSignupData = {
   dateOfBirth: Date | null;
   address: string;
   position: string;
-  employmentType: (typeof EMPLOYMENT_TYPES)[number] | null;
+  employmentType: WorkerType | null;
   /** Contractors only. */
   businessName: string;
   abn: string;
+  /** NexGain Bookings chair renters and commission workers: "Are you working under an ABN?" (null = not answered). */
+  hasAbn: boolean | null;
   gstRegistered: boolean | null;
   // Step 4 (which of these are used depends on the business's country)
   accountName: string;
@@ -112,6 +134,7 @@ export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
   employmentType: null,
   businessName: '',
   abn: '',
+  hasAbn: null,
   gstRegistered: null,
   accountName: '',
   bsb: '',
@@ -163,7 +186,8 @@ const CONTRACTOR_ADDITIONAL: StepInfo = {
 
 export function employeeSteps(data: Pick<EmployeeSignupData, 'business' | 'employmentType'>): StepInfo[] {
   const contractor = data.employmentType === 'Contractor';
-  const superStep = businessUsesSuper(data.business) && !contractor;
+  // Chair renters (NexGain Bookings) aren't paid by the shop, so no super or TFN either.
+  const superStep = businessUsesSuper(data.business) && !contractor && data.employmentType !== 'Chair renter';
   return ALL_STEPS.filter((s) => s.id !== 'super' || superStep).map((s) => (contractor && s.id === 'additional' ? CONTRACTOR_ADDITIONAL : s));
 }
 
