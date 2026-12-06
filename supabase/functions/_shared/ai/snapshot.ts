@@ -181,6 +181,7 @@ export async function loadSnapshot(db: SupabaseClient, businessId: string): Prom
       payRate: n(e.pay_rate),
       payType: s(e.pay_type) || 'hourly',
       ...(s(e.employment_type) === 'Contractor' ? { businessName: s(e.business_name), abn: s(e.abn) } : {}),
+      hasAbn: typeof e.has_abn === 'boolean' ? e.has_abn : null,
     })),
     shifts: shifts.map((sh) => ({
       id: s(sh.id),
