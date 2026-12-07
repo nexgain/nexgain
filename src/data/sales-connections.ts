@@ -1,5 +1,7 @@
-// Sales from tills and online shops (café, retail and booking businesses).
-// Stage 1: Square (till, Square Online website, QR / order-at-table).
+// Sales from tills, online shops and Stripe, in all five systems.
+// Square (till, Square Online website, QR / order-at-table) and Stripe (the
+// business's own Stripe account: website, QR ordering page, payment links,
+// Stripe invoices, Stripe Terminal).
 // Coming next: Shopify, WooCommerce, CSV upload (and later Tyro, Lightspeed, Zeller:
 // add them to SALES_OPTIONS below once their server side is built; see
 // supabase/functions/_shared/sales/import.ts).
@@ -13,13 +15,14 @@ import { PAYOUTS_CATEGORY, payoutSourceOf, type BankTransaction, type ExtraIncom
 import { businessStore, useBusiness } from '@/data/business';
 import { connectAccount, functionError, loadConnectedAccounts, useConnectedAccounts } from '@/data/connected-accounts';
 import { createStore } from '@/data/store';
+import { connectExistingStripe, connectStripe, loadStripeStatus, useStripeStatus } from '@/data/stripe';
 import { supabase } from '@/lib/supabase';
 import { matchPayouts, payoutText, type MoneyIn } from '@/systems/hospitality/data/money';
 
-export type SalesSource = 'square';
+export type SalesSource = 'square' | 'stripe';
 export type Channel = 'in_person' | 'online' | 'qr_table' | 'pickup_delivery';
 
-export const SOURCE_NAME: Record<SalesSource, string> = { square: 'Square' };
+export const SOURCE_NAME: Record<SalesSource, string> = { square: 'Square', stripe: 'Stripe' };
 
 export const CHANNEL_NAME: Record<Channel, string> = {
   in_person: 'In person',
@@ -40,17 +43,38 @@ export const CHANNEL_FILTERS: { value: ChannelFilter; label: string }[] = [
 export const channelMatches = (filter: ChannelFilter, channel: string | null | undefined) =>
   filter === 'all' || (filter === 'online' ? isOnline(channel) : !isOnline(channel));
 
-type SystemType = 'hospitality' | 'retail' | 'bookings';
+type SystemType = 'service' | 'hospitality' | 'leisure' | 'retail' | 'bookings';
+
+const STRIPE_SUB = 'Payments on your Stripe account: website, QR ordering, payment links, Stripe invoices and card readers';
 
 /** What each business type can connect (Shopify / WooCommerce / CSV come in later stages). */
 export const SALES_OPTIONS: Record<SystemType, { source: SalesSource; sub: string }[]> = {
-  hospitality: [{ source: 'square', sub: 'Your till, Square Online orders and QR / table orders' }],
-  retail: [{ source: 'square', sub: 'Your till and Square Online shop' }],
-  bookings: [{ source: 'square', sub: 'Payments at your till, matched to the bookings they’re for' }],
+  service: [
+    { source: 'square', sub: 'Payments at your Square reader or till' },
+    { source: 'stripe', sub: 'Payments on your Stripe account, matched to your invoices' },
+  ],
+  hospitality: [
+    { source: 'square', sub: 'Your till, Square Online orders and QR / table orders' },
+    { source: 'stripe', sub: STRIPE_SUB },
+  ],
+  leisure: [
+    { source: 'square', sub: 'Your till and Square Online bookings' },
+    { source: 'stripe', sub: 'Memberships, classes and passes paid on your Stripe account' },
+  ],
+  retail: [
+    { source: 'square', sub: 'Your till and Square Online shop' },
+    { source: 'stripe', sub: STRIPE_SUB },
+  ],
+  bookings: [
+    { source: 'square', sub: 'Payments at your till, matched to the bookings they’re for' },
+    { source: 'stripe', sub: 'Payments on your Stripe account (deposits taken through NexGain aren’t counted twice)' },
+  ],
 };
 
 export const salesSystemOf = (systemType: string | null | undefined): SystemType | null =>
-  systemType === 'hospitality' || systemType === 'retail' || systemType === 'bookings' ? systemType : null;
+  systemType === 'service' || systemType === 'hospitality' || systemType === 'leisure' || systemType === 'retail' || systemType === 'bookings'
+    ? systemType
+    : null;
 
 // ---------------------------------------------------------------------------
 // Loading
@@ -167,7 +191,7 @@ export async function syncSales(source: SalesSource, onProgress?: (imported: num
 async function reloadTypeData() {
   const type = businessStore.get()?.systemType;
   try {
-    if (type === 'hospitality') (await import('@/systems/hospitality/data/menu')).loadHospitalityData();
+    if (type === 'hospitality' || type === 'leisure') (await import('@/systems/hospitality/data/menu')).loadHospitalityData();
     else if (type === 'retail') (await import('@/systems/retail/data/sales')).loadSales();
     else if (type === 'bookings') (await import('@/systems/bookings/data/bookings')).loadBookingsData();
   } catch {
@@ -175,8 +199,24 @@ async function reloadTypeData() {
   }
 }
 
-/** Connect (Square's own login opens in the app), then bring in the last 90 days. */
-export async function connectSales(source: SalesSource, onProgress?: (imported: number) => void): Promise<SyncResult | { ok: false; message: string; cancelled: true }> {
+/** How to connect Stripe: their own existing account, or a new one made through NexGain. */
+export type StripeWay = 'existing' | 'new';
+
+/**
+ * Connect (the service's own login opens in the app), then bring in the last
+ * 90 days. Stripe: `stripeWay` = their own existing account or a new one.
+ */
+export async function connectSales(
+  source: SalesSource,
+  onProgress?: (imported: number) => void,
+  stripeWay: StripeWay = 'existing',
+): Promise<SyncResult | { ok: false; message: string; cancelled: true }> {
+  if (source === 'stripe') {
+    const r = stripeWay === 'existing' ? await connectExistingStripe() : await connectStripe();
+    if (!r.ok) return 'cancelled' in r ? r : { ok: false, message: r.message };
+    if (!r.status.connected) return { ok: false, message: '', cancelled: true };
+    return syncSales(source, onProgress);
+  }
   const r = await connectAccount(source);
   if (r.status === 'cancelled') return { ok: false, message: '', cancelled: true };
   if (r.status === 'error') return { ok: false, message: r.message };
@@ -187,8 +227,15 @@ export async function connectSales(source: SalesSource, onProgress?: (imported: 
 /** Which sales sources are connected right now. */
 export function useConnectedSales(): Set<SalesSource> {
   const accounts = useConnectedAccounts();
-  return new Set(accounts.filter((a) => a.provider === 'square').map(() => 'square' as const));
+  const stripe = useStripeStatus();
+  const set = new Set<SalesSource>();
+  if (accounts.some((a) => a.provider === 'square')) set.add('square');
+  if (stripe?.connected) set.add('stripe');
+  return set;
 }
+
+/** Loads whether Stripe is connected (Square comes with the other connected accounts). */
+export const loadSalesConnections = () => Promise.all([loadConnectedAccounts().catch(() => {}), loadStripeStatus().catch(() => {})]);
 
 /** "2 mins ago", "3 hours ago", "yesterday", "12 Nov". */
 export function timeAgo(iso: string | null, now = Date.now()) {
@@ -246,7 +293,10 @@ export function salesIncome(totals: DayTotal[]): ExtraIncome[] {
     }));
 }
 
-/** The services whose bank payouts are "Payouts" (their sales are already counted). */
+/**
+ * The services whose bank payouts are "Payouts" (their sales are already
+ * counted): connected Square / Stripe, and Stripe deposits for Bookings.
+ */
 export function usePayoutSources(stripeDeposits = false): Set<PayoutSource> {
   const connected = useConnectedSales();
   const set = new Set<PayoutSource>(connected);
@@ -341,12 +391,63 @@ export function usePayoutNotes(txns: BankTransaction[]): Map<string, string> {
     }
     for (const [from, list] of bySource) {
       const name = from === 'square' ? 'Square' : from === 'shopify' ? 'Shopify' : from === 'stripe' ? 'Stripe' : 'Payout';
-      const days = from === 'square' || from === 'shopify' ? salesByDayTotals(totals, from as SalesSource) : new Map<string, number>();
+      const days = from === 'square' || from === 'stripe' ? salesByDayTotals(totals, from) : new Map<string, number>();
       const matches = matchPayouts(list as unknown as MoneyIn[], days);
       for (const t of list) {
-        notes.set(t.id, from === 'stripe' ? 'Stripe payout of booking deposits (already counted as income)' : payoutText(name, t.amount, matches.get(t.id) ?? null));
+        const match = matches.get(t.id) ?? null;
+        notes.set(
+          t.id,
+          from === 'stripe' && !match && !days.size ? 'Stripe payout of booking deposits (already counted as income)' : payoutText(name, t.amount, match),
+        );
       }
     }
     return notes;
   }, [txns, totals]);
+}
+
+// ---------------------------------------------------------------------------
+// Service businesses: payments that might pay an invoice (owner checks)
+// ---------------------------------------------------------------------------
+
+export type InvoiceQuestion = {
+  saleId: string;
+  source: SalesSource;
+  amount: number;
+  soldAt: string;
+  description: string;
+  paymentDetail: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  clientName: string;
+};
+
+export const invoiceQuestionsStore = createStore<InvoiceQuestion[]>([]);
+export const useInvoiceQuestions = () => invoiceQuestionsStore.use();
+
+export async function loadInvoiceQuestions() {
+  if (businessStore.get()?.systemType !== 'service') return;
+  const { data, error } = await supabase.rpc('pos_invoice_questions');
+  // Not there until the Stripe sales database file has been run.
+  if (error) return;
+  invoiceQuestionsStore.set(
+    ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      saleId: String(r.sale_id),
+      source: r.source as SalesSource,
+      amount: Number(r.amount ?? 0),
+      soldAt: String(r.sold_at),
+      description: String(r.description ?? ''),
+      paymentDetail: String(r.payment_detail ?? ''),
+      invoiceId: String(r.invoice_id),
+      invoiceNumber: String(r.invoice_number ?? ''),
+      clientName: String(r.client_name ?? ''),
+    })),
+  );
+}
+
+/** Yes = the invoice is marked Paid; No = the payment stays as income. */
+export async function answerInvoiceQuestion(saleId: string, yes: boolean): Promise<string | null> {
+  const { error } = await supabase.rpc('pos_answer_invoice', { p_sale: saleId, p_yes: yes });
+  if (error) return error.code === 'P0001' ? error.message : 'Couldn’t save that. Please try again.';
+  invoiceQuestionsStore.set((list) => list.filter((q) => q.saleId !== saleId));
+  return null;
 }

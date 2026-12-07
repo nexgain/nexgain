@@ -5,7 +5,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SaveNote } from '@/systems/bookings/components/owner/booking-ui';
 import { Button, Card, OwnerIcons } from '@/systems/bookings/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
-import { connectStripe, refreshStripeStatus, stripeLabel, useStripeStatus } from '@/data/stripe';
+import { syncSales } from '@/data/sales-connections';
+import { connectExistingStripe, connectStripe, refreshStripeStatus, stripeLabel, useStripeStatus } from '@/data/stripe';
 
 /**
  * "Connect Stripe to take deposits": the owner connects their own Stripe
@@ -24,12 +25,15 @@ export function StripeConnectCard() {
     }, []),
   );
 
-  async function connect() {
+  /** existing = log into their own Stripe account; otherwise NexGain makes a new one. */
+  async function connect(existing = false) {
     setBusy(true);
     setMessage(null);
-    const r = await connectStripe();
+    const r = existing ? await connectExistingStripe() : await connectStripe();
     setBusy(false);
-    if (!r.ok) return setMessage({ tone: 'error', text: r.message });
+    if (!r.ok) return 'cancelled' in r ? undefined : setMessage({ tone: 'error', text: r.message });
+    // Their sales on Stripe come into NexGain too (the last 90 days, then by themselves).
+    if (r.status.connected) syncSales('stripe').catch(() => {});
     if (r.status.chargesEnabled) setMessage({ tone: 'ok', text: 'Stripe is connected. You can now take deposits.' });
     else if (r.status.detailsSubmitted) setMessage({ tone: 'ok', text: 'Thanks! Stripe is checking your details. This is usually quick; check back soon.' });
     else if (r.status.connected) setMessage({ tone: 'error', text: 'Stripe isn’t finished yet. Tap “Finish setting up Stripe” to carry on where you left off.' });
@@ -51,13 +55,18 @@ export function StripeConnectCard() {
         <Text style={[styles.statusText, ready ? styles.okText : styles.todoText]}>{label}</Text>
       </View>
       <Text style={styles.muted}>{hint}</Text>
-      {!ready && (
-        <Button
-          label={busy ? 'Opening Stripe…' : status?.connected ? 'Finish setting up Stripe' : 'Connect Stripe to take deposits'}
-          icon={OwnerIcons.link}
-          onPress={connect}
-          disabled={busy}
-        />
+      {!ready && status?.connected && status.connectedVia !== 'oauth' && (
+        <Button label={busy ? 'Opening Stripe…' : 'Finish setting up Stripe'} icon={OwnerIcons.link} onPress={() => connect()} disabled={busy} />
+      )}
+      {!status?.connected && (
+        <>
+          <Button label={busy ? 'Opening Stripe…' : 'I already use Stripe'} icon={OwnerIcons.link} onPress={() => connect(true)} disabled={busy} />
+          <Text style={styles.muted}>
+            Log into your own Stripe account. Stripe will ask you to allow NexGain to manage your account: NexGain only takes deposits and reads your
+            sales. It never moves your money or changes your settings.
+          </Text>
+          <Button label="I don’t have Stripe yet" variant="secondary" onPress={() => connect(false)} disabled={busy} />
+        </>
       )}
       {ready && <Text style={styles.muted}>See your payments, refunds and payouts any time at dashboard.stripe.com.</Text>}
       <SaveNote message={message} />

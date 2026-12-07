@@ -150,6 +150,12 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
           match: ['/retail/stores'],
         },
         {
+          label: 'Customers',
+          icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
+          href: '/retail/customers',
+          match: ['/retail/customers'],
+        },
+        {
           label: 'Integrations',
           icon: { ios: 'puzzlepiece.extension.fill', android: 'extension', web: 'extension' },
           href: '/retail/integrations',

@@ -7,7 +7,7 @@ import { useRefreshConnectedAccountsOnFocus } from '@/data/connected-accounts';
 
 // More > Integrations: Email (Gmail and Outlook can be connected so emails send
 // straight from the owner's address), Bank account (transactions come into the
-// Transactions tab) and Card payments (Stripe, for booking deposits). Other apps
+// Transactions tab). Stripe and Square are under Sales & payments. Other apps
 // are hidden for now (src/constants/features.ts).
 export default function IntegrationsScreen() {
   const business = useBusiness();
@@ -27,7 +27,6 @@ export default function IntegrationsScreen() {
         onEmailAppChange={(emailApp) => updateBusiness({ emailApp })}
         apps={apps}
         onToggleApp={toggleBusinessApp}
-        showStripe
       />
       <SalesConnections />
     </OwnerScreen>

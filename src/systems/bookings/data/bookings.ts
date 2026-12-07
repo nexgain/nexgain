@@ -123,6 +123,8 @@ export type Booking = {
   depositRefunded: number;
   /** When the deposit was paid (counts as income in Transactions). */
   depositPaidAt: string | null;
+  /** Paid by bank (PayTo / direct debit), waiting for the bank to confirm (the time stays held). */
+  depositProcessing: boolean;
   /** Paid at the till (a Square payment matched to this booking): when, how much, card / cash. */
   paidAt: string | null;
   paidAmount: number | null;
@@ -247,6 +249,7 @@ type BookingRow = {
   fee_status?: Booking['feeStatus'];
   deposit_refunded?: number | string;
   deposit_paid_at?: string | null;
+  deposit_processing?: boolean | null;
   paid_at?: string | null;
   paid_amount?: number | string | null;
   paid_method?: string | null;
@@ -342,6 +345,7 @@ export const bookingFromRow = (r: BookingRow): Booking => ({
   paymentStatus: r.payment_status ?? 'none',
   depositRefunded: Number(r.deposit_refunded ?? 0),
   depositPaidAt: r.deposit_paid_at ?? null,
+  depositProcessing: r.deposit_processing === true,
   paidAt: r.paid_at ?? null,
   paidAmount: r.paid_amount === null || r.paid_amount === undefined ? null : Number(r.paid_amount),
   paidMethod: r.paid_method ?? null,
@@ -358,7 +362,7 @@ const BOOKING_COLUMNS =
 
 /** Added by later database files (reminders, cancellation fees, Stripe deposits): left out until those have been run. */
 const REMINDER_COLUMNS =
-  'reminder_status, reminder_reason, reminder_sent_at, cancellation_fee, fee_status, deposit_refunded, deposit_paid_at, paid_at, paid_amount, paid_method';
+  'reminder_status, reminder_reason, reminder_sent_at, cancellation_fee, fee_status, deposit_refunded, deposit_paid_at, paid_at, paid_amount, paid_method, deposit_processing';
 
 /** Bookings from about 13 months ago onwards (enough for a year of analytics). */
 async function fetchBookings() {
@@ -1039,7 +1043,7 @@ export const depositIncome = (b: Pick<Booking, 'paymentStatus' | 'depositAmount'
  * e.g. "Deposit paid $10.00 — $30.00 left to pay on the day", "Awaiting deposit
  * ($10.00)", "$10.00 deposit refunded", or null with no deposit.
  */
-export function depositText(b: Pick<Booking, 'status' | 'price' | 'depositAmount' | 'paymentStatus' | 'depositRefunded'>) {
+export function depositText(b: Pick<Booking, 'status' | 'price' | 'depositAmount' | 'paymentStatus' | 'depositRefunded'> & { depositProcessing?: boolean }) {
   if (!b.depositAmount) return null;
   const amount = formatPrice(b.depositAmount);
   switch (b.paymentStatus) {
@@ -1053,7 +1057,8 @@ export function depositText(b: Pick<Booking, 'status' | 'price' | 'depositAmount
     case 'failed':
       return `${amount} deposit wasn’t paid`;
     case 'pending':
-      return b.status === 'confirmed' ? `Awaiting deposit (${amount})` : null;
+      if (b.status !== 'confirmed') return null;
+      return b.depositProcessing ? `Deposit paid by bank (${amount}) — waiting for the bank to confirm` : `Awaiting deposit (${amount})`;
     default:
       return null;
   }

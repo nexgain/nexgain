@@ -87,3 +87,8 @@ verify_jwt = true
 # square-webhook: Square isn't signed in; every message's Square signature is checked.
 [functions.square-webhook]
 verify_jwt = false
+
+# unsubscribe: the link in reminder / offer emails (people aren't signed in; the
+# secret code in the link is the check).
+[functions.unsubscribe]
+verify_jwt = false

@@ -6,9 +6,10 @@ import { SvgXml } from 'react-native-svg';
 import { BrandLogos, BrandTileColors } from '@/constants/brand-logos';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
-import { disconnectAccount, loadConnectedAccounts } from '@/data/connected-accounts';
+import { disconnectAccount } from '@/data/connected-accounts';
 import {
   connectSales,
+  loadSalesConnections,
   loadSalesData,
   loadUnmatchedItems,
   SALES_OPTIONS,
@@ -21,7 +22,9 @@ import {
   useSyncStates,
   useUnmatchedItems,
   type SalesSource,
+  type StripeWay,
 } from '@/data/sales-connections';
+import { disconnectStripe } from '@/data/stripe';
 
 type Note = { tone: 'ok' | 'error'; text: string } | null;
 
@@ -49,22 +52,31 @@ export function SalesConnections() {
   const [busy, setBusy] = useState<SalesSource | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [note, setNote] = useState<Note>(null);
+  // Stripe: choosing "I already use Stripe" or "I don't have Stripe yet".
+  const [choosingStripe, setChoosingStripe] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
+      loadSalesConnections().catch(() => {});
       loadSalesData().catch(() => {});
       loadUnmatchedItems().catch(() => {});
     }, []),
   );
 
   if (!system) return null;
-  const matchRoute = system === 'hospitality' ? '/hospitality/match-items' : system === 'retail' ? '/retail/match-items' : null;
+  const matchRoute =
+    system === 'hospitality' ? '/hospitality/match-items' : system === 'leisure' ? '/leisure/match-items' : system === 'retail' ? '/retail/match-items' : null;
 
-  async function connect(source: SalesSource) {
+  async function connect(source: SalesSource, stripeWay?: StripeWay) {
+    if (source === 'stripe' && !stripeWay) {
+      setChoosingStripe(true);
+      return;
+    }
+    setChoosingStripe(false);
     setBusy(source);
     setNote(null);
     setProgress(0);
-    const r = await connectSales(source, setProgress);
+    const r = await connectSales(source, setProgress, stripeWay);
     setBusy(null);
     setProgress(null);
     if ('cancelled' in r) return;
@@ -84,10 +96,15 @@ export function SalesConnections() {
   }
 
   async function disconnect(source: SalesSource) {
-    const yes = await confirm(`Disconnect ${SOURCE_NAME[source]}?`, 'New sales will stop coming in. Sales already in NexGain stay.');
+    const yes = await confirm(
+      `Disconnect ${SOURCE_NAME[source]}?`,
+      source === 'stripe' && system === 'bookings'
+        ? 'New sales will stop coming in, and your booking page won’t be able to take deposits. Sales already in NexGain stay.'
+        : 'New sales will stop coming in. Sales already in NexGain stay.',
+    );
     if (!yes) return;
-    const error = await disconnectAccount(source);
-    await loadConnectedAccounts().catch(() => {});
+    const error = source === 'stripe' ? await disconnectStripe() : await disconnectAccount(source);
+    await loadSalesConnections().catch(() => {});
     setNote(error ? { tone: 'error', text: error } : { tone: 'ok', text: `${SOURCE_NAME[source]} disconnected.` });
   }
 
@@ -126,7 +143,7 @@ export function SalesConnections() {
               </View>
               {working ? (
                 <ActivityIndicator color={C.accent} />
-              ) : !isOn || needsReconnect ? (
+              ) : source === 'stripe' && choosingStripe && !isOn ? null : !isOn || needsReconnect ? (
                 <Pressable onPress={() => connect(source)} accessibilityRole="button" accessibilityLabel={`Connect ${SOURCE_NAME[source]}`} style={styles.button}>
                   <Text style={styles.buttonText}>{needsReconnect ? 'Reconnect' : 'Connect'}</Text>
                 </Pressable>
@@ -135,6 +152,26 @@ export function SalesConnections() {
           );
         })}
       </View>
+
+      {choosingStripe && !connected.has('stripe') && (
+        <View style={styles.choice}>
+          <Text style={styles.name}>Connect Stripe</Text>
+          <Pressable onPress={() => connect('stripe', 'existing')} accessibilityRole="button" style={styles.button}>
+            <Text style={styles.buttonText}>I already use Stripe</Text>
+          </Pressable>
+          <Text style={styles.sub}>
+            Log into your own Stripe account. Stripe will ask you to allow NexGain to manage your account: NexGain only reads your sales and fees. It never
+            moves your money or changes your settings.
+          </Text>
+          <Pressable onPress={() => connect('stripe', 'new')} accessibilityRole="button" style={styles.buttonSecondary}>
+            <Text style={styles.buttonSecondaryText}>I don’t have Stripe yet</Text>
+          </Pressable>
+          <Text style={styles.sub}>NexGain sets up a free Stripe account for your business (Stripe asks for your ABN and bank account).</Text>
+          <Pressable onPress={() => setChoosingStripe(false)} accessibilityRole="button" hitSlop={8}>
+            <Text style={styles.linkMuted}>Not now</Text>
+          </Pressable>
+        </View>
+      )}
 
       {matchRoute && unmatched.length > 0 && (
         <Pressable onPress={() => router.push(matchRoute as Href)} accessibilityRole="button" style={styles.matchRow}>
@@ -148,7 +185,7 @@ export function SalesConnections() {
         </Pressable>
       )}
       {note && <Text style={[styles.note, note.tone === 'error' ? styles.errorText : styles.okText]}>{note.text}</Text>}
-      <Text style={styles.hint}>View only: NexGain reads your sales and can never take, move or refund money. Shopify, WooCommerce and file uploads are coming next.</Text>
+      <Text style={styles.hint}>NexGain reads your sales and fees; it never moves or refunds your money. Shopify, WooCommerce and file uploads are coming next.</Text>
     </View>
   );
 }
@@ -171,7 +208,18 @@ const styles = StyleSheet.create({
   link: { color: C.accent, fontSize: 15, fontWeight: '600' },
   linkMuted: { color: C.textSecondary, fontSize: 15 },
   button: { backgroundColor: C.accent, borderRadius: Radius.medium, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, minHeight: 40, justifyContent: 'center' },
-  buttonText: { color: C.onAccent, fontSize: 15, fontWeight: '700' },
+  buttonText: { color: C.onAccent, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  buttonSecondary: {
+    borderRadius: Radius.medium,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    minHeight: 44,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: C.accent,
+  },
+  buttonSecondaryText: { color: C.accent, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  choice: { gap: Spacing.two, padding: Spacing.three, borderRadius: Radius.medium, backgroundColor: C.surface, borderWidth: 1, borderColor: C.accent },
   matchRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -22,6 +22,8 @@ const TOP_LEVEL = new Set([
   '/payroll',
   '/invoices',
   '/ai-assistant',
+  '/clients',
+  '/follow-ups',
   '/jobs',
   '/roster',
   '/employees',

@@ -12,11 +12,20 @@
 //      -> 200 { sent: true, to }
 //      -> 4xx/5xx { error, message }
 //
+// The same timer also sends follow-up reminders (service businesses): "6 months
+// after a Pressure washing job, email this". The database picks them
+// (followup_claim_due: only clients who agreed and haven't unsubscribed, once per
+// rule and job, 9 am - 5 pm business time) and logs each one on the client.
+//
 // Setup: deploy as "send-reminders" with "Verify JWT" OFF (the timer has no
 // NexGain login; the password or the owner's login is checked here instead).
 // Secret: REMINDERS_CRON_SECRET (the same password the timer sends).
 import { adminDb, CORS, EMAIL_PROVIDERS, env, ownerBusinessId, PROVIDERS, reply, type ProviderId } from '../_shared/connections.ts';
+import { buildFollowUp, type WaitUnit } from '../_shared/follow-up-message.ts';
 import { ACCOUNT_COLUMNS, EMAIL, oneLine, ReconnectNeeded, sendFromAccount, type AccountRow } from '../_shared/mail.ts';
+
+/** The public page each unsubscribe link opens (GitHub Pages, next to the booking page). */
+const unsubscribePage = () => (Deno.env.get('UNSUBSCRIBE_PAGE_URL')?.trim() || 'https://nexgain.github.io/nexgain/unsubscribe/').replace(/\/?$/, '/');
 
 type Db = ReturnType<typeof adminDb>;
 
@@ -221,6 +230,97 @@ async function sendDue(db: Db) {
   return { due: due.length, sent, failed };
 }
 
+// ---------- Timer: follow-up reminders ----------
+
+type FollowUpDue = {
+  log_id: string;
+  business_id: string;
+  business_name: string;
+  business_phone: string;
+  business_email: string;
+  timezone: string;
+  client_name: string;
+  client_email: string;
+  unsubscribe_token: string;
+  service: string;
+  wait_amount: number;
+  wait_unit: WaitUnit;
+  subject: string;
+  message: string;
+  discount: string;
+  offer_days: number | null;
+};
+
+async function sendFollowUps(db: Db) {
+  const { data, error } = await db.rpc('followup_claim_due', { p_limit: 40 });
+  // Not there until the clients database file has been run.
+  if (error) {
+    if (!/followup_claim_due/.test(error.message)) console.error('send-reminders follow-ups:', error.message);
+    return { due: 0, sent: 0, failed: 0 };
+  }
+  const due = (data ?? []) as FollowUpDue[];
+  const accounts = new Map<string, AccountRow[]>();
+  const settings = new Map<string, { email_app: string; reminder_provider: string | null }>();
+  let sent = 0;
+  let failed = 0;
+  const done = (id: string, status: 'sent' | 'failed', reason = '') => db.rpc('followup_done', { p_log: id, p_status: status, p_reason: reason });
+
+  for (const r of due) {
+    if (!EMAIL.test(r.client_email)) {
+      failed++;
+      await done(r.log_id, 'failed', "The client's email address doesn't look right.");
+      continue;
+    }
+    if (!accounts.has(r.business_id)) {
+      accounts.set(r.business_id, await accountsFor(db, r.business_id));
+      const { data: b } = await db.from('businesses').select('email_app, reminder_provider').eq('id', r.business_id).maybeSingle();
+      settings.set(r.business_id, { email_app: b?.email_app ?? '', reminder_provider: b?.reminder_provider ?? null });
+    }
+    const pref = settings.get(r.business_id)!;
+    const account = pickAccount(accounts.get(r.business_id)!, pref.reminder_provider, pref.email_app);
+    if (!account) {
+      failed++;
+      await done(r.log_id, 'failed', NOT_CONNECTED);
+      continue;
+    }
+    const { subject, body } = buildFollowUp(
+      {
+        subject: r.subject,
+        message: r.message,
+        service: r.service,
+        waitAmount: r.wait_amount,
+        waitUnit: r.wait_unit,
+        discount: r.discount ?? '',
+        offerDays: r.offer_days,
+      },
+      {
+        clientName: r.client_name,
+        businessName: r.business_name,
+        businessPhone: r.business_phone,
+        businessEmail: r.business_email,
+        timeZone: r.timezone,
+        today: new Date(),
+        unsubscribeUrl: `${unsubscribePage()}?t=${encodeURIComponent(r.unsubscribe_token)}`,
+      },
+    );
+    try {
+      await sendFromAccount(db, account, { to: r.client_email, subject, body, fromName: r.business_name, attachment: null });
+      sent++;
+      await done(r.log_id, 'sent');
+    } catch (e) {
+      failed++;
+      if (e instanceof ReconnectNeeded) {
+        accounts.set(r.business_id, accounts.get(r.business_id)!.filter((a) => a.id !== account.id));
+        await done(r.log_id, 'failed', reconnectReason(account.provider));
+      } else {
+        console.error('send-reminders follow-up:', r.log_id, e instanceof Error ? e.message : e);
+        await done(r.log_id, 'failed', `${PROVIDERS[account.provider].name} couldn't send the email.`);
+      }
+    }
+  }
+  return { due: due.length, sent, failed };
+}
+
 // ---------- The owner's test reminder ----------
 
 async function sendTest(req: Request, db: Db, body: Record<string, unknown>) {
@@ -286,8 +386,9 @@ Deno.serve(async (req) => {
     if (cronSecret) {
       if (cronSecret !== env('REMINDERS_CRON_SECRET')) return reply(401, { error: 'Wrong password.' });
       const result = await sendDue(db);
-      if (result.due > 0) console.log('send-reminders:', result);
-      return reply(200, result);
+      const followUps = await sendFollowUps(db);
+      if (result.due > 0 || followUps.due > 0) console.log('send-reminders:', result, 'follow-ups:', followUps);
+      return reply(200, { ...result, followUps });
     }
     const body = await req.json().catch(() => ({}));
     if (body?.test === true) return await sendTest(req, db, body);

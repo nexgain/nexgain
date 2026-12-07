@@ -154,6 +154,12 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
           badge: unread,
         },
         {
+          label: 'Customers',
+          icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
+          href: '/bookings/customers',
+          match: ['/bookings/customers'],
+        },
+        {
           label: 'Integrations',
           icon: { ios: 'puzzlepiece.extension.fill', android: 'extension', web: 'extension' },
           href: '/bookings/integrations',

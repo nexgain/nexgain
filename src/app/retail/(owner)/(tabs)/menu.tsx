@@ -56,6 +56,12 @@ export default function OwnerMoreScreen() {
             />
           )}
           <ActionRow
+            icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
+            label="Customers"
+            onPress={() => router.navigate('/retail/customers' as Href)}
+            showDivider
+          />
+          <ActionRow
             icon={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
             label="AI Assistant"
             onPress={() => router.navigate('/retail/ai-assistant')}

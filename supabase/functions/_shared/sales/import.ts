@@ -20,7 +20,7 @@ import type { adminDb } from '../connections.ts';
 
 type Db = ReturnType<typeof adminDb>;
 
-export const SALE_SOURCES = ['square', 'shopify', 'woocommerce', 'csv', 'tyro', 'lightspeed', 'zeller'] as const;
+export const SALE_SOURCES = ['square', 'stripe', 'shopify', 'woocommerce', 'csv', 'tyro', 'lightspeed', 'zeller'] as const;
 export type SaleSource = (typeof SALE_SOURCES)[number];
 
 export type Channel = 'in_person' | 'online' | 'qr_table' | 'pickup_delivery';
@@ -37,6 +37,8 @@ export type SaleLineIn = {
   /** What was paid for this line, after discounts, incl. GST (dollars). */
   total: number;
   gst: number;
+  /** A payment with no items (saved with its description; never "matched"). */
+  oneOff?: boolean;
 };
 
 export type SaleIn = {
@@ -58,6 +60,16 @@ export type SaleIn = {
   locationName: string;
   /** ISO time it was sold. */
   soldAt: string;
+  /** The payment's own description, e.g. "Payment for Table 4" or "Invoice INV-0004". */
+  description?: string;
+  /** The customer's email (matches service invoices). */
+  customerEmail?: string;
+  /**
+   * The customer, ONLY when the sale came with their details (an online order,
+   * or an email / phone given at the till). Anonymous sales leave this out.
+   * consent = they ticked the checkout's own "send me offers" box.
+   */
+  customer?: { name: string; email: string; phone: string; address: string; consent: boolean } | null;
   lines: SaleLineIn[];
 };
 
@@ -98,6 +110,8 @@ export async function saveSale(db: Db, businessId: string, sale: SaleIn): Promis
     staff_name: cut(sale.staffName, 100),
     location_name: cut(sale.locationName, 100),
     sold_at: sale.soldAt,
+    description: cut(sale.description, 500),
+    customer_email: cut(sale.customerEmail, 200),
     updated_at: new Date().toISOString(),
   };
   const { data, error } = await db.from('pos_sales').upsert(row, { onConflict: 'business_id,source,external_id' }).select('id').single();
@@ -117,6 +131,7 @@ export async function saveSale(db: Db, businessId: string, sale: SaleIn): Promis
         quantity: round2(l.quantity),
         total: round2(l.total),
         gst: round2(l.gst),
+        one_off: !!l.oneOff,
         sort: i,
       })),
     );
@@ -124,6 +139,20 @@ export async function saveSale(db: Db, businessId: string, sale: SaleIn): Promis
   }
   const { error: applyError } = await db.rpc('pos_apply_sale', { p_sale: saleId });
   if (applyError) throw new Error(`filing the sale: ${applyError.message}`);
+  // Retail Customers: only sales that came with an email or phone (never anonymous ones).
+  const c = sale.customer;
+  if (c && (c.email.trim() || c.phone.trim())) {
+    const { error: customerError } = await db.rpc('pos_link_customer', {
+      p_sale: saleId,
+      p_name: c.name,
+      p_email: c.email,
+      p_phone: c.phone,
+      p_address: c.address,
+      p_consent: c.consent,
+    });
+    // Not there until the clients database file has been run: the sale is still saved.
+    if (customerError) console.warn('saving the customer:', customerError.message);
+  }
   return saleId;
 }
 

@@ -28,6 +28,8 @@ export type SquarePayment = {
   card_details?: { card?: { card_brand?: string; last_4?: string } };
   application_details?: { square_product?: string };
   note?: string;
+  /** The email the customer gave for their receipt (till) or at checkout (online). */
+  buyer_email_address?: string;
 };
 
 type SquareLine = {
@@ -49,14 +51,45 @@ export type SquareOrder = {
   source?: { name?: string };
   ticket_name?: string;
   line_items?: SquareLine[];
-  fulfillments?: { type?: string }[];
+  fulfillments?: {
+    type?: string;
+    pickup_details?: { recipient?: SquareRecipient };
+    shipment_details?: { recipient?: SquareRecipient };
+    delivery_details?: { recipient?: SquareRecipient };
+  }[];
   tenders?: { payment_id?: string; type?: string }[];
   total_money?: Money;
   total_tax_money?: Money;
   total_tip_money?: Money;
 };
 
+type SquareRecipient = {
+  display_name?: string;
+  email_address?: string;
+  phone_number?: string;
+  address?: { address_line_1?: string; address_line_2?: string; locality?: string; administrative_district_level_1?: string; postal_code?: string };
+};
+
 const dollars = (m: Money) => (m?.amount ?? 0) / 100;
+
+/**
+ * The customer, only when the sale came with their details: an online order's
+ * pickup / delivery / shipping contact, or an email given for a till receipt.
+ * Square doesn't say whether they agreed to offers, so consent is never assumed.
+ */
+export function customerOf(order: SquareOrder | null, payments: SquarePayment[]) {
+  const r = (order?.fulfillments ?? [])
+    .map((f) => f.shipment_details?.recipient ?? f.delivery_details?.recipient ?? f.pickup_details?.recipient)
+    .find((x) => !!x);
+  const email = r?.email_address || payments.find((p) => p.buyer_email_address)?.buyer_email_address || '';
+  const phone = r?.phone_number || '';
+  if (!email.trim() && !phone.trim()) return null;
+  const a = r?.address;
+  const address = a
+    ? [a.address_line_1, a.address_line_2, a.locality, [a.administrative_district_level_1, a.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+    : '';
+  return { name: r?.display_name ?? '', email, phone, address, consent: false };
+}
 
 /** Square's API with a working token. 401/403 = connect again (e.g. new permissions needed). */
 export class SquareClient {
@@ -228,6 +261,8 @@ export async function toSale(sq: SquareClient, order: SquareOrder | null, allPay
     staffName: await sq.staffName(first?.team_member_id),
     locationName: await sq.locationName(order?.location_id ?? first?.location_id),
     soldAt: order?.closed_at ?? first?.created_at ?? order?.created_at ?? new Date().toISOString(),
+    customerEmail: customerOf(order, payments)?.email ?? '',
+    customer: customerOf(order, payments),
     lines,
   };
 }

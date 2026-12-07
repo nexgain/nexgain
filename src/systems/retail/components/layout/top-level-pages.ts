@@ -25,6 +25,7 @@ const TOP_LEVEL = new Set([
   '/retail/analytics',
   '/retail/alerts',
   '/retail/integrations',
+  '/retail/customers',
   '/retail/categories',
   '/retail/stores',
   '/retail/business-profile',

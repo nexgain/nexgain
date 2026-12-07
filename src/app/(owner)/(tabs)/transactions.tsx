@@ -5,6 +5,7 @@ import { useCategoryLabel } from '@/systems/leisure/data/labels';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SwitchRow } from '@/components/owner/form';
+import { InvoicePaymentQuestions } from '@/components/owner/invoice-payment-questions';
 import { NeedsReviewCard } from '@/components/owner/money-review';
 import { MoneyInSummary } from '@/systems/hospitality/components/owner/money-cards';
 import { ReceiptIcons, useAddReceipt } from '@/components/owner/receipt-ui';
@@ -180,6 +181,8 @@ export default function TransactionsScreen() {
       )}
 
       <NeedsReviewCard feed={feed} />
+      {/* Service businesses: Stripe / Square payments that might pay an invoice. */}
+      <InvoicePaymentQuestions />
 
       {/* NexGain Hospitality: card payouts vs daily sales, delivery share, card fees, overdue invoices. */}
       {hospitality && <MoneyInSummary feed={feed} />}

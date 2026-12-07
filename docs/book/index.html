@@ -116,6 +116,8 @@
     .deposit-due { border: 2px solid var(--amber, #f59e0b); border-radius: 12px; padding: 12px 16px; margin-top: 14px; font-size: 17px; }
     .deposit-due div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
     .deposit-due div span:last-child { font-weight: 700; text-align: right; }
+    .offers { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; font-weight: 400; font-size: 15px; color: var(--text, #111827); cursor: pointer; }
+    .offers input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; }
     .terms { background: var(--amber-soft); color: #78350f; border-radius: 12px; padding: 12px 14px; margin-top: 14px; font-size: 14px; }
     .terms strong { display: block; margin-bottom: 4px; }
     .terms p { margin: 4px 0 0; }
@@ -350,7 +352,8 @@
     var pickedStaff = null; // null = anyone available
     var pickedSlot = null;
     // The confirmation is emailed automatically (and texted too, once text messages are set up).
-    var details = { name: '', phone: '', email: '', notes: '' };
+    // offers: the "Happy to receive reminders and offers" tick (unticked unless the customer ticks it).
+    var details = { name: '', phone: '', email: '', notes: '', offers: false };
 
     /** The bookable people who do this service. */
     function staffFor(service) {
@@ -566,15 +569,24 @@
         field('email', 'Email', 'email', { autocomplete: 'email', maxlength: 200, required: true }),
         field('phone', 'Mobile number (optional)', 'tel', { autocomplete: 'tel', maxlength: 30 }),
         [el('p', { class: 'muted', text: 'We’ll email your booking confirmation.' })],
+        [offersTick()],
         notes,
         [
           errorText ? el('div', { class: 'error', role: 'alert', text: errorText }) : null,
           termsBox(pickedService, pickedStaff, page.cancelNoticeHours, page.cancellationPolicy, page.cancellationFee),
           button,
-          deposit ? el('p', { class: 'muted', style: 'text-align:center;margin-top:8px', text: 'You’ll pay the deposit securely on Stripe’s page. Your time is held for 30 minutes while you pay.' }) : null,
+          deposit ? el('p', { class: 'muted', style: 'text-align:center;margin-top:8px', text: 'Pay securely on Stripe’s page by credit or debit card, Apple Pay or Google Pay, or from your bank account (where the business offers it). Your time is held for 30 minutes while you pay.' }) : null,
         ]
       ));
       show([backButton(function () { chooseTime(); }), progress(4), el('h1', { text: 'Your details' }), form]);
+    }
+
+    /** Optional and unticked: only customers who tick it can be sent reminders and offers (Spam Act). */
+    function offersTick() {
+      var box = el('input', { type: 'checkbox', id: 'offers', onchange: function (e) { details.offers = e.target.checked; } });
+      box.checked = details.offers === true;
+      var name = (page && page.business && page.business.name) || 'us';
+      return el('label', { for: 'offers', class: 'offers' }, [box, el('span', { text: 'Happy to receive reminders and offers from ' + name + ' by email. You can unsubscribe at any time.' })]);
     }
 
     function confirmBooking(button) {
@@ -588,7 +600,7 @@
       button.disabled = true;
       button.textContent = depositText(pickedService, pickedStaff) ? 'Opening the payment page…' : 'Booking…';
       post({ action: 'book', b: slug, service: pickedService.id, staff: pickedStaff || '', start: pickedSlot.start,
-        name: details.name, phone: details.phone, email: details.email, notes: details.notes, confirmBy: 'both' })
+        name: details.name, phone: details.phone, email: details.email, notes: details.notes, confirmBy: 'both', offers: details.offers === true })
         .then(function (r) {
           // A deposit is due: off to Stripe's payment page (the time is held meanwhile).
           if (r.checkoutUrl) { loading('Opening the secure payment page…'); location.href = r.checkoutUrl; return; }
@@ -626,7 +638,7 @@
       var refunded = Number(b.depositRefunded || 0);
       if (b.paymentStatus === 'refunded') return money(dep) + ' refunded';
       if (b.paymentStatus === 'paid') return money(dep) + ' paid' + (refunded > 0 ? ', ' + money(refunded) + ' refunded' : b.status === 'cancelled' ? ' (not refunded)' : '');
-      if (b.paymentStatus === 'pending' && b.status === 'confirmed') return money(dep) + ' waiting for payment';
+      if (b.paymentStatus === 'pending' && b.status === 'confirmed') return money(dep) + (b.depositProcessing ? ' paid by bank (confirming)' : ' waiting for payment');
       if (b.paymentStatus === 'failed') return money(dep) + ' not paid';
       return '';
     }
@@ -640,6 +652,7 @@
         var b = r.booking;
         header(b.business);
         if (b.paymentStatus === 'paid') return paidPage(b);
+        if (b.depositProcessing) return processingPage(b);
         if (b.awaitingDeposit && tries < 8) return setTimeout(function () { backFromPayment(tries + 1); }, 2500);
         if (b.awaitingDeposit) return awaitingPage(b, 'We haven’t heard from the payment page yet. If you paid, you’ll get a confirmation shortly; there’s no need to pay again.');
         manage(b);
@@ -654,6 +667,16 @@
         contact(),
       ]);
     }
+    /** Paid from a bank account: the bank confirms later. The time is held; no paying again. */
+    function processingPage(b) {
+      show([
+        el('div', { class: 'result note', role: 'status' }, [el('span', { class: 'icon', text: '✓' }), el('span', { text: 'Bank payment received: waiting for your bank' })]),
+        el('p', { text: 'Your time is held. Bank payments take a little longer to confirm (usually a minute, or up to 2 working days for a direct debit). We’ll email your confirmation as soon as it’s through. There’s no need to pay again.' }),
+        bookingSummary(b),
+        contact(),
+      ]);
+    }
+
     /** Backed out of Stripe's page (or came back later): pay now, or let the time go. */
     function awaitingPage(b, note) {
       var pay = el('button', { class: 'primary', type: 'button', text: 'Try again: pay ' + money(b.depositAmount) + ' deposit' });
@@ -664,6 +687,7 @@
           .then(function (r) {
             if (r.checkoutUrl) { location.href = r.checkoutUrl; return; }
             if (r.booking && r.booking.paymentStatus === 'paid') return paidPage(r.booking);
+            if (r.booking && r.booking.depositProcessing) return processingPage(r.booking);
             manage(r.booking || b, 'Sorry, the time to pay ran out, so this booking was cancelled. Please book again.');
           })
           .catch(function (e) { awaitingPage(b, e.message); });
@@ -711,7 +735,8 @@
       loading('Loading your booking…');
       get({ m: token }).then(function (r) {
         header(r.booking.business);
-        if (r.booking.awaitingDeposit) awaitingPage(r.booking);
+        if (r.booking.depositProcessing) processingPage(r.booking);
+        else if (r.booking.awaitingDeposit) awaitingPage(r.booking);
         else manage(r.booking);
       }).catch(function (e) { failed(e.code === 'not_found' ? 'This booking could not be found. Please check the link in your email.' : e.message); });
     }

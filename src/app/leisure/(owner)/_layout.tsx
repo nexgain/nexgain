@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Colors } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
 import { useCurrentEmployee } from '@/data/current-employee';
+import { useTillSalesSync } from '@/data/sales-connections';
 import { homeFor, systemOf } from '@/data/systems';
 import { useHospitalitySync } from '@/systems/hospitality/data/menu';
 import { LeisureDesktopShell } from '@/systems/leisure/components/owner/leisure-desktop-shell';
@@ -19,6 +20,8 @@ export default function LeisureOwnerLayout() {
   const me = useCurrentEmployee();
   // The venue's sales types and sales (the same engine as NexGain Hospitality).
   useHospitalitySync();
+  // Sales from a connected Square / Stripe account.
+  useTillSalesSync();
 
   // Only leisure owners belong here: anyone else goes to their own home page.
   if (me) return <Redirect href={homeFor('employee', business)} />;

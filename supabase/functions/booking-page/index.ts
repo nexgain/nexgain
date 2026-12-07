@@ -10,7 +10,8 @@
 //   GET  ?b=slug                                     -> business, services, staff
 //   GET  ?b=slug&service=&staff=&from=YYYY-MM-DD&days=N -> days with free times
 //   GET  ?b=slug&service=&staff=&day=YYYY-MM-DD     -> free times that day
-//   POST { action: 'book', b, service, staff, start, name, phone, email, notes }
+//   POST { action: 'book', b, service, staff, start, name, phone, email, notes, offers? }
+//   (offers: the customer ticked "Happy to receive reminders and offers")
 // Changing or cancelling (link in the confirmation email: .../book/?m=<secret code>)
 //   GET  ?m=code                                     -> the booking
 //   GET  ?m=code&from=&days= / ?m=code&day=          -> free times to move to
@@ -84,7 +85,7 @@ async function checkoutFor(db: Db, token: string) {
   try {
     const r = await startDepositCheckout(db, token);
     if ('url' in r) return { checkoutUrl: r.url };
-    if ('paid' in r) return { paid: true };
+    if ('paid' in r || 'processing' in r) return { paid: true };
     return { error: r.error };
   } catch (e) {
     console.error('booking-page checkout:', e instanceof Error ? e.message : e);
@@ -244,7 +245,12 @@ Deno.serve(async (req) => {
     let booking = result.booking as View & { awaitingDeposit?: boolean };
     // Confirmations always go to the email (and the mobile, once texts are set up).
     if (kind === 'booked') {
-      await db.from('bookings').update({ confirm_by: 'both' }).eq('manage_token', booking.token);
+      // "Happy to receive reminders and offers": only when the customer ticked it (unticked by default).
+      const offers = body.offers === true;
+      await db
+        .from('bookings')
+        .update({ confirm_by: 'both', ...(offers ? { marketing_consent: true, marketing_consent_at: new Date().toISOString() } : {}) })
+        .eq('manage_token', booking.token);
       booking = { ...booking, confirmBy: 'both' };
     }
     // With a deposit: the booking holds the time, and the customer pays on Stripe's

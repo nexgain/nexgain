@@ -76,6 +76,12 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
       title: 'Business',
       items: [
         {
+          label: 'Clients',
+          icon: { ios: 'person.2.fill', android: 'group', web: 'group' },
+          href: '/clients',
+          match: ['/clients'],
+        },
+        {
           label: 'Jobs',
           icon: { ios: 'briefcase.fill', android: 'work', web: 'work' },
           href: '/jobs',
@@ -134,6 +140,12 @@ export function OwnerDesktopShell({ children }: { children: ReactNode }) {
           href: '/reminders',
           match: ['/reminders'],
           badge: cantSend,
+        },
+        {
+          label: 'Follow-up reminders',
+          icon: { ios: 'arrow.uturn.backward.circle.fill', android: 'campaign', web: 'campaign' },
+          href: '/follow-ups',
+          match: ['/follow-ups'],
         },
       ],
     },
