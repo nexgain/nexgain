@@ -13,6 +13,7 @@ import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { useIsDesktop } from '@/hooks/use-desktop';
 import { logOut } from '@/lib/auth';
 import { DeleteAccountButton } from '@/components/account/delete-account';
+import { OwnerLegalCard } from '@/components/legal/legal-link';
 
 // Owner screens that don't fit in the tab bar.
 export default function OwnerMoreScreen() {
@@ -151,6 +152,8 @@ export default function OwnerMoreScreen() {
           />
         </View>
       </Card>
+      {/* Terms of Service, Worker Terms, Privacy Policy (src/constants/legal). */}
+      <OwnerLegalCard />
       <Card>
         <ActionRow
           icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout', web: 'logout' }}

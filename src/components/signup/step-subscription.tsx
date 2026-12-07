@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Button, Field, fieldStyles, Icon, Input, Note, SignupColors as C } from '@/components/signup/fields';
 import type { StepProps } from '@/components/signup/types';
+import { BILLING_SUMMARY } from '@/constants/legal';
 
 const FEATURES = [
   'Unlimited quotes & invoices',
@@ -87,6 +88,7 @@ export function StepSubscription({ onNext }: StepProps) {
         </View>
       </View>
 
+      <Note>{BILLING_SUMMARY}</Note>
       <Button label="Start Subscription" arrow onPress={startSubscription} />
       <Note>You won&apos;t be charged until after your first month. You can cancel anytime.</Note>
     </>

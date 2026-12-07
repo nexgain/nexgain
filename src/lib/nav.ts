@@ -16,7 +16,7 @@ import { businessStore, useBusiness } from '@/data/business';
 import { isVenueSystem, systemOf, usesSharedScreens } from '@/data/systems';
 
 /** Pages outside any system (login, sign-up...): never changed. */
-const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-access', '/employee-login', '/employee-signup', '/forgot-password', '/reset-password', '/oauth-return', '/join'];
+const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-access', '/employee-login', '/employee-signup', '/forgot-password', '/reset-password', '/oauth-return', '/join', '/legal'];
 
 /**
  * System 1 pages that NexGain Hospitality doesn't have (jobs, quotes,

@@ -22,6 +22,7 @@ import { router } from '@/lib/nav';
 
 import { PAY_TYPE_HELP, PAY_TYPE_LABEL, useRealEstate } from '../data/realestate';
 import { agentMissingText, useMyAgent } from './listing-edit-screen';
+import { EmployeeLegalCard } from '@/components/legal/legal-link';
 
 const STATES = ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT'] as const;
 export const LICENCE_PREFIX = 'Real estate licence';
@@ -123,6 +124,8 @@ export function AgentProfileScreen() {
         ))}
       </Card>
 
+      {/* Terms of Service, Worker Terms, Privacy Policy (src/constants/legal). */}
+      <EmployeeLegalCard />
       <Card style={styles.logout}>
         <ListRow
           icon={<IconBadge name={LOGOUT} color={E.danger} background={E.dangerSoft} />}

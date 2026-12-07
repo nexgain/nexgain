@@ -20,6 +20,7 @@ import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
 
 import { useIsAgency } from '../data/realestate';
+import { OwnerLegalCard } from '@/components/legal/legal-link';
 
 const icon = (ios: string, material: string) => ({ ios, android: material, web: material }) as never;
 
@@ -79,6 +80,8 @@ export function RealEstateMoreScreen() {
           <ActionRow icon={icon('square.and.arrow.up', 'ios_share')} label="Accountant export" onPress={go('/accountant-export')} showDivider />
         </View>
       </Card>
+      {/* Terms of Service, Worker Terms, Privacy Policy (src/constants/legal). */}
+      <OwnerLegalCard />
       <Card>
         <ActionRow
           icon={icon('rectangle.portrait.and.arrow.right', 'logout')}

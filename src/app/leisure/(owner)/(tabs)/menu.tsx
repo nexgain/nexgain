@@ -13,6 +13,7 @@ import { businessUsesGst, businessUsesSuper } from '@/data/super-rules';
 import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
 import { DeleteAccountButton } from '@/components/account/delete-account';
+import { OwnerLegalCard } from '@/components/legal/legal-link';
 
 // Entertainment & Leisure: everything that doesn't fit in the tab bar
 // (Home, Sales, Payroll, Money, AI). No bookings, quotes, menu or supplier ordering.
@@ -109,6 +110,8 @@ export default function LeisureMoreScreen() {
           />
         </View>
       </Card>
+      {/* Terms of Service, Worker Terms, Privacy Policy (src/constants/legal). */}
+      <OwnerLegalCard />
       <Card>
         <ActionRow
           icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout', web: 'logout' }}

@@ -19,6 +19,8 @@ export type SignupData = {
   email: string;
   password: string;
   confirmPassword: string;
+  /** Ticked "I agree to the Terms of Service and Privacy Policy" (unticked to start). */
+  agreedToTerms: boolean;
   // Step 2
   businessName: string;
   logo: string | null;
@@ -98,6 +100,7 @@ export const EMPTY_SIGNUP: SignupData = {
   email: '',
   password: '',
   confirmPassword: '',
+  agreedToTerms: false,
   businessName: '',
   logo: null,
   abn: '',

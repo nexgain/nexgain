@@ -24,6 +24,7 @@ import { saveSignupApps } from '@/data/business-apps';
 import { saveBusinessPayment, updateBusinessPayment } from '@/data/invoices';
 import { DEFAULT_SELECTED_COUNT, findIndustry, industryDefaults } from '@/data/industries';
 import { signUp } from '@/lib/auth';
+import { acceptTerms } from '@/lib/legal';
 import { reloadSession } from '@/lib/session';
 import { saveDefaultFund } from '@/data/employee-super';
 import { businessUsesSuper } from '@/data/super-rules';
@@ -149,6 +150,9 @@ export default function OwnerSignupScreen() {
         if (signUpError.includes('already exists')) setStep(0);
         return false;
       }
+      // The Terms of Service and Privacy Policy they ticked on the first step (saved with the version).
+      const termsProblem = await acceptTerms('owner');
+      if (termsProblem) console.warn('Terms acceptance not saved at sign-up:', termsProblem);
       const business = await createBusinessOnline(toProfile(data));
       updateBusinessPayment({
         accountName: data.bankAccountName,
