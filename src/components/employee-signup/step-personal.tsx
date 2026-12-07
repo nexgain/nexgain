@@ -6,7 +6,7 @@ import { asksAboutAbn, formatAbnInput, WORKER_TYPE_HINT, workerTypesFor, type Em
 import { useNativePicker } from '@/components/pickers/use-native-picker';
 import { Button, Field, Icon, Input, SignupColors as C } from '@/components/signup/fields';
 import { formatShortDate } from '@/data/employee-roster';
-import { AGENT_ROLES, PAY_TYPE_HELP, PAY_TYPE_LABEL, PAY_TYPES } from '@/systems/realestate/data/realestate';
+import { AGENT_PAY_TYPES, AGENT_ROLES, commissionOnlyProblem, PAY_TYPE_HELP, PAY_TYPE_LABEL, STAFF_PAY_TYPES, workerGroupOf } from '@/systems/realestate/data/realestate';
 
 const PICKER_THEME = {
   sheet: C.card,
@@ -21,6 +21,7 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
   const [tried, setTried] = useState(false);
   // NexGain Real Estate agencies: agent roles and "How are you paid?" (Australian real estate pay arrangements).
   const realEstate = data.business?.systemType === 'realestate';
+  const agentChoice = !!data.rePayType && workerGroupOf(data.rePayType) === 'agent';
   const roles = realEstate ? [...AGENT_ROLES] : suggestRoles(data.business?.industry ?? null, data.business?.industryCategory ?? null);
   const today = new Date();
   const dobPicker = useNativePicker({
@@ -42,7 +43,14 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
     dateOfBirth: !data.dateOfBirth && 'Choose your date of birth.',
     position: !data.position.trim() && 'Choose or type your position.',
     employmentType: !data.employmentType && 'Choose your employment type.',
-    rePayType: realEstate && !data.rePayType && 'Choose how you’re paid.',
+    rePayType:
+      realEstate &&
+      ((!data.rePayType && 'Choose how you work with the agency.') ||
+        // Commission only: 21 or over, 12+ months' sales experience and a licence number.
+        (data.rePayType === 'commission' &&
+          (commissionOnlyProblem({ dateOfBirth: data.dateOfBirth, experienceMonths: data.reExperience.trim() ? Number(data.reExperience) : null, licenceNumber: data.reLicence }) ?? false))),
+    reLicence: realEstate && agentChoice && !data.reLicence.trim() && 'Enter your licence or registration certificate number.',
+    reSplit: realEstate && agentChoice && data.reSplit.trim() !== '' && !(Number(data.reSplit) >= 0 && Number(data.reSplit) <= 100) && 'Your share is a % from 0 to 100, e.g. 60.',
     // Only asked of contractors.
     abn: (contractor || (abnQuestion && data.hasAbn === true)) && data.abn.replace(/\D/g, '').length !== 11 && 'Enter your 11-digit ABN (numbers only).',
     hasAbn: abnQuestion && data.hasAbn === null && 'Choose Yes or No.',
@@ -152,30 +160,86 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
       </Field>
 
       {realEstate && (
-        <Field label="How are you paid?" error={tried && errors.rePayType} hint="Your agency checks this and sets your commission split.">
-          <View style={styles.payTypes} accessibilityRole="radiogroup">
-            {PAY_TYPES.map((p) => {
-              const selected = data.rePayType === p;
-              return (
-                <Pressable
-                  key={p}
-                  onPress={() =>
-                    update({
-                      rePayType: p,
-                      // An ABN contractor signs up as a contractor (invoices, no payroll or super).
-                      ...(p === 'contractor' ? { employmentType: 'Contractor' as const } : data.employmentType === 'Contractor' ? { employmentType: null } : {}),
-                    })
-                  }
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  style={[styles.payType, selected && styles.typeSelected]}>
-                  <Text style={[styles.payTypeTitle, selected && styles.typeTextSelected]}>{PAY_TYPE_LABEL[p]}</Text>
-                  <Text style={[styles.typeHint, selected && styles.typeTextSelected]}>{PAY_TYPE_HELP[p]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Field>
+        <>
+          <Field label="How do you work with this agency?" error={tried && errors.rePayType} hint="Your agency checks this and can change it later.">
+            {[
+              { title: 'Agents: you list and sell your own properties under the agency', types: AGENT_PAY_TYPES },
+              { title: 'Staff: you work for the agency and don’t have your own listings', types: STAFF_PAY_TYPES },
+            ].map((g) => (
+              <View key={g.title} style={styles.payTypes} accessibilityRole="radiogroup" accessibilityLabel={g.title}>
+                <Text style={styles.groupTitle}>{g.title}</Text>
+                {g.types.map((p) => {
+                  const selected = data.rePayType === p;
+                  return (
+                    <Pressable
+                      key={p}
+                      onPress={() =>
+                        update({
+                          rePayType: p,
+                          // An ABN contractor signs up as a contractor (invoices, no payroll or super);
+                          // a casual as casual. Choosing something else undoes it.
+                          ...(p === 'contractor'
+                            ? { employmentType: 'Contractor' as const }
+                            : p === 'casual'
+                              ? { employmentType: 'Casual' as const }
+                              : data.employmentType === 'Contractor' || data.employmentType === 'Casual'
+                                ? { employmentType: null }
+                                : {}),
+                        })
+                      }
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      style={[styles.payType, selected && styles.typeSelected]}>
+                      <Text style={[styles.payTypeTitle, selected && styles.typeTextSelected]}>{PAY_TYPE_LABEL[p]}</Text>
+                      <Text style={[styles.typeHint, selected && styles.typeTextSelected]}>{PAY_TYPE_HELP[p]}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </Field>
+
+          <Field label="Licence or registration certificate number" optional={!agentChoice} error={tried && errors.reLicence}>
+            <Input
+              value={data.reLicence}
+              onChangeText={(reLicence) => update({ reLicence })}
+              autoCapitalize="characters"
+              accessibilityLabel="Licence or registration number"
+              hasError={tried && !!errors.reLicence}
+            />
+          </Field>
+          <Field label="Months of real estate sales experience" optional hint="e.g. 18 for a year and a half. 0 if you’re new.">
+            <Input
+              value={data.reExperience}
+              onChangeText={(t) => update({ reExperience: t.replace(/\D/g, '').slice(0, 4) })}
+              keyboardType="number-pad"
+              accessibilityLabel="Months of sales experience"
+            />
+          </Field>
+          {agentChoice && (
+            <>
+              <Field label="Your commission split (your %)" optional error={tried && errors.reSplit} hint="e.g. 60 for a 60/40 split. Your agency can change it.">
+                <Input
+                  value={data.reSplit}
+                  onChangeText={(t) => update({ reSplit: t.replace(/[^\d.]/g, '').slice(0, 5) })}
+                  keyboardType="decimal-pad"
+                  accessibilityLabel="Commission split percent"
+                  hasError={tried && !!errors.reSplit}
+                />
+              </Field>
+              {data.rePayType === 'retainer' || data.rePayType === 'salary_commission' ? (
+                <Field label={data.rePayType === 'retainer' ? 'Retainer per week ($)' : 'Salary per year ($)'} optional hint="If you know it. Your agency can change it.">
+                  <Input
+                    value={data.reBasePay}
+                    onChangeText={(t) => update({ reBasePay: t.replace(/[^\d.]/g, '').slice(0, 9) })}
+                    keyboardType="decimal-pad"
+                    accessibilityLabel={data.rePayType === 'retainer' ? 'Retainer per week' : 'Salary per year'}
+                  />
+                </Field>
+              ) : null}
+            </>
+          )}
+        </>
       )}
 
       {/* NexGain Bookings: the commission split the owner set (read only). */}
@@ -379,6 +443,12 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: C.border,
     backgroundColor: C.field,
+  },
+  groupTitle: {
+    color: C.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 6,
   },
   payTypeTitle: {
     color: C.text,

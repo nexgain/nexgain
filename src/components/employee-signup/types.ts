@@ -97,7 +97,13 @@ export type EmployeeSignupData = {
   hasAbn: boolean | null;
   gstRegistered: boolean | null;
   /** NexGain Real Estate agencies only: how they're paid (their agency confirms it). */
-  rePayType: 'retainer' | 'wage' | 'commission' | 'contractor' | null;
+  rePayType: 'commission' | 'retainer' | 'salary_commission' | 'contractor' | 'wage' | 'casual' | 'trainee' | null;
+  /** NexGain Real Estate: licence / registration number (needed by agents), months of sales experience,
+   *  and for agents their commission split % and retainer (weekly) or salary (yearly), all as typed. */
+  reLicence: string;
+  reExperience: string;
+  reSplit: string;
+  reBasePay: string;
   // Step 4 (which of these are used depends on the business's country)
   accountName: string;
   /** BSB (AU), routing number (US) or sort code (UK). */
@@ -139,6 +145,10 @@ export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
   hasAbn: null,
   gstRegistered: null,
   rePayType: null,
+  reLicence: '',
+  reExperience: '',
+  reSplit: '',
+  reBasePay: '',
   accountName: '',
   bsb: '',
   accountNumber: '',

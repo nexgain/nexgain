@@ -63,6 +63,9 @@ export async function loadRealEstateData(db: SupabaseClient, businessId: string)
       weeklyRent: n(r.weekly_rent),
       contractDate: (r.contract_date as string | null) ?? null,
       secondAgentId: (r.second_agent_id as string | null) ?? null,
+      photoCount: Array.isArray(r.photos) ? (r.photos as unknown[]).length : 0,
+      financeDate: (r.finance_date as string | null) ?? null,
+      createdAt: s(r.created_at),
     })),
     leads: ((leads.data ?? []) as Row[]).map((r) => ({
       id: s(r.id),

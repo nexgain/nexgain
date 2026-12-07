@@ -20,7 +20,7 @@ import { FormField, TextField } from '@/components/owner/form';
 import { Button, Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
-import { useCurrentEmployee } from '@/data/current-employee';
+import { currentEmployeeStore, useCurrentEmployee } from '@/data/current-employee';
 import { formatMoney } from '@/data/payroll';
 import { router } from '@/lib/nav';
 
@@ -31,6 +31,9 @@ import {
   deleteListing,
   removeListingPhoto,
   saveListing,
+  APPROVAL_LABEL,
+  approveListing,
+  sendBackListing,
   STAGE_HELP,
   STAGE_LABEL,
   STAGES_FOR,
@@ -98,17 +101,28 @@ const show = (n: number | null) => (n === null ? '' : String(n));
  * shows while loading, before the database update has been run, or if the
  * owner has marked them as no longer with the agency.
  */
-export function agentMissingText(re: { loaded: boolean; notReady: boolean }) {
+export function agentMissingText(re: { loaded: boolean; notReady: boolean; agents?: Agent[] }) {
   if (!re.loaded) return 'Loading…';
   if (re.notReady) return 'Real estate isn’t switched on yet: the agency’s database update hasn’t been run. Ask the agency owner to run it, then open the app again.';
+  // Staff (Group B): listings and appointments are for agents.
+  const me = currentEmployeeStore.get();
+  if (me && re.agents?.some((a) => a.employeeId === me.id && a.active && a.workerGroup === 'staff')) {
+    return 'Listings are for agents. You’re set up as staff, so your shifts are on My Schedule. If that’s wrong, ask the agency owner.';
+  }
   return 'You’re not an active agent at this agency right now. Ask the agency owner to check you on their Agents page.';
 }
 
-/** The signed-in staff member's agent record (agent side). */
-export function useMyAgent(): Agent | null {
+/** The signed-in person's record at the agency (agents and staff). */
+export function useMyRecord(): Agent | null {
   const me = useCurrentEmployee();
   const re = useRealEstate();
   return re.agents.find((a) => !!me && a.employeeId === me.id && a.active) ?? null;
+}
+
+/** The signed-in agent (Group A only: staff get null, so listing pages are closed to them). */
+export function useMyAgent(): Agent | null {
+  const mine = useMyRecord();
+  return mine && mine.workerGroup === 'agent' ? mine : null;
 }
 
 export function ListingEditScreen({ mode = 'owner' }: { mode?: ListingMode }) {
@@ -197,7 +211,35 @@ function Form({ existing, mode, myAgent }: { existing: Listing | null; mode: Lis
     removeListingPhoto(path).catch(() => {});
   }
   const gstRegistered = business?.gstRegistered ?? false;
-  const commissionLocked = existing ? re.commissions.some((c) => c.listingId === existing.id && c.status !== 'ready') : false;
+  // Locked once commission on this sale is being paid (owed / payable commission can still change).
+  const commissionLocked = existing ? re.commissions.some((c) => c.listingId === existing.id && c.status !== 'ready' && c.status !== 'pending') : false;
+  const approval = existing?.approvalStatus ?? (agentSide ? 'pending' : 'approved');
+  const [reason, setReason] = useState('');
+  const [sendingBack, setSendingBack] = useState(false);
+  const [approving, setApproving] = useState(false);
+  // Only agents (Group A) can be given listings.
+  const listingAgents = re.agents.filter((a) => a.workerGroup === 'agent' && (a.active || a.id === d.agentId));
+  const agentGone = !!existing && !!existing.agentId && !re.agents.some((a) => a.id === existing.agentId && a.active && a.workerGroup === 'agent');
+
+  async function approve() {
+    if (!existing) return;
+    setApproving(true);
+    setError(null);
+    const e = await approveListing(existing.id);
+    setApproving(false);
+    if (e) setError(e);
+  }
+
+  async function sendBack() {
+    if (!existing) return;
+    setApproving(true);
+    setError(null);
+    const e = await sendBackListing(existing.id, reason);
+    setApproving(false);
+    if (e) return setError(e);
+    setSendingBack(false);
+    setReason('');
+  }
 
   async function save() {
     setError(null);
@@ -248,9 +290,52 @@ function Form({ existing, mode, myAgent }: { existing: Listing | null; mode: Lis
       {agentSide ? <Stack.Screen options={{ headerShown: false }} /> : null}
       <PageHeader
         title={existing ? existing.address : 'Add listing'}
-        subtitle={existing ? STAGE_LABEL[existing.stage] : agentSide ? 'It’s saved under your name and your agency sees it straight away.' : undefined}
+        subtitle={existing ? `${STAGE_LABEL[existing.stage]} · ${APPROVAL_LABEL[existing.approvalStatus]}` : agentSide ? 'It’s saved under your name and sent to your agency for approval.' : undefined}
         onBack={() => goBack(listPath)}
       />
+
+      {/* Approval: agents' listings wait for the owner before they go live. */}
+      {existing && approval !== 'approved' ? (
+        <View style={[s.card, approval === 'changes_needed' ? styles.warnCard : styles.infoCard]}>
+          <Text style={s.title}>{approval === 'pending' ? (agentSide ? 'Waiting for Owner approval' : 'Waiting for your approval') : 'Changes needed'}</Text>
+          {approval === 'changes_needed' ? <Text style={s.body}>Reason: {existing.rejectionReason}</Text> : null}
+          <Text style={s.muted}>
+            {agentSide
+              ? approval === 'pending'
+                ? 'Your agency checks new listings before they go live. You’ll get a notification when it’s approved.'
+                : 'Fix what’s asked, then tap “Save and resubmit”. It goes back to your agency for approval.'
+              : approval === 'pending'
+                ? `Added by ${re.agents.find((a) => a.id === existing.agentId)?.name ?? 'an agent'}${existing.submittedAt ? ` on ${new Date(existing.submittedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}. It isn’t live until you approve it.`
+                : 'Sent back to the agent. It comes back here when they resubmit.'}
+          </Text>
+          {!agentSide && approval === 'pending' ? (
+            sendingBack ? (
+              <>
+                <FormField label="What needs changing? (the agent sees this)">
+                  <TextField value={reason} onChangeText={setReason} multiline placeholder="e.g. Add the land size and better photos" accessibilityLabel="Reason" />
+                </FormField>
+                <View style={styles.pair}>
+                  <View style={styles.flex1}>
+                    <Button label={approving ? 'Sending…' : 'Send back'} onPress={sendBack} disabled={approving} />
+                  </View>
+                  <View style={styles.flex1}>
+                    <Button label="Cancel" variant="secondary" onPress={() => setSendingBack(false)} />
+                  </View>
+                </View>
+              </>
+            ) : (
+              <View style={styles.pair}>
+                <View style={styles.flex1}>
+                  <Button label={approving ? 'Approving…' : 'Approve'} onPress={approve} disabled={approving} />
+                </View>
+                <View style={styles.flex1}>
+                  <Button label="Send back" variant="secondary" onPress={() => setSendingBack(true)} />
+                </View>
+              </View>
+            )
+          ) : null}
+        </View>
+      ) : null}
 
       <Card title="Status" icon={OwnerIcons.chart}>
         <View style={styles.segment} accessibilityRole="radiogroup" accessibilityLabel="Sale or lease">
@@ -355,18 +440,22 @@ function Form({ existing, mode, myAgent }: { existing: Listing | null; mode: Lis
       </Card>
 
       {agency && !agentSide ? (
-        <Card title="Agent" icon={OwnerIcons.people}>
-          {re.agents.length === 0 ? (
+        <Card title={existing ? 'Listing agent (reassign)' : 'Listing agent'} icon={OwnerIcons.people}>
+          {agentGone || (existing && !existing.agentId && !['settled', 'leased', 'withdrawn'].includes(existing.stage)) ? (
+            <Text style={s.warn}>Needs agent: choose who looks after it now.</Text>
+          ) : null}
+          {listingAgents.length === 0 ? (
             <Text style={s.muted}>Add your agents on the Agents page first.</Text>
           ) : (
             <SelectBox
-              label="Agent"
+              label="Listing agent"
               value={d.agentId ?? ''}
-              options={['', ...re.agents.filter((a) => a.active || a.id === d.agentId).map((a) => a.id)]}
-              display={(v) => (v ? (re.agents.find((a) => a.id === v)?.name ?? v) : 'Unassigned')}
+              options={['', ...listingAgents.map((a) => a.id)]}
+              display={(v) => (v ? (re.agents.find((a) => a.id === v)?.name ?? v) : 'Needs agent')}
               onChange={(v) => set({ agentId: v || null })}
             />
           )}
+          {existing ? <Text style={s.small}>Reassigning moves it to the new agent’s My Listings; the old agent can’t edit it any more. It’s kept in the history below.</Text> : null}
           {!lease && re.agents.length > 1 ? (
             <>
               <FormField label="Second (selling) agent, if two agents share the sale">
@@ -500,7 +589,21 @@ function Form({ existing, mode, myAgent }: { existing: Listing | null; mode: Lis
       ) : null}
 
       {error ? <Text style={s.danger}>{error}</Text> : null}
-      <Button label={busy ? 'Saving…' : existing ? 'Save' : 'Add listing'} onPress={save} disabled={busy} />
+      <Button
+        label={busy ? 'Saving…' : existing ? (agentSide && approval === 'changes_needed' ? 'Save and resubmit' : 'Save') : agentSide ? 'Add listing for approval' : 'Add listing'}
+        onPress={save}
+        disabled={busy}
+      />
+      {existing && existing.history.length > 0 ? (
+        <Card title="History" icon={OwnerIcons.clock}>
+          {[...existing.history].reverse().map((h, i) => (
+            <Text key={i} style={s.small}>
+              {h.at ? `${new Date(h.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}: ` : ''}
+              {h.text}
+            </Text>
+          ))}
+        </Card>
+      ) : null}
       {existing && !agentSide ? <Button label="Delete listing" variant="secondary" onPress={() => setConfirmDelete(true)} /> : null}
       {existing && agentSide ? <Text style={s.small}>To take it off the market, set the status to Withdrawn.</Text> : null}
       <ConfirmDialog
@@ -516,6 +619,8 @@ function Form({ existing, mode, myAgent }: { existing: Listing | null; mode: Lis
 
 const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: Spacing.two },
+  warnCard: { borderColor: C.warning, backgroundColor: C.warningSoft },
+  infoCard: { borderColor: C.accent, backgroundColor: C.accentSoft },
   flex1: { flex: 1 },
   flex2: { flex: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },

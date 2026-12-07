@@ -16,7 +16,7 @@ import { router } from '@/lib/nav';
 
 import { ListingCard, Pills, ReIcons, reStyles as s } from '../components/re-ui';
 import { filterListings, isActive } from '../data/numbers';
-import { STAGE_LABEL, useRealEstate, type Agent, type Stage } from '../data/realestate';
+import { APPROVAL_LABEL, needsAgent, STAGE_LABEL, useRealEstate, type Agent, type Stage } from '../data/realestate';
 import { initials } from './agents-screen';
 
 export type StageFilter = Stage | 'all' | 'active';
@@ -41,8 +41,13 @@ export function ListingsScreen() {
   const [agentId, setAgentId] = useState<string>(params.agent ?? 'all');
   const shown = filterListings(re.listings, q, stage, agency ? agentId : 'all', re.agents);
   const agentName = (id: string | null) => re.agents.find((a) => a.id === id)?.name ?? 'Unassigned';
-  const agents = re.agents.filter((a) => a.active);
+  const agents = re.agents.filter((a) => a.active && a.workerGroup === 'agent');
   const picked = agency ? (re.agents.find((a) => a.id === agentId) ?? null) : null;
+  // Agencies: agents' new listings waiting for approval, and listings that need an agent.
+  const toApprove = agency ? re.listings.filter((l) => l.approvalStatus === 'pending').sort((a, b) => (a.submittedAt ?? '').localeCompare(b.submittedAt ?? '')) : [];
+  const sentBack = agency ? re.listings.filter((l) => l.approvalStatus === 'changes_needed') : [];
+  const orphans = agency ? needsAgent(re.listings, re.agents) : [];
+  const openListing = (id: string) => router.push({ pathname: '/realestate/listing/[id]', params: { id } } as never);
 
   function pickAgent(a: Agent | null) {
     if (!a || a.id === agentId) {
@@ -81,6 +86,46 @@ export function ListingsScreen() {
               />
             ))}
           </ScrollView>
+        </View>
+      ) : null}
+
+      {toApprove.length > 0 ? (
+        <View style={[s.card, styles.approveCard]}>
+          <View style={s.row}>
+            <Text style={[s.title, s.flex]}>Listings to approve</Text>
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{toApprove.length} waiting</Text>
+            </View>
+          </View>
+          {toApprove.map((l, i) => (
+            <Pressable key={l.id} onPress={() => openListing(l.id)} accessibilityRole="button" style={({ pressed }) => [styles.approveRow, i > 0 && s.divider, pressed && s.pressed]}>
+              <View style={s.flex}>
+                <Text style={s.title}>{l.address}</Text>
+                <Text style={s.small}>
+                  {agentName(l.agentId)}
+                  {l.submittedAt ? ` · sent ${new Date(l.submittedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}` : ''}
+                </Text>
+              </View>
+              <Text style={styles.link}>Review ›</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {sentBack.length > 0 ? (
+        <Text style={s.muted}>
+          {sentBack.length} sent back to the agent for changes: {sentBack.map((l) => l.address).join(', ')}.
+        </Text>
+      ) : null}
+      {orphans.length > 0 ? (
+        <View style={[s.card, styles.needsCard]}>
+          <Text style={s.title}>Needs agent ({orphans.length})</Text>
+          <Text style={s.small}>Their agent left, was removed or moved to staff. Open each one and choose a new listing agent.</Text>
+          {orphans.map((l, i) => (
+            <Pressable key={l.id} onPress={() => openListing(l.id)} accessibilityRole="button" style={({ pressed }) => [styles.approveRow, i > 0 && s.divider, pressed && s.pressed]}>
+              <Text style={[s.body, s.flex]}>{l.address}</Text>
+              <Text style={styles.link}>Reassign ›</Text>
+            </Pressable>
+          ))}
         </View>
       ) : null}
 
@@ -134,7 +179,7 @@ export function ListingsScreen() {
           <ListingCard
             key={l.id}
             listing={l}
-            who={agency ? `Agent: ${agentName(l.agentId)}` : l.vendorName ? `Vendor: ${l.vendorName}` : ''}
+            who={[agency ? `Agent: ${l.agentId ? agentName(l.agentId) : 'Needs agent'}` : l.vendorName ? `Vendor: ${l.vendorName}` : '', l.approvalStatus !== 'approved' ? APPROVAL_LABEL[l.approvalStatus] : ''].filter(Boolean).join(' · ')}
             onPress={() => router.push({ pathname: '/realestate/listing/[id]', params: { id: l.id } } as never)}
           />
         ))
@@ -174,4 +219,9 @@ const styles = StyleSheet.create({
   agentName: { color: C.text, fontSize: 14, fontWeight: '600', maxWidth: 84 },
   pickedCard: { borderColor: C.accent },
   link: { color: C.accent, fontSize: 14, fontWeight: '700' },
+  approveCard: { borderColor: C.accent },
+  needsCard: { borderColor: C.warning, backgroundColor: C.warningSoft },
+  approveRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two, minHeight: 48 },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: C.accent },
+  badgeText: { color: C.onAccent, fontSize: 12, fontWeight: '800' },
 });

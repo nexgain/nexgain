@@ -12,7 +12,7 @@ function TabIcon({ name, color, size }: { name: SymbolViewProps['name']; color: 
 
 // The real estate owner's tab bar.
 //   Solo ("It's just me"):  Home, Listings, Leads, Money, AI, More
-//   Agency (with staff):    Home, Listings, Agents, AI, More
+//   Agency (with staff):    Home, Listings, Agents, Payroll (Payroll & Super), AI, More
 //                           (Leads, Money, Rentals, Payroll... are under More)
 // Every other page lives in the stack in ../_layout.tsx and opens on top of these tabs.
 export default function RealEstateTabsLayout() {
@@ -56,6 +56,14 @@ export default function RealEstateTabsLayout() {
           title: 'Agents',
           href: agency ? undefined : null,
           tabBarIcon: (props) => <TabIcon name={{ ios: 'person.2.fill', android: 'group', web: 'group' }} {...props} />,
+        }}
+      />
+      <Tabs.Screen
+        name="payroll-super"
+        options={{
+          title: 'Payroll',
+          href: agency ? undefined : null,
+          tabBarIcon: (props) => <TabIcon name={{ ios: 'dollarsign.circle.fill', android: 'payments', web: 'payments' }} {...props} />,
         }}
       />
       <Tabs.Screen

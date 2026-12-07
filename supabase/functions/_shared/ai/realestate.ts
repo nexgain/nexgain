@@ -10,7 +10,7 @@
 //              when the bank feed doesn't show them) and contractor invoices paid.
 //   Profit   = the business's fees (solo: all; agency: its share) − expenses.
 // Read-only: nothing is changed from the AI. Pure functions (no database).
-import { addDays, dateKeyOf, formatDate, inRange, previousPeriod, resolvePeriod, todayKey, type DateRange } from './dates.ts';
+import { addDays, addMonths, dateKeyOf, formatDate, inRange, previousPeriod, resolvePeriod, startOfMonth, todayKey, type DateRange } from './dates.ts';
 import type { BusinessSnapshot, DateKey, Insight } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -44,6 +44,9 @@ export type ReListing = {
   weeklyRent?: number | null;
   contractDate?: DateKey | null;
   secondAgentId?: string | null;
+  photoCount?: number;
+  financeDate?: DateKey | null;
+  createdAt?: string;
 };
 export type ReLead = { id: string; agentId: string | null; name: string; kind: string; wants: string; status: string; nextFollowUp: DateKey | null; lastContactedAt: string | null };
 export type ReEventInfo = { id: string; agentId: string | null; listingId: string | null; kind: string; title: string; startsAt: string; done: boolean };
@@ -75,6 +78,7 @@ export function realEstatePrompt(d: Pick<RealEstateData, 'mode' | 'defaultFeePer
 - Income is the agency FEE on each SETTLED sale: sale price × fee % (usually ${d.defaultFeePercent}%, GST included; the GST in a fee is fee ÷ 11). ${agency ? `Each fee is split: the agent gets their commission split (usually ${d.defaultSplitPercent}%) and the agency keeps the rest. The agency's income is its share.` : 'A solo agent keeps the whole fee.'} NEVER say income is $0 because there are no paid invoices.
 - For fees, income, expenses, profit, GST or "how am I going", ALWAYS use realestate_money (not get_revenue_and_profit). For listings, stages, days on market, enquiries and offers use realestate_listings. For settled sales and fees per sale use realestate_sales. For buyers, sellers and who to call use realestate_leads. For open homes and appraisals use realestate_schedule.${agency ? ' For agents, their deals, sales and commission (ready to pay, in payroll) use realestate_agents. For the rent roll, arrears, vacancies and leases ending use realestate_rentals. Agents who are employees are paid their commission (and any retainer) through payroll with 12% super; ABN contractors invoice and get no super. Staff and payroll otherwise use the usual team and payroll tools.' : ' This business has NO employees, payroll, super, STP, agents, contractors or commission splits: never suggest them.'}
 - Commission is payable on SETTLEMENT: before the settlement date it is "owed – pending settlement"; after, the owner approves it into a pay run (employees) or the agent invoices it (ABN contractors). Agents can be paid salary / wage + commission (retainer, on top or as a draw), salary / wage only, commission-only as an employee (payroll, super and leave) or commission-only as an ABN contractor (invoices, no super). Two agents can share a sale (the listing agent and a selling agent).
+- Agents list and sell (commission only, retainer + commission, salary + commission, or ABN contractor); staff (salary only, casual, trainee) work shifts and have no listings. Agents' new listings wait for the owner's approval ("pending approval" or "changes needed") before they're live; listings without an agent "need an agent".
 - Listing statuses: Appraisal, For sale, Under offer, Under contract (stage "settling"), Sold (stage "settled"), Withdrawn. "Active" means listed, under offer or under contract. Agents add and update their own listings from their app.
 - There are no jobs, quotes, menus or stock in this business. Never mention them.
 - You can only look things up here: you can't change listings, leads or pay. Tell the owner where in the app to do it (Listings, Leads, Agents, Rentals, More).
@@ -358,7 +362,8 @@ export function runRealEstateTool(d: RealEstateData, s: BusinessSnapshot, name: 
               name: a.name,
               role: a.role,
               active: a.active,
-              paid_as: a.payType === 'retainer' ? `retainer ${money(a.retainerWeekly)}/week + commission` : a.payType === 'contractor' ? 'ABN contractor (invoices, no super)' : 'commission only (employee)',
+              group: ['commission', 'retainer', 'salary_commission', 'contractor'].includes(a.payType) ? 'agent (lists and sells)' : 'staff (shifts, no listings)',
+              paid_as: ({ commission: 'commission only (employee)', retainer: `retainer ${money(a.retainerWeekly)}/week + commission`, salary_commission: 'salary + commission / bonus', contractor: 'independent contractor, own ABN (invoices, no super)', wage: 'salary only', casual: 'casual (hourly)', trainee: 'trainee / junior' } as Record<string, string>)[a.payType] ?? a.payType,
               split_percent: a.splitPercent,
               on_payroll: a.payType !== 'contractor' && !!a.employeeId,
               active_listings: d.listings.filter((l) => l.agentId === a.id && (l.stage === 'listed' || l.stage === 'under_offer' || l.stage === 'settling')).length,
@@ -415,7 +420,7 @@ function insight(i: Omit<Insight, 'related' | 'placements'>): Insight {
   return { ...i, placements: ['attention', 'analytics'], related: [] };
 }
 
-export function realEstateInsights(d: RealEstateData, now = new Date()): Insight[] {
+export function realEstateInsights(d: RealEstateData, now = new Date(), s?: BusinessSnapshot): Insight[] {
   const out: Insight[] = [];
   const today = todayKey(now);
   const open = d.leads.filter((l) => l.status !== 'won' && l.status !== 'lost');
@@ -467,9 +472,94 @@ export function realEstateInsights(d: RealEstateData, now = new Date()): Insight
       }));
     }
   }
+
+  // --- The business overview: fees, settlements, contracts, appraisals, listings, spending ---
+  const monthStart = startOfMonth(today);
+  const dayOfMonth = Number(today.slice(8, 10));
+  // Fees this month so far vs the same days last month (once the month is a third through).
+  if (dayOfMonth >= 10) {
+    const lastStart = addMonths(monthStart, -1);
+    const nowFees = feesFor(d, { start: monthStart, end: addDays(today, 1) });
+    const beforeFees = feesFor(d, { start: lastStart, end: addDays(lastStart, dayOfMonth) });
+    const nowIncome = d.mode === 'agency' ? nowFees.business_share : nowFees.fees;
+    const beforeIncome = d.mode === 'agency' ? beforeFees.business_share : beforeFees.fees;
+    const change = pctChange(nowIncome, beforeIncome);
+    if (beforeIncome >= 2_000 && change !== null && change <= -30) {
+      out.push(insight({
+        key: `re_fees_down:${monthStart}`, check: 're_fees_down', area: 'finance', severity: change <= -60 ? 'high' : 'medium',
+        title: `${d.mode === 'agency' ? 'Agency commission' : 'Fees'} are down ${Math.abs(change)}% on last month`,
+        summary: `${money(nowIncome)} so far this month, compared with ${money(beforeIncome)} by the same day last month.`,
+        suggestion: 'Check the listings that are close to selling, and follow up hot leads and recent appraisals.', estimatedSaving: null,
+        metrics: { now: nowIncome, before: beforeIncome, change_percent: change },
+      }));
+    }
+  }
+  // Settlements in the next 7 days: fees (and agents' commission) coming.
+  const week = addDays(today, 7);
+  const settling = d.listings.filter((l) => l.stage === 'settled' && l.settlementDate && l.settlementDate >= today && l.settlementDate <= week);
+  if (settling.length > 0) {
+    const fees = round(settling.reduce((t, l) => t + (l.feeAmount ?? 0), 0));
+    out.push(insight({
+      key: `re_settling_soon:${today}`, check: 're_settling_soon', area: 'finance', severity: 'low',
+      title: `${settling.length} sale${settling.length === 1 ? '' : 's'} settle${settling.length === 1 ? 's' : ''} this week (${money(fees)} in fees)`,
+      summary: settling.slice(0, 3).map((l) => `${l.address} (${formatDate(l.settlementDate!)})`).join('; '),
+      suggestion: d.mode === 'agency' ? 'The agents’ commission becomes payable on settlement: approve it on the Payroll page.' : 'Check the settlement dates with the conveyancers.',
+      estimatedSaving: null, metrics: { count: settling.length, fees },
+    }));
+  }
+  // Under contract with the finance date passed.
+  const financeDue = d.listings.filter((l) => l.stage === 'settling' && l.financeDate && l.financeDate < today);
+  if (financeDue.length > 0) {
+    out.push(insight({
+      key: `re_finance_due:${today}`, check: 're_finance_due', area: 'jobs', severity: 'medium',
+      title: `${financeDue.length} contract${financeDue.length === 1 ? '' : 's'} past the finance date`,
+      summary: financeDue.slice(0, 3).map((l) => `${l.address} (finance due ${formatDate(l.financeDate!)})`).join('; '),
+      suggestion: 'Check finance has been approved, then mark the property Sold with the sale price and settlement date.',
+      estimatedSaving: null, metrics: { count: financeDue.length },
+    }));
+  }
+  // Appraisals over 30 days old that haven't been listed.
+  const staleAppraisals = d.listings.filter((l) => l.stage === 'appraisal' && !!l.createdAt && daysBetween(dateKeyOf(l.createdAt), today) >= 30);
+  if (staleAppraisals.length >= 2) {
+    out.push(insight({
+      key: `re_appraisals:${monthStart}`, check: 're_appraisals', area: 'jobs', severity: 'low',
+      title: `${staleAppraisals.length} appraisals haven’t turned into listings`,
+      summary: `Including ${staleAppraisals.slice(0, 3).map((l) => l.address).join(', ')}.`,
+      suggestion: 'Call these owners back: a follow-up a month after an appraisal often wins the listing.',
+      estimatedSaving: null, metrics: { count: staleAppraisals.length },
+    }));
+  }
+  // Listings on the market without photos.
+  const noPhotos = d.listings.filter((l) => (l.stage === 'listed' || l.stage === 'for_lease') && (l.photoCount ?? 1) === 0);
+  if (noPhotos.length > 0) {
+    out.push(insight({
+      key: `re_no_photos:${today}`, check: 're_no_photos', area: 'jobs', severity: 'low',
+      title: `${noPhotos.length} listing${noPhotos.length === 1 ? ' has' : 's have'} no photos`,
+      summary: noPhotos.slice(0, 3).map((l) => l.address).join(', '),
+      suggestion: 'Add photos: listings with photos get more enquiries.',
+      estimatedSaving: null, metrics: { count: noPhotos.length },
+    }));
+  }
+  // Spending this month vs last month (from the bank and expenses typed in).
+  if (s && dayOfMonth >= 10) {
+    const lastStart = addMonths(monthStart, -1);
+    const spentIn = (r: Range) => round(s.bank.items.filter((i) => i.amount < 0 && inRange(i.date, r) && !/^(transfer|owner|drawings)/i.test(i.category)).reduce((t, i) => t - i.amount, 0));
+    const nowSpent = spentIn({ start: monthStart, end: addDays(today, 1) });
+    const beforeSpent = spentIn({ start: lastStart, end: addDays(lastStart, dayOfMonth) });
+    const change = pctChange(nowSpent, beforeSpent);
+    if (beforeSpent >= 500 && change !== null && change >= 40) {
+      out.push(insight({
+        key: `re_spending_up:${monthStart}`, check: 're_spending_up', area: 'spending', severity: change >= 80 ? 'medium' : 'low',
+        title: `Spending is up ${change}% on last month`,
+        summary: `${money(nowSpent)} spent so far this month, compared with ${money(beforeSpent)} by the same day last month.`,
+        suggestion: 'Look at Money › Expenses by type to see what went up (advertising, car and fuel, photos and signboards...).',
+        estimatedSaving: round(nowSpent - beforeSpent), metrics: { now: nowSpent, before: beforeSpent, change_percent: change },
+      }));
+    }
+  }
   return out;
 }
 
-export function realEstateHealthCheck(general: Insight[], d: RealEstateData, now = new Date()): Insight[] {
-  return [...general.filter((i) => REAL_ESTATE_CHECKS.has(i.check) && (d.mode === 'agency' || i.area !== 'team')), ...realEstateInsights(d, now)];
+export function realEstateHealthCheck(general: Insight[], d: RealEstateData, now = new Date(), s?: BusinessSnapshot): Insight[] {
+  return [...general.filter((i) => REAL_ESTATE_CHECKS.has(i.check) && (d.mode === 'agency' || i.area !== 'team')), ...realEstateInsights(d, now, s)];
 }

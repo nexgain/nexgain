@@ -27,10 +27,13 @@ import { withholdingOf } from '@/modules/stp/store';
 import { systemOf } from '@/data/systems';
 import { commissionForPay } from '@/systems/bookings/data/commission-pay';
 import { isEmployeeOnCommission, isOffPayrollWorker } from '@/systems/bookings/data/pay-arrangements';
-import { agentPayForEmployee } from '@/systems/realestate/data/agent-pay';
+import { agentPayForEmployee, paidByInvoice } from '@/systems/realestate/data/agent-pay';
 
-/** Not paid through payroll: contractors (invoices), and NexGain Bookings chair renters and contractors on commission. */
-const offPayroll = (e: Employee) => isContractor(e) || isOffPayrollWorker(e);
+/**
+ * Not paid through payroll: contractors (invoices), NexGain Bookings chair renters
+ * and contractors on commission, and NexGain Real Estate ABN contractor agents.
+ */
+const offPayroll = (e: Employee) => isContractor(e) || isOffPayrollWorker(e) || (systemOf(businessStore.get()) === 'realestate' && paidByInvoice(e.id));
 
 const dateKeyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 

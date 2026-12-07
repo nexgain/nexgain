@@ -25,7 +25,7 @@ export function MyListingsScreen() {
   const re = useRealEstate();
   const me = useMyAgent();
   const [q, setQ] = useState('');
-  const [stage, setStage] = useState<StageFilter>('active');
+  const [stage, setStage] = useState<StageFilter>('all');
 
   if (!me) {
     return (
@@ -73,7 +73,15 @@ export function MyListingsScreen() {
           <ListingCard
             key={l.id}
             listing={l}
-            who={l.vendorName ? `Vendor: ${l.vendorName}` : ''}
+            who={
+              l.approvalStatus === 'pending'
+                ? 'Waiting for Owner approval'
+                : l.approvalStatus === 'changes_needed'
+                  ? `Changes needed: ${l.rejectionReason}`
+                  : l.vendorName
+                    ? `Vendor: ${l.vendorName}`
+                    : ''
+            }
             onPress={() => router.push({ pathname: '/realestate/my-listing/[id]', params: { id: l.id } } as never)}
           />
         ))

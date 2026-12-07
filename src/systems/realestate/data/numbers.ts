@@ -86,7 +86,8 @@ export function financialYearRange(today: Date, startMonth = 7) {
 // ---------------------------------------------------------------------------
 
 export const ACTIVE_STAGES: Stage[] = ['appraisal', 'listed', 'under_offer', 'settling'];
-export const isActive = (l: Listing) => l.stage === 'listed' || l.stage === 'under_offer' || l.stage === 'settling';
+/** Live and on the market: approved by the owner, and for sale, under offer or under contract. */
+export const isActive = (l: Listing) => l.approvalStatus !== 'pending' && l.approvalStatus !== 'changes_needed' && (l.stage === 'listed' || l.stage === 'under_offer' || l.stage === 'settling');
 
 /** "$1,450,000" -> "$1.45m"; "$720,000" -> "$720,000". */
 export function shortMoney(x: number) {

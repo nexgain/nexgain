@@ -24,7 +24,11 @@ import { commissionLabel } from '../data/agent-pay';
 import { agentStats } from '../data/agent-stats';
 import { financialYearRange, fromDayKey, monthRange, settledDay } from '../data/numbers';
 import { commissionApproved, currentPayPeriod, periodApproved, periodKey, periodText } from '../data/pay-period';
-import { setCommissionStatus, useRealEstate, type Agent, type Commission, type RealEstateState } from '../data/realestate';
+import { useEmployees } from '@/data/employees';
+import { toDateKey, useShifts } from '@/data/shifts';
+
+import { PAY_TYPE_LABEL, setCommissionStatus, useRealEstate, type Agent, type Commission, type RealEstateState } from '../data/realestate';
+import { shiftsOf, shiftTimes } from './shift-screens';
 import { dealText } from './agent-screens';
 
 export { dealText };
@@ -66,7 +70,9 @@ export function AgentsScreen() {
   const ready = re.commissions.filter((c) => c.status === 'ready');
   const pending = re.commissions.filter((c) => c.status === 'pending');
   const beingPaid = re.commissions.filter((c) => c.status === 'invoiced' || (c.status === 'in_payroll' && !approved(c))).slice(0, 20);
-  const active = re.agents.filter((a) => a.active);
+  // Group A (list and sell) and Group B (staff: shifts, no listings).
+  const active = re.agents.filter((a) => a.active && a.workerGroup === 'agent');
+  const staff = re.agents.filter((a) => a.active && a.workerGroup === 'staff');
   const inactive = re.agents.filter((a) => !a.active);
   const needsThreshold = re.agents.some((a) => a.active && a.payType === 'commission') && !re.settings.coMinAnnual;
 
@@ -74,7 +80,7 @@ export function AgentsScreen() {
     <OwnerScreen>
       <PageHeader
         title="Agents"
-        subtitle="Your team, their commission and pay"
+        subtitle="Your agents and employees, their commission and pay"
         right={
           <Pressable onPress={() => router.push({ pathname: '/realestate/agent-edit/[id]', params: { id: 'new' } } as never)} accessibilityRole="button" style={({ pressed }) => [s.addButton, pressed && s.pressed]}>
             <Text style={s.addText}>+ Add agent</Text>
@@ -88,13 +94,26 @@ export function AgentsScreen() {
         </Pressable>
       ) : null}
 
-      <Text style={s.section}>Agents</Text>
+      <Text style={s.section}>Agents ({active.length})</Text>
+      <Text style={s.small}>They list and sell their own properties.</Text>
       {active.length === 0 ? (
-        <EmptyState icon={ReIcons.person} message="No agents yet. Tap “+ Add agent”, or give your agents the invite code (More): they choose their role and pay type when they sign up." />
+        <EmptyState icon={ReIcons.person} message="No agents yet. Tap “+ Add agent”, or give your team the invite code (More): they choose how they work with you when they sign up." />
       ) : (
         <View style={s.listCard}>
           {active.map((a, i) => (
             <AgentRow key={a.id} agent={a} first={i === 0} />
+          ))}
+        </View>
+      )}
+
+      <Text style={s.section}>Employees ({staff.length})</Text>
+      <Text style={s.small}>Staff who work for the agency without their own listings. Give them shifts; they see them on My Schedule.</Text>
+      {staff.length === 0 ? (
+        <Text style={s.muted}>No staff yet. Salary-only, casual and trainee staff show here.</Text>
+      ) : (
+        <View style={s.listCard}>
+          {staff.map((a, i) => (
+            <StaffRow key={a.id} agent={a} first={i === 0} />
           ))}
         </View>
       )}
@@ -155,6 +174,47 @@ function AgentRow({ agent: a, first }: { agent: Agent; first: boolean }) {
         </Text>
       </View>
     </Pressable>
+  );
+}
+
+/** A staff member (Group B): name, email, how they're paid, date joined, and Assign shift. */
+function StaffRow({ agent: a, first }: { agent: Agent; first: boolean }) {
+  const employees = useEmployees();
+  const shifts = useShifts();
+  const person = employees.find((e) => e.id === a.employeeId);
+  const today = toDateKey(new Date());
+  const next = a.employeeId ? shiftsOf(shifts, a.employeeId, today).upcoming[0] : undefined;
+  const joined = person?.startDate ?? null;
+  return (
+    <View style={[styles.agentRow, !first && s.divider]}>
+      <Pressable onPress={() => router.push({ pathname: '/realestate/agent/[id]', params: { id: a.id } } as never)} accessibilityRole="button" style={[s.row, s.flex]}>
+        <View style={s.circle}>
+          <Text style={styles.initials}>{initials(a.name)}</Text>
+        </View>
+        <View style={s.flex}>
+          <View style={s.row}>
+            <Text style={[s.title, s.flex]}>{a.name}</Text>
+            {a.needsReview ? <Badge label="Check pay" tone="warning" /> : null}
+          </View>
+          <Text style={s.small}>{[person?.email || a.email, PAY_TYPE_LABEL[a.payType]].filter(Boolean).join(' · ')}</Text>
+          <Text style={s.small}>
+            {joined ? `Joined ${fromDayKey(joined).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Joined date not set'}
+            {next ? ` · next shift ${next.date === today ? 'today' : niceDay(next.date)} ${shiftTimes(next)}` : ' · no shifts booked'}
+          </Text>
+        </View>
+      </Pressable>
+      {a.employeeId ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/realestate/staff-shifts/[id]', params: { id: a.employeeId! } } as never)}
+          accessibilityRole="button"
+          accessibilityLabel={`Assign a shift to ${a.name}`}
+          style={({ pressed }) => [styles.shiftButton, pressed && s.pressed]}>
+          <Text style={styles.shiftText}>Assign shift</Text>
+        </Pressable>
+      ) : (
+        <Text style={s.small}>Not linked</Text>
+      )}
+    </View>
   );
 }
 
@@ -266,4 +326,6 @@ const styles = StyleSheet.create({
   strong: { color: C.text, fontSize: 15, fontWeight: '800' },
   pair: { flexDirection: 'row', gap: Spacing.two },
   warnCard: { borderColor: C.warning, backgroundColor: C.warningSoft },
+  shiftButton: { minHeight: 38, paddingHorizontal: Spacing.three - 4, borderRadius: 19, borderWidth: 1, borderColor: C.accent, backgroundColor: C.accentSoft, justifyContent: 'center' },
+  shiftText: { color: C.accent, fontSize: 13, fontWeight: '700' },
 });

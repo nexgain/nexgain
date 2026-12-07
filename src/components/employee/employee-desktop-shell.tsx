@@ -5,6 +5,7 @@ import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell
 import { useBusiness } from '@/data/business';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { systemOf } from '@/data/systems';
+import { useMyRecord } from '@/systems/realestate/screens/listing-edit-screen';
 import { isContractor } from '@/data/employees';
 import { employeeNotifications, useNotifications } from '@/data/notifications';
 import { logOut } from '@/lib/auth';
@@ -18,6 +19,8 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
   const unread = employeeNotifications(useNotifications(), me?.id ?? null).filter((n) => !n.read).length;
   const contractor = isContractor(me);
   const realEstate = systemOf(useBusiness()) === 'realestate';
+  // NexGain Real Estate staff (not agents): My Schedule (shifts) instead of Listings.
+  const realEstateStaff = useMyRecord()?.workerGroup === 'staff';
 
   const sections: NavSection[] = [
     {
@@ -34,7 +37,7 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'building.2.fill', android: 'apartment', web: 'apartment' },
           href: '/realestate/my-listings',
           match: ['/my-listings', '/my-listing/'],
-          hidden: !realEstate,
+          hidden: !realEstate || realEstateStaff,
         },
         {
           label: 'Roster',
@@ -48,8 +51,8 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
         {
           label: 'Schedule',
           icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
-          href: '/realestate/my-schedule',
-          match: ['/my-schedule', '/my-event/'],
+          href: realEstateStaff ? '/realestate/my-shifts' : '/realestate/my-schedule',
+          match: realEstateStaff ? ['/my-shifts'] : ['/my-schedule', '/my-event/'],
           hidden: !realEstate,
         },
         {
