@@ -29,6 +29,10 @@ import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { RETAIL_PROMPT, RETAIL_TOOL_DEFINITIONS, runRetailTool } from '../_shared/ai/retail-insights.ts';
 import { loadSnapshot } from '../_shared/ai/snapshot.ts';
 import { runTool, TOOL_DEFINITIONS } from '../_shared/ai/tools.ts';
+import { BOOKING_PROMPT, BOOKING_TOOL_DEFINITIONS, runBookingTool } from '../_shared/ai/booking.ts';
+import { loadBookingData } from '../_shared/ai/booking-data.ts';
+import { bookingInsights } from '../_shared/ai/booking-insights.ts';
+import { runWebSearch, WEB_SEARCH_TOOL } from '../_shared/ai/web-search.ts';
 import type { ActionCard, Insight, ResultCard } from '../_shared/ai/types.ts';
 
 /** A health check in the same shape get_business_insights gives the AI. */
@@ -49,9 +53,20 @@ function healthCheckResult(insights: Insight[], transactionsConnected: boolean) 
   };
 }
 
+/** The booking checks from the daily health check, on the last 60 days of appointments. */
+function bookingChecks(d: NonNullable<Awaited<ReturnType<typeof loadBookingData>>>, now: Date) {
+  const from = now.getTime() - 60 * 86_400_000;
+  const rows = d.bookings
+    .filter((b) => Date.parse(b.startsAt) >= from && Date.parse(b.startsAt) <= now.getTime())
+    .map((b) => ({ status: b.status, price: b.price, starts_at: b.startsAt, ends_at: b.endsAt, cancelled_by: b.cancelledBy as 'customer' | 'business' | null, service_name: b.service }));
+  return bookingInsights(rows, { timeZone: d.timeZone, currency: d.currency, now });
+}
+
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 /** Groq model. Supports looking things up (tool calling). */
 const MODEL = 'openai/gpt-oss-120b';
+/** The smaller model (its own per-minute allowance on Groq), used when the main one is over its limit. */
+const BACKUP_MODEL = 'openai/gpt-oss-20b';
 /** Tool rounds per question (each round can look several things up at once). */
 const MAX_ROUNDS = 6;
 /** A very long chat: ask the owner to start a new one. */
@@ -63,6 +78,8 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const NOT_FOR_RETAIL = new Set(['search_jobs', 'search_invoices', 'search_clients', 'get_revenue_and_profit']);
 /** Lookups a cafe or restaurant doesn't use (no jobs; its revenue is its sales: hospitality_money instead). */
 const NOT_FOR_HOSPITALITY = new Set(['search_jobs', 'get_revenue_and_profit']);
+/** Booking businesses: revenue comes from appointments (booking_money instead). */
+const NOT_FOR_BOOKINGS = new Set(['get_revenue_and_profit']);
 
 type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 type Message =
@@ -129,6 +146,13 @@ async function askGroq(apiKey: string, body: Record<string, unknown>, budget: { 
       };
     }
     const message: string = json?.error?.message ?? `Groq error ${res.status}`;
+    // Over the main model's per-minute limit (free plan): the smaller model has its own
+    // allowance, so answer this step with it straight away instead of waiting.
+    if ((res.status === 429 || res.status === 413) && body.model !== BACKUP_MODEL) {
+      console.warn('Groq limit reached on the main model, using the smaller model for this step:', message);
+      body = { ...body, model: BACKUP_MODEL };
+      continue;
+    }
     const waitMs = res.status === 429 || res.status === 413 ? retryAfterMs(res, message) : null;
     if (waitMs !== null && waitMs <= MAX_SINGLE_WAIT_MS && budget.waitedMs + waitMs <= MAX_WAIT_MS) {
       console.warn(`Groq limit reached, waiting ${Math.ceil(waitMs / 1000)}s:`, message);
@@ -178,15 +202,21 @@ Deno.serve(async (req) => {
   const hospitality = retail ? null : await loadHospitalityData(db, business.id as string, snapshot);
   // NexGain Entertainment & Leisure venues: sales by sales type, guests, outgoings, and their lookups (null for anyone else).
   const leisure = retail || hospitality ? null : await loadLeisureData(db, business.id as string, snapshot);
-  const toolDefs = (
-    retail
+  // NexGain Bookings (barbers, salons...): appointments, services, commission and chair rent (null for anyone else).
+  const booking = retail || hospitality || leisure ? null : await loadBookingData(db, business.id as string);
+  const toolDefs = [
+    ...((retail
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS]
       : hospitality
         ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_HOSPITALITY.has(t.name)), ...HOSPITALITY_TOOL_DEFINITIONS]
         : leisure
           ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_LEISURE.has(t.name)), ...LEISURE_TOOL_DEFINITIONS]
-          : TOOL_DEFINITIONS
-  ) as readonly ToolDefinition[];
+          : booking
+            ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_BOOKINGS.has(t.name)), ...BOOKING_TOOL_DEFINITIONS]
+            : TOOL_DEFINITIONS) as readonly ToolDefinition[]),
+    // Every system: questions outside the app (live web search).
+    WEB_SEARCH_TOOL as ToolDefinition,
+  ];
   const tools = toGroqTools(toolDefs);
   const system = retail
     ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}`
@@ -194,7 +224,9 @@ Deno.serve(async (req) => {
       ? `${SYSTEM_PROMPT}\n\n${HOSPITALITY_PROMPT}`
       : leisure
         ? `${SYSTEM_PROMPT}\n\n${LEISURE_PROMPT}`
-        : SYSTEM_PROMPT;
+        : booking
+          ? `${SYSTEM_PROMPT}\n\n${BOOKING_PROMPT}`
+          : SYSTEM_PROMPT;
 
   const now = new Date();
   const question: Message = {
@@ -246,9 +278,23 @@ Deno.serve(async (req) => {
           input = {};
         }
         let result: unknown;
+        // Questions outside the app: a live web search (only the search words are sent).
+        if (name === 'search_the_web') {
+          result = (await runWebSearch(apiKey, typeof input.query === 'string' ? input.query : '')).result;
+          chat.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+          continue;
+        }
         try {
-          const outcome =
-            retail && name.startsWith('retail_')
+          const outcome: { result: unknown; cards?: ResultCard[]; actions?: ActionCard[] } =
+            booking && name.startsWith('booking_')
+              ? runBookingTool(booking, snapshot, name, input, now)
+              : booking && name === 'get_revenue_and_profit'
+                ? // Booking businesses: revenue is their APPOINTMENTS, never only paid invoices.
+                  runBookingTool(booking, snapshot, 'booking_money', { period: input.period }, now)
+              : booking && name === 'get_business_insights'
+                ? // The usual checks plus the booking checks (no-shows, cancellations, quiet days...).
+                  { result: healthCheckResult([...runHealthCheck(snapshot, now), ...bookingChecks(booking, now)], snapshot.transactionsConnected) }
+              : retail && name.startsWith('retail_')
               ? runRetailTool(retail, name, input, now)
               : leisure && name.startsWith('leisure_')
                 ? runLeisureTool(leisure, snapshot, name, input, now)

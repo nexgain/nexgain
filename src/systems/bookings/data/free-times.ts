@@ -12,7 +12,7 @@
 // Times that are taken are still listed (free: false) so the screen can grey them out.
 import type { RosterShift } from '@/data/shifts';
 import { minutesOf, timeOfMinutes, weekdayOf, addDays, zonedToIso } from '@/systems/bookings/data/booking-time';
-import type { Booking, BookingSettings, BookingStaff, TimeOff } from '@/systems/bookings/data/bookings';
+import type { Booking, BookingSettings, BookingStaff, StaffDay, TimeOff } from '@/systems/bookings/data/bookings';
 
 export type StartTime = {
   /** "HH:MM" in the business's time zone. */
@@ -30,7 +30,8 @@ const isTime = (t: string) => /^\d{1,2}:\d{2}$/.test(t);
 
 /** When this person can be booked that day, as minutes since midnight (end can be 1440 = midnight). */
 export function bookableWindows(
-  staff: Pick<BookingStaff, 'employeeId' | 'isOwner'>,
+  /** ownHours: set for people who set their own hours (NexGain Bookings chair renters etc.): used instead of the roster. */
+  staff: Pick<BookingStaff, 'employeeId' | 'isOwner'> & { ownHours?: StaffDay[] | null },
   dateKey: string,
   settings: Pick<BookingSettings, 'openingHours'>,
   shifts: Pick<RosterShift, 'date' | 'start' | 'end' | 'employeeIds'>[],
@@ -40,6 +41,13 @@ export function bookableWindows(
     return day?.open ? [{ start: minutesOf(day.start), end: minutesOf(day.end) }] : [];
   }
   if (!staff.employeeId) return [];
+  if (staff.ownHours !== undefined) {
+    const day = staff.ownHours?.[weekdayOf(dateKey)];
+    if (!day?.working || !isTime(day.start) || !isTime(day.end)) return [];
+    const start = minutesOf(day.start);
+    const end = minutesOf(day.end);
+    return end > start ? [{ start, end }] : [];
+  }
   const mine = shifts.filter((s) => s.employeeIds.includes(staff.employeeId!) && isTime(s.start) && isTime(s.end));
   const windows: Window[] = [];
   for (const s of mine) {
@@ -59,7 +67,7 @@ export function bookableWindows(
  * times are left out. Taken times are kept with free: false.
  */
 export function startTimes(opts: {
-  staff: Pick<BookingStaff, 'id' | 'employeeId' | 'isOwner'>;
+  staff: Pick<BookingStaff, 'id' | 'employeeId' | 'isOwner'> & { ownHours?: StaffDay[] | null };
   dateKey: string;
   timeZone: string;
   durationMinutes: number;

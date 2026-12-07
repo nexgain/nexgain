@@ -6,16 +6,20 @@ import { EmployeeColors as C } from '@/constants/employee-theme';
 import { Spacing } from '@/constants/theme';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { myStaff, useBookingsLoad, useBookingStaff } from '@/systems/bookings/data/bookings';
+import { isChairRenter, isCommission } from '@/systems/bookings/data/pay-arrangements';
 
 // More > My Services & Prices (NexGain Bookings staff): tick the services they
-// do and set their own price. Customers who pick them see only these, at these prices.
+// do. Commission workers and chair renters set their own prices; everyone else's
+// prices are set by the owner. Customers who pick them see only these, at these prices.
 export default function MyServicesScreen() {
-  const me = myStaff(useBookingStaff(), useCurrentEmployee()?.id);
+  const employee = useCurrentEmployee();
+  const me = myStaff(useBookingStaff(), employee?.id);
+  const ownPrices = isCommission(employee) || isChairRenter(employee);
   const load = useBookingsLoad();
   return (
     <EmployeeScreen>
       {me ? (
-        <StaffPricesCard person={me} mine />
+        <StaffPricesCard person={me} mine pricesLocked={!ownPrices} />
       ) : (
         <Card style={styles.card}>
           <Text style={styles.muted}>

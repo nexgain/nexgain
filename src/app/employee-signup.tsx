@@ -10,13 +10,13 @@ import { StepPersonal } from '@/components/employee-signup/step-personal';
 import { StepReview } from '@/components/employee-signup/step-review';
 import { StepSuper } from '@/components/employee-signup/step-super';
 import { StepSuccess } from '@/components/employee-signup/step-success';
-import { EMPTY_EMPLOYEE_SIGNUP, employeeSteps, type EmployeeSignupData, type EmployeeStepId } from '@/components/employee-signup/types';
+import { asksAboutAbn, EMPTY_EMPLOYEE_SIGNUP, employeeSteps, type EmployeeSignupData, type EmployeeStepId } from '@/components/employee-signup/types';
 import { SignupColors as C } from '@/components/signup/fields';
 import { SignupShell } from '@/components/signup/signup-shell';
 import { businessStore } from '@/data/business';
 import { homeFor } from '@/data/systems';
 import { signUp } from '@/lib/auth';
-import { completeEmployeeSignup, findInvite, saveQualifications, saveSignupInsurance } from '@/lib/employee-signup';
+import { completeEmployeeSignup, findInvite, saveQualifications, saveSignupAbn, saveSignupInsurance } from '@/lib/employee-signup';
 import { reloadSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -116,10 +116,13 @@ export default function EmployeeSignupScreen() {
       }
       const employee = await completeEmployeeSignup(data);
       const saved = { id: employee.id, businessId: employee.business_id };
+      // NexGain Bookings chair renters and commission workers: "Are you working under an ABN?"
+      const abnProblem = asksAboutAbn(data.employmentType) && data.hasAbn !== null ? await saveSignupAbn(data.hasAbn, data.abn) : null;
       const failed = [
         ...(await saveQualifications(saved, data.qualifications)),
         // Contractors only (nobody else is asked for insurance).
         ...(data.employmentType === 'Contractor' ? await saveSignupInsurance(saved, data.insurance) : []),
+        ...(abnProblem ? [abnProblem] : []),
       ];
       await reloadSession();
       setFailedUploads(failed);

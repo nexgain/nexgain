@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { DesktopShell, type NavSection } from '@/components/layout/desktop-shell';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { isContractor } from '@/data/employees';
+import { getsEarningsPage, isCommission, usePayArrangements } from '@/systems/bookings/data/pay-arrangements';
 import { employeeNotifications, useNotifications } from '@/data/notifications';
 import { logOut } from '@/lib/auth';
 
@@ -15,6 +16,7 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
   const me = useCurrentEmployee();
   const unread = employeeNotifications(useNotifications(), me?.id ?? null).filter((n) => !n.read).length;
   const contractor = isContractor(me);
+  const earnings = getsEarningsPage(me, usePayArrangements().list);
 
   const sections: NavSection[] = [
     {
@@ -43,7 +45,14 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'doc.text.fill', android: 'receipt_long', web: 'receipt_long' },
           href: '/bookings/payslips',
           match: ['/bookings/payslips', '/bookings/payslip/'],
-          hidden: contractor,
+          hidden: contractor || earnings,
+        },
+        {
+          label: 'My earnings',
+          icon: { ios: 'dollarsign.circle.fill', android: 'payments', web: 'payments' },
+          href: '/bookings/earnings',
+          match: ['/bookings/earnings', '/bookings/rent'],
+          hidden: !(earnings || isCommission(me)) || contractor,
         },
         {
           label: 'Paid',

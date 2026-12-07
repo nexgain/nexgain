@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { Alert, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
-import { EMPLOYMENT_TYPES } from '@/components/employee-signup/types';
+import { BOOKING_WORKER_TYPES, EMPLOYMENT_TYPES, type WorkerType } from '@/components/employee-signup/types';
 import { FieldButton, FormField, OptionSheet, OWNER_PICKER_THEME, TextField } from '@/systems/bookings/components/owner/form';
 import { ConfirmDialog } from '@/systems/bookings/components/owner/confirm-dialog';
 import { Badge, Button, Card, Icon, OwnerIcons } from '@/systems/bookings/components/owner/ui';
@@ -232,8 +232,9 @@ export function EmploymentFields({
       <FormField label="Employment type">
         <SelectBox
           label="Employment type"
-          value={(draft.employmentType || null) as (typeof EMPLOYMENT_TYPES)[number] | null}
-          options={EMPLOYMENT_TYPES}
+          value={(draft.employmentType || null) as WorkerType | null}
+          // NexGain Bookings: also Commission and Chair renter.
+          options={[...EMPLOYMENT_TYPES, ...BOOKING_WORKER_TYPES]}
           onChange={(employmentType) =>
             // Salary workers are paid a yearly salary: an hourly rate can't carry over as one.
             employmentType === 'Salary' && draft.payType !== 'salary'

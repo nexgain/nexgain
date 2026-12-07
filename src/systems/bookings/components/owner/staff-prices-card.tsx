@@ -42,8 +42,10 @@ type Note = { tone: 'ok' | 'error'; text: string };
  * A person's Services & Prices: tick the services they do and set their own
  * price for each (blank = the usual price). Customers only see the services a
  * person ticked, at that person's price. `mine` = the person is looking at their own.
+ * `pricesLocked`: the person can tick services but their prices are set by the
+ * owner (staff on wages; only commission workers and chair renters set their own).
  */
-export function StaffPricesCard({ person, mine = false }: { person: BookingStaff; mine?: boolean }) {
+export function StaffPricesCard({ person, mine = false, pricesLocked = false }: { person: BookingStaff; mine?: boolean; pricesLocked?: boolean }) {
   const services = sortedServices(useBookingServices()).filter((s) => s.active);
   const prices = useStaffPrices();
   const [message, setMessage] = useState<Note | null>(null);
@@ -53,10 +55,16 @@ export function StaffPricesCard({ person, mine = false }: { person: BookingStaff
   return (
     <>
       <Card title={mine ? 'My Services & Prices' : 'Services & Prices'} icon={OwnerIcons.money}>
-        <Text style={styles.muted}>
-          {mine ? 'Tick the services you do and set your price.' : `Tick the services ${first} does and set ${person.isOwner ? 'your' : 'their'} price.`} Leave a price blank
-          to use the usual price. Customers only see the ticked services when they pick {mine || person.isOwner ? 'you' : first}.
-        </Text>
+        {pricesLocked ? (
+          <Text style={styles.muted}>
+            Tick the services you do. Your prices are set by the owner. Customers only see the ticked services when they pick you.
+          </Text>
+        ) : (
+          <Text style={styles.muted}>
+            {mine ? 'Tick the services you do and set your price.' : `Tick the services ${first} does and set ${person.isOwner ? 'your' : 'their'} price.`} Leave a price blank
+            to use the usual price. Customers only see the ticked services when they pick {mine || person.isOwner ? 'you' : first}.
+          </Text>
+        )}
         {services.length === 0 ? (
           <Text style={styles.muted}>There are no services yet. {mine ? 'Ask the owner to add them' : 'Add them'} in Services & Prices.</Text>
         ) : (
@@ -71,6 +79,7 @@ export function StaffPricesCard({ person, mine = false }: { person: BookingStaff
                 person={person}
                 does={doesService(person.id, s.id, prices)}
                 own={prices.get(priceKey(person.id, s.id)) ?? null}
+                locked={pricesLocked}
                 first={i === 0}
                 onDone={setMessage}
               />
@@ -194,6 +203,7 @@ function ServiceRow({
   person,
   does,
   own,
+  locked = false,
   first,
   onDone,
 }: {
@@ -201,6 +211,8 @@ function ServiceRow({
   person: BookingStaff;
   does: boolean;
   own: number | null;
+  /** The price is set by the owner: shown, not editable. */
+  locked?: boolean;
   first: boolean;
   onDone: (m: Note) => void;
 }) {
@@ -252,7 +264,12 @@ function ServiceRow({
           </Text>
         </View>
       </Pressable>
-      {does && (
+      {does && locked && (
+        <Text style={styles.price} accessibilityLabel={`Your price for ${service.name}`}>
+          {own !== null ? formatPrice(own) : service.price === null ? '—' : formatPrice(service.price)}
+        </Text>
+      )}
+      {does && !locked && (
         <View style={styles.input}>
           <TextField
             value={shown}
@@ -281,5 +298,6 @@ const styles = StyleSheet.create({
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   flex: { flex: 1 },
   input: { width: 104 },
+  price: { color: C.text, fontSize: 15, fontWeight: '700', minWidth: 72, textAlign: 'right' },
   example: { color: C.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
 });

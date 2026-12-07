@@ -40,6 +40,7 @@ import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
 import { GstTile } from '@/systems/bookings/components/owner/gst-tile';
 import { BookingLinkCard } from '@/systems/bookings/components/owner/booking-link-card';
 import { StpBanner } from '@/modules/stp';
+import { RentDueCard } from '@/systems/bookings/components/owner/chair-rent';
 
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 
@@ -101,6 +102,9 @@ export default function OwnerDashboardScreen() {
       <StpBanner />
 
       <BookingLinkCard showSettingsLink />
+
+      {/* Chair renters: rent due, paid / unpaid / overdue (only shown when there are chair renters). */}
+      <RentDueCard />
 
       <StatGrid columns={2}>
         <Pressable

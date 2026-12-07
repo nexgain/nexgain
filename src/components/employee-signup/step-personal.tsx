@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { suggestRoles } from '@/components/employee-signup/roles';
-import { EMPLOYMENT_TYPES, formatAbnInput, type EmployeeStepProps } from '@/components/employee-signup/types';
+import { asksAboutAbn, formatAbnInput, WORKER_TYPE_HINT, workerTypesFor, type EmployeeStepProps } from '@/components/employee-signup/types';
 import { useNativePicker } from '@/components/pickers/use-native-picker';
 import { Button, Field, Icon, Input, SignupColors as C } from '@/components/signup/fields';
 import { formatShortDate } from '@/data/employee-roster';
@@ -31,6 +31,8 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
 
   const phoneDigits = data.phone.replace(/\D/g, '');
   const contractor = data.employmentType === 'Contractor';
+  // NexGain Bookings chair renters and commission workers: "Are you working under an ABN?"
+  const abnQuestion = asksAboutAbn(data.employmentType);
   const errors = {
     fullName: !data.fullName.trim() && 'Enter your full name.',
     phone: phoneDigits.length < 8 && 'Enter a valid phone number.',
@@ -38,7 +40,8 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
     position: !data.position.trim() && 'Choose or type your position.',
     employmentType: !data.employmentType && 'Choose your employment type.',
     // Only asked of contractors.
-    abn: contractor && data.abn.replace(/\D/g, '').length !== 11 && 'Enter your 11-digit ABN.',
+    abn: (contractor || (abnQuestion && data.hasAbn === true)) && data.abn.replace(/\D/g, '').length !== 11 && 'Enter your 11-digit ABN (numbers only).',
+    hasAbn: abnQuestion && data.hasAbn === null && 'Choose Yes or No.',
     gstRegistered: contractor && data.gstRegistered === null && 'Tell us if you’re registered for GST.',
   };
 
@@ -119,7 +122,8 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
 
       <Field label="Employment type" error={tried && errors.employmentType}>
         <View style={styles.types} accessibilityRole="radiogroup">
-          {EMPLOYMENT_TYPES.map((type) => {
+          {/* NexGain Bookings businesses also offer Commission and Chair renter. */}
+          {workerTypesFor(data.business).map((type) => {
             const selected = data.employmentType === type;
             return (
               <Pressable
@@ -133,7 +137,69 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
             );
           })}
         </View>
+        {data.employmentType && WORKER_TYPE_HINT[data.employmentType] ? <Text style={styles.typeHint}>{WORKER_TYPE_HINT[data.employmentType]}</Text> : null}
       </Field>
+
+      {/* NexGain Bookings: the commission split the owner set (read only). */}
+      {data.employmentType === 'Commission' && (
+        <View style={styles.splitBox}>
+          <Text style={styles.splitTitle}>
+            {data.business?.commission?.workerPercent != null
+              ? `Your commission: ${data.business.commission.workerPercent}% to you, ${Math.round((100 - data.business.commission.workerPercent) * 100) / 100}% to the shop`
+              : 'Your commission split hasn’t been set by the shop owner yet.'}
+          </Text>
+          {data.business?.commission ? (
+            <Text style={styles.typeHint}>
+              {data.business.commission.collector === 'worker'
+                ? 'You collect your clients’ payments and pay the shop its share.'
+                : 'The shop collects your clients’ payments and pays you your share.'}
+            </Text>
+          ) : null}
+          <Text style={styles.typeHint}>This is set by the shop owner. If it doesn’t match what you agreed, talk to the owner. They can update it.</Text>
+        </View>
+      )}
+
+      {abnQuestion && (
+        <>
+          <Field label="Are you working under an ABN?" error={tried && errors.hasAbn}>
+            <View style={styles.types} accessibilityRole="radiogroup">
+              {([true, false] as const).map((value) => {
+                const selected = data.hasAbn === value;
+                return (
+                  <Pressable
+                    key={String(value)}
+                    onPress={() => update({ hasAbn: value })}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`Working under an ABN: ${value ? 'Yes' : 'No'}`}
+                    style={[styles.type, selected && styles.typeSelected]}>
+                    <Text style={[styles.typeText, selected && styles.typeTextSelected]}>{value ? 'Yes' : 'No'}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.typeHint}>
+              Only choose Yes if you have your own ABN and run your own business (e.g. you rent a chair or work on commission as a contractor). If you choose No, you’ll be added as an employee and paid through the shop’s payroll, with tax and super taken care of.
+            </Text>
+            {data.employmentType === 'Chair renter' && data.hasAbn === false ? (
+              <Text style={styles.abnNote}>Chair renters usually need an ABN. Check with the shop owner.</Text>
+            ) : null}
+          </Field>
+          {data.hasAbn === true && (
+            <Field label="ABN" error={tried && errors.abn} hint="Your Australian Business Number (11 digits).">
+              <Input
+                value={data.abn}
+                onChangeText={(abn) => update({ abn: formatAbnInput(abn) })}
+                placeholder="12 345 678 901"
+                keyboardType="number-pad"
+                accessibilityLabel="ABN"
+                icon={{ ios: 'number', android: 'tag', web: 'tag' }}
+                hasError={tried && !!errors.abn}
+              />
+            </Field>
+          )}
+        </>
+      )}
 
       {contractor && (
         <>
@@ -264,5 +330,31 @@ const styles = StyleSheet.create({
   },
   typeTextSelected: {
     color: C.primary,
+  },
+  typeHint: {
+    color: C.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 8,
+  },
+  splitBox: {
+    gap: 2,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.primarySoft,
+  },
+  splitTitle: {
+    color: C.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  abnNote: {
+    color: C.warning ?? C.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    marginTop: 6,
   },
 });

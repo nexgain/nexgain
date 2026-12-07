@@ -59,7 +59,8 @@ export default function AvailabilityScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, desktopPage]}>
+      {/* Starts below the screen heading (newer phones draw the heading over the page otherwise). */}
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, desktopPage]}>
         <Text style={styles.subtitle}>Set the days and times you are available to work.</Text>
 
         <Card>

@@ -28,6 +28,15 @@ export async function findBusinessByCode(code: string): Promise<FoundBusiness | 
   const { data, error } = await supabase.rpc('find_business_by_code', { p_code: code.trim().toUpperCase() });
   if (error) throw error;
   const row = (data as FoundRow[])[0];
+  // Which system the business uses (only booking businesses offer Commission / Chair renter).
+  // Not critical: if the database update hasn't been run yet it's just left unknown.
+  const system = row ? await supabase.rpc('business_system_by_code', { p_code: code.trim().toUpperCase() }) : null;
+  // Booking businesses: the commission split, shown to people who pick Commission.
+  const commission =
+    system && !system.error && system.data === 'bookings'
+      ? await supabase.rpc('business_commission_by_code', { p_code: code.trim().toUpperCase() })
+      : null;
+  const split = commission && !commission.error ? (commission.data as { workerPercent: number | string | null; collector: 'shop' | 'worker' } | null) : null;
   return row
     ? {
         id: row.id,
@@ -36,8 +45,23 @@ export async function findBusinessByCode(code: string): Promise<FoundBusiness | 
         industry: row.industry,
         industryCategory: row.industry_category,
         country: row.country ?? null,
+        systemType: system && !system.error ? ((system.data as string | null) ?? null) : null,
+        commission: split ? { workerPercent: split.workerPercent === null ? null : Number(split.workerPercent), collector: split.collector === 'worker' ? 'worker' : 'shop' } : null,
       }
     : null;
+}
+
+/**
+ * NexGain Bookings chair renters and commission workers: saves their answer to
+ * "Are you working under an ABN?" (and the ABN). Once only: after that the
+ * owner changes it. Returns an error message, or null.
+ */
+export async function saveSignupAbn(hasAbn: boolean, abn: string): Promise<string | null> {
+  const { error } = await supabase.rpc('booking_set_my_abn', { p_has_abn: hasAbn, p_abn: abn.replace(/\D/g, '') });
+  if (!error) return null;
+  console.warn('ABN answer was not saved at sign-up:', error.message);
+  // Shown in "We couldn't upload: ..." on the last sign-up screen.
+  return 'your ABN answer (ask the shop owner to set it on your profile)';
 }
 
 /** Name / email / phone the owner entered, for a personal invite link. null if it's not valid. */

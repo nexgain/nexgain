@@ -37,6 +37,7 @@ const TOP_LEVEL = new Set([
   '/bookings/my-invoices',
   '/bookings/payslips',
   '/bookings/paid',
+  '/bookings/earnings',
   '/bookings/notifications',
   '/bookings/profile',
   '/bookings/availability',

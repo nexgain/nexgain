@@ -70,6 +70,8 @@ export type EmployeeInfo = {
   /** Contractors only (employmentType "Contractor"): their business name and ABN. */
   businessName?: string;
   abn?: string;
+  /** NexGain Bookings chair renters / commission workers: on their own ABN? (null = not answered). */
+  hasAbn?: boolean | null;
 };
 
 export type ShiftInfo = {

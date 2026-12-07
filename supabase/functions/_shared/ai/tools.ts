@@ -6,6 +6,7 @@
 import {
   addDays,
   dateKeyOf,
+  daysBetween,
   formatDate,
   inRange,
   monthName,
@@ -86,7 +87,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'get_team_and_schedule',
     description:
-      "Who's working when: each team member's shifts and hours for a period, plus gaps (upcoming jobs with no staff, team members with no shifts) and clashes.",
+      "Who's working when: each team member's shifts and rostered hours for a period, the hours they actually clocked on (clocked_hours: use this for 'who worked the most hours'), plus gaps (upcoming jobs with no staff, team members with no shifts) and clashes.",
     input_schema: {
       type: 'object',
       properties: {
@@ -99,7 +100,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'get_payroll_summary',
     description:
-      'Approved payroll for a period: total wages (gross), tax, net pay and super, per person and in total, plus any unpaid or overdue super. Contractors are never in payroll (they invoice): use get_contractors for them.',
+      'Approved payroll for a period: total wages (gross), tax, net pay and super, per person and in total, plus any unpaid or overdue super, and an ESTIMATE of wages not approved yet (not_yet_approved, from clocked hours). Say which figure is approved and which is an estimate. Contractors are never in payroll (they invoice): use get_contractors for them.',
     input_schema: { type: 'object', properties: { period }, additionalProperties: false },
   },
   {
@@ -245,6 +246,22 @@ const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const lim = (v: unknown, fallback = 10) => Math.min(Math.max(Math.round(num(v) ?? fallback), 1), 50);
 const has = (text: string, query: string) => text.toLowerCase().includes(query.toLowerCase());
+
+/** Hours actually clocked on in [start, end) (business days); a shift still going counts up to now. */
+function clockedHours(s: BusinessSnapshot, employeeId: string, r: Pick<DateRange, 'start' | 'end'>, now: Date) {
+  const ms = s.clockSessions
+    .filter((c) => c.employeeId === employeeId && c.start && inRange(dateKeyOf(c.start), r))
+    .reduce((t, c) => t + Math.max(0, (c.end ? Date.parse(c.end) : now.getTime()) - Date.parse(c.start)), 0);
+  return Math.round((ms / 3_600_000) * 10) / 10;
+}
+
+/**
+ * Paid through payroll: everyone except contractors (invoices) and, in NexGain
+ * Bookings, chair renters and commission workers on their own ABN (or not
+ * confirmed yet).
+ */
+const onPayroll = (e: BusinessSnapshot['employees'][number]) =>
+  e.employmentType !== 'Contractor' && e.employmentType !== 'Chair renter' && !(e.employmentType === 'Commission' && e.hasAbn !== false);
 
 function periodOf(s: BusinessSnapshot, value: unknown, now: Date, fallback?: string): DateRange | { error: string } | null {
   const p = str(value) ?? fallback;
@@ -532,7 +549,9 @@ function runToolInner(s: BusinessSnapshot, name: string, input: Input, now: Date
           name: e.name,
           role: e.role,
           employment_type: e.employmentType,
+          // Rostered hours (from the roster) and the hours they actually clocked on.
           hours: Math.round(mine.reduce((sum, sh) => sum + shiftHours(sh), 0) * 10) / 10,
+          clocked_hours: clockedHours(s, e.id, { start: span.start, end: span.end < addDays(today, 1) ? span.end : addDays(today, 1) }, now),
           shifts: mine.map((sh) => ({ date: sh.date, start: sh.start, end: sh.end, job: sh.jobType, location: sh.location })),
         };
       });
@@ -630,9 +649,27 @@ function runToolInner(s: BusinessSnapshot, name: string, input: Input, now: Date
         perPerson.set(p.employeeId, row);
       }
       const unpaidSuper = s.superPayments.filter((p) => p.status !== 'paid');
+      // Wages for people not paid yet in this period (no approved payslip): an ESTIMATE from
+      // clocked hours x their hourly rate (salary: the days so far), before overtime,
+      // penalty rates, leave and tax. Only people paid through payroll.
+      const span = { start: range.start, end: range.end < addDays(today, 1) ? range.end : addDays(today, 1) };
+      const estimate = s.employees
+        .filter((e) => e.status !== 'inactive' && onPayroll(e) && !perPerson.has(e.id) && e.payRate !== null)
+        .map((e) => {
+          const hours = clockedHours(s, e.id, span, now);
+          const days = Math.max(0, daysBetween(span.start, span.end));
+          const amount = e.payType === 'salary' ? round(((e.payRate ?? 0) / 365) * days) : round(hours * (e.payRate ?? 0));
+          return { id: e.id, name: e.name, clocked_hours: hours, estimated_gross: amount };
+        })
+        .filter((r) => r.estimated_gross > 0);
       return {
         result: {
           period: range.label,
+          not_yet_approved: {
+            estimated_gross_total: round(estimate.reduce((t, r) => t + r.estimated_gross, 0)),
+            people: estimate,
+            note: 'ESTIMATE only, for pay not approved in payroll yet: clocked hours x hourly rate (salary: days so far), before overtime, weekend / public holiday rates, leave and tax. Commission workers are not estimated. Always say clearly which figure is approved and which is an estimate.',
+          },
           payslips: slips.length,
           total_wages_gross: sum((p) => p.gross),
           total_tax: sum((p) => p.tax),

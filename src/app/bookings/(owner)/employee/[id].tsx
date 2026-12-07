@@ -62,6 +62,7 @@ import { UkTaxFields } from '@/components/owner/uk-tax-fields';
 import { supabase } from '@/lib/supabase';
 import { EmployeeSuperCard } from '@/systems/bookings/components/owner/employee-super-card';
 import { EmployeeStpCard } from '@/modules/stp';
+import { PayArrangementCard } from '@/systems/bookings/components/owner/pay-arrangement-card';
 import { StaffPricesCard } from '@/systems/bookings/components/owner/staff-prices-card';
 import { myStaff, useBookingSettings, useBookingStaff } from '@/systems/bookings/data/bookings';
 import { EmployeeLeaveCard } from '@/components/leave/employee-leave-card';
@@ -322,6 +323,9 @@ function PayTab({ employee }: { employee: Employee }) {
 
   return (
     <>
+      {/* NexGain Bookings: Commission / Chair renter settings (only shown for those workers). */}
+      <PayArrangementCard employee={employee} />
+
       <Card title="Current Pay" icon={OwnerIcons.money}>
         <Rows
           rows={[

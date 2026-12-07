@@ -97,6 +97,24 @@ export default function OwnerMoreScreen() {
           />
           <ActionRow
             icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
+            label="Chair Renters & Commission"
+            onPress={() => router.navigate('/bookings/renters-commission' as Href)}
+            showDivider
+          />
+          <ActionRow
+            icon={OwnerIcons.wallet}
+            label="Commission Payouts"
+            onPress={() => router.navigate('/bookings/commission-payouts' as Href)}
+            showDivider
+          />
+          <ActionRow
+            icon={OwnerIcons.wallet}
+            label="Chair Rent"
+            onPress={() => router.navigate('/bookings/chair-rent' as Href)}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
             label="Employees"
             onPress={() => router.navigate('/bookings/employees' as Href)}
             showDivider

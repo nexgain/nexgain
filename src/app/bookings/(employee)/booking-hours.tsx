@@ -10,6 +10,8 @@ import { Spacing } from '@/constants/theme';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { useShifts } from '@/data/shifts';
 import { addDays, format12h, formatDayKey, todayIn, zonedParts, zonedToIso } from '@/systems/bookings/data/booking-time';
+import { OwnHoursCard } from '@/systems/bookings/components/employee/own-hours-card';
+import { setsOwnHours, usePayArrangements } from '@/systems/bookings/data/pay-arrangements';
 import { myStaff, requestTimeOff, useBookingStaff, useBusinessTimeZone, useTimeOff, withdrawTimeOff } from '@/systems/bookings/data/bookings';
 
 type Message = { tone: 'ok' | 'error'; text: string } | null;
@@ -34,6 +36,7 @@ export default function MyDaysOffScreen() {
   const [offFrom, setOffFrom] = useState<string | null>(null);
   const [offTo, setOffTo] = useState<string | null>(null);
   const [offNote, setOffNote] = useState('');
+  const arrangements = usePayArrangements().list;
 
   if (!me || !employee) {
     return (
@@ -46,6 +49,7 @@ export default function MyDaysOffScreen() {
   }
 
   const today = todayIn(timeZone);
+  const ownHours = setsOwnHours(employee, arrangements);
   const upcoming = shifts
     .filter((sh) => sh.employeeIds.includes(employee.id) && sh.date >= today && sh.date <= addDays(today, 13))
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
@@ -71,6 +75,10 @@ export default function MyDaysOffScreen() {
       <SaveNote message={message} />
 
       <Text style={employeeStyles.sectionLabel}>When customers can book you</Text>
+      {/* Chair renters (and commission workers who set their own hours): their own weekly hours. */}
+      {ownHours ? (
+        <OwnHoursCard me={me} onMessage={setMessage} />
+      ) : (
       <Card style={styles.card}>
         <Text style={styles.muted}>When you’re rostered on. Your next 2 weeks:</Text>
         {upcoming.length === 0 ? (
@@ -84,10 +92,11 @@ export default function MyDaysOffScreen() {
         )}
         {!me.active && <Text style={styles.warning}>Your manager has turned off online bookings for you.</Text>}
       </Card>
+      )}
 
       <Text style={employeeStyles.sectionLabel}>Days off</Text>
       <Card style={styles.card}>
-        <Text style={styles.muted}>Can’t work a rostered day? Ask for it off. Once your manager approves, customers can’t book you then.</Text>
+        <Text style={styles.muted}>{ownHours ? 'Need a day off? Add it here.' : 'Can’t work a rostered day? Ask for it off.'} Once your manager approves, customers can’t book you then.</Text>
         {timeOff.length === 0 && <Text style={styles.muted}>No days off coming up.</Text>}
         {timeOff.map((t, i) => {
           const from = zonedParts(t.startsAt, timeZone).date;

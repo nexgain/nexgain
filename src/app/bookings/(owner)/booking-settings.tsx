@@ -1,3 +1,4 @@
+import { CommissionSettingsCard } from '@/systems/bookings/components/owner/commission-settings-card';
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -271,6 +272,9 @@ export default function BookingSettingsScreen() {
       </Card>
 
       <StripeConnectCard />
+
+      {/* Commission workers: the default split and who collects the client payments. */}
+      <CommissionSettingsCard />
 
       <Card title="Deposits & Cancellation Fees" icon={OwnerIcons.wallet}>
         <ListRow

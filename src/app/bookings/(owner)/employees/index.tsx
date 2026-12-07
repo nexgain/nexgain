@@ -12,6 +12,8 @@ import { superStatusOf, useEmployeeSuper } from '@/data/employee-super';
 import { employeeFullName, formatPayRate, useEmployees, type Employee } from '@/data/employees';
 import { businessUsesSuper } from '@/data/super-rules';
 import { useBusiness } from '@/data/business';
+import { AbnBanner } from '@/systems/bookings/components/owner/renters-commission-screen';
+import { abnUnconfirmed, isCommission, isOffPayrollWorker } from '@/systems/bookings/data/pay-arrangements';
 
 type Row =
   | { kind: 'employee'; id: string; name: string; status: ListStatus; employee: Employee }
@@ -30,7 +32,11 @@ const FILTER_STATUS: Record<Exclude<Filter, 'All'>, ListStatus> = {
 // invited who haven't signed up yet. Bank and tax details are never shown here.
 export default function EmployeesScreen() {
   // Full-time, Part-time, Casual and Salary workers only: contractors have their own Contractors page.
-  const employees = nonContractorsOf(useEmployees());
+  // Chair renters and commission workers on an ABN (or not confirmed yet) are on
+  // "Chair Renters & Commission"; commission workers NOT on an ABN are employees (here).
+  const everyone = useEmployees();
+  const employees = nonContractorsOf(everyone).filter((e) => !isOffPayrollWorker(e));
+  const unconfirmed = everyone.filter((e) => !e.deletedAt && abnUnconfirmed(e));
   const invites = nonContractorsOf(useInvites());
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
@@ -62,6 +68,7 @@ export default function EmployeesScreen() {
     <OwnerScreen>
       <ScreenHeader title="Employees" onBack={() => router.navigate('/bookings/menu')} />
       <Text style={styles.subtitle}>Manage your team, pay rates, qualifications and more.</Text>
+      <AbnBanner people={unconfirmed} />
 
       <View style={styles.actions}>
         <View style={styles.flex}>
@@ -157,7 +164,10 @@ function EmployeeRow({ row, first }: { row: Row; first: boolean }) {
   const rate = formatPayRate(person.payRate, person.payType);
 
   function open() {
-    if (row.kind === 'employee') {
+    if (row.kind === 'employee' && isCommission(row.employee)) {
+      // Commission workers (not on an ABN): their commission week, split and payroll share.
+      router.push({ pathname: '/bookings/commission/[id]', params: { id: row.id } } as Href);
+    } else if (row.kind === 'employee') {
       router.push({ pathname: '/bookings/employee/[id]', params: { id: row.id, from: 'employees' } });
     } else {
       router.push({ pathname: '/bookings/employees/add', params: { id: row.id } } as Href);
