@@ -135,9 +135,11 @@
     <div id="app" class="card">
       <div class="center"><div class="spinner" aria-hidden="true"></div><div class="muted">Loading…</div></div>
     </div>
-    <div class="footer">Online bookings by NexGain</div>
+    <div class="footer">Online bookings by NexGain · <a href="../legal/booking-terms.html" target="_blank" rel="noopener">Booking Terms</a> · <a href="../legal/privacy.html" target="_blank" rel="noopener">Privacy</a></div>
   </main>
 
+  <!-- The current version of NexGain's Booking Terms (made by scripts/build-legal-pages.js from src/constants/legal). -->
+  <script src="../legal/versions.js"></script>
   <!-- Deposits are paid on Stripe's own page (Stripe Checkout): no card details ever touch this page.
        Server side: supabase/functions/_shared/booking-deposits.ts and stripe.ts. -->
   <script>
@@ -353,7 +355,7 @@
     var pickedSlot = null;
     // The confirmation is emailed automatically (and texted too, once text messages are set up).
     // offers: the "Happy to receive reminders and offers" tick (unticked unless the customer ticks it).
-    var details = { name: '', phone: '', email: '', notes: '', offers: false };
+    var details = { name: '', phone: '', email: '', notes: '', offers: false, terms: false };
 
     /** The bookable people who do this service. */
     function staffFor(service) {
@@ -564,6 +566,7 @@
           el('div', {}, [el('span', { text: 'Deposit due today' }), el('span', { text: deposit + depends })]),
           el('div', {}, [el('span', { text: 'Remaining on the day' }), el('span', { text: remainingText(pickedService, pickedStaff) + depends })]),
         ]) : null,
+        deposit ? el('p', { class: 'muted', text: 'Your deposit is paid to ' + businessName() + ', not NexGain. ' + businessName() + ' sets its own deposit, cancellation fee and refund policy (shown below) and handles any refunds.' }) : null,
       ].concat(
         field('name', 'Your name', 'text', { autocomplete: 'name', maxlength: 100, required: true }),
         field('email', 'Email', 'email', { autocomplete: 'email', maxlength: 200, required: true }),
@@ -574,11 +577,26 @@
         [
           errorText ? el('div', { class: 'error', role: 'alert', text: errorText }) : null,
           termsBox(pickedService, pickedStaff, page.cancelNoticeHours, page.cancellationPolicy, page.cancellationFee),
+          termsTick(deposit),
           button,
           deposit ? el('p', { class: 'muted', style: 'text-align:center;margin-top:8px', text: 'Pay securely on Stripe’s page by credit or debit card, Apple Pay or Google Pay, or from your bank account (where the business offers it). Your time is held for 30 minutes while you pay.' }) : null,
         ]
       ));
       show([backButton(function () { chooseTime(); }), progress(4), el('h1', { text: 'Your details' }), form]);
+    }
+
+    function businessName() { return (page && page.business && page.business.name) || 'the business'; }
+
+    /** Required and unticked: "I agree to [Business]'s deposit & cancellation policy and NexGain's Booking Terms". */
+    function termsTick(deposit) {
+      var box = el('input', { type: 'checkbox', id: 'terms', required: true, onchange: function (e) { details.terms = e.target.checked; } });
+      box.checked = details.terms === true;
+      var link = function (file, text) { return el('a', { href: '../legal/' + file, target: '_blank', rel: 'noopener', text: text }); };
+      return el('label', { for: 'terms', class: 'offers' }, [box, el('span', {}, [
+        'I agree to ' + businessName() + '’s ' + (deposit ? 'deposit & cancellation policy' : 'cancellation policy') + ' and NexGain’s ',
+        link('booking-terms.html', 'Booking Terms'),
+        ' (see the ', link('privacy.html', 'Privacy Policy'), ').',
+      ])]);
     }
 
     /** Optional and unticked: only customers who tick it can be sent reminders and offers (Spam Act). */
@@ -597,10 +615,13 @@
       var phoneDigits = details.phone.replace(/[^0-9]/g, '').length;
       if (details.phone && phoneDigits < 6) return enterDetails('Please check your mobile number.');
       if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(details.email)) return enterDetails('Please enter a valid email address.');
+      if (!details.terms) return enterDetails('Please tick the box to agree to the deposit & cancellation policy and the Booking Terms.');
       button.disabled = true;
       button.textContent = depositText(pickedService, pickedStaff) ? 'Opening the payment page…' : 'Booking…';
       post({ action: 'book', b: slug, service: pickedService.id, staff: pickedStaff || '', start: pickedSlot.start,
-        name: details.name, phone: details.phone, email: details.email, notes: details.notes, confirmBy: 'both', offers: details.offers === true })
+        name: details.name, phone: details.phone, email: details.email, notes: details.notes, confirmBy: 'both', offers: details.offers === true,
+        // Which version of NexGain's Booking Terms they agreed to (saved with the booking).
+        terms: true, termsVersion: (window.NEXGAIN_LEGAL && window.NEXGAIN_LEGAL.booking_terms) || '1.0' })
         .then(function (r) {
           // A deposit is due: off to Stripe's payment page (the time is held meanwhile).
           if (r.checkoutUrl) { loading('Opening the secure payment page…'); location.href = r.checkoutUrl; return; }

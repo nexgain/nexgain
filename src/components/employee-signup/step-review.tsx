@@ -1,17 +1,22 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { comingSoon } from '@/components/auth/auth-screen';
 import { employeeSteps, maskLast4, type EmployeeSignupData, type EmployeeStepId, asksAboutAbn } from '@/components/employee-signup/types';
 import { Button, fieldStyles, SignupColors as C } from '@/components/signup/fields';
 import { choiceText } from '@/data/employee-super';
+import { AgreeCheckbox } from '@/components/legal/agree-checkbox';
 
 export function StepReview({
   data,
   onEdit,
   onCreate,
   busy,
+  agreed,
+  onAgree,
 }: {
   data: EmployeeSignupData;
+  /** Ticked "I agree to the Worker Terms and Privacy Policy" (Create Account needs it). */
+  agreed: boolean;
+  onAgree: (agreed: boolean) => void;
   /** Jump back to a step to change something. */
   onEdit: (step: EmployeeStepId) => void;
   onCreate: () => void;
@@ -90,20 +95,12 @@ export function StepReview({
           <Text style={styles.muted}>Creating your account and joining {data.business?.name}…</Text>
         </View>
       ) : (
-        <Button label="Create Account" arrow onPress={onCreate} />
+        <>
+          <AgreeCheckbox docs={['worker_terms', 'privacy']} checked={agreed} onChange={onAgree} />
+          <Button label="Create Account" arrow onPress={onCreate} disabled={!agreed} />
+          {!agreed ? <Text style={styles.terms}>Tick the box above to create your account.</Text> : null}
+        </>
       )}
-
-      <Text style={styles.terms}>
-        By creating an account, you agree to our{' '}
-        <Text style={styles.termsLink} onPress={() => comingSoon('Terms')} accessibilityRole="link">
-          Terms
-        </Text>{' '}
-        and{' '}
-        <Text style={styles.termsLink} onPress={() => comingSoon('Privacy Policy')} accessibilityRole="link">
-          Privacy Policy
-        </Text>
-        .
-      </Text>
     </>
   );
 }

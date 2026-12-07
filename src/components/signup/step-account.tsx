@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Field, Icon, Input, SignupColors as C } from '@/components/signup/fields';
 import type { StepProps } from '@/components/signup/types';
+import { AgreeCheckbox } from '@/components/legal/agree-checkbox';
 
 export const PASSWORD_RULES = [
   { label: 'At least 8 characters', test: (p: string) => p.length >= 8 },
@@ -43,6 +44,7 @@ export function StepAccount({ data, update, onNext }: StepProps) {
     confirmPassword:
       (!data.confirmPassword && 'Re-enter your password.') ||
       (data.confirmPassword !== data.password && "Passwords don't match."),
+    terms: !data.agreedToTerms && 'Tick the box to agree to the Terms of Service and Privacy Policy.',
   };
   const valid = !Object.values(errors).some(Boolean);
 
@@ -106,6 +108,13 @@ export function StepAccount({ data, update, onNext }: StepProps) {
           hasError={tried && !!errors.confirmPassword}
         />
       </Field>
+
+      <AgreeCheckbox
+        docs={['owner_terms', 'privacy']}
+        checked={data.agreedToTerms}
+        onChange={(agreedToTerms) => update({ agreedToTerms })}
+        error={tried && errors.terms}
+      />
 
       <Button
         label="Next"

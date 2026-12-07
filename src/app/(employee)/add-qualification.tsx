@@ -45,11 +45,13 @@ const isListedType = (name: string): name is QualificationType => (QUALIFICATION
 export default function AddQualificationScreen() {
   const desktopPage = useDesktopPageStyle('form');
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  // ?name= fills in the name of a new one (NexGain Real Estate: "Real estate licence (NSW)").
+  const { id, name } = useLocalSearchParams<{ id?: string; name?: string }>();
   const me = useCurrentEmployee();
   const existing = useQualifications(me?.id)?.find((q) => q.id === id) ?? null;
-  const [type, setType] = useState<QualificationType | null>(existing ? (isListedType(existing.name) ? existing.name : 'Other') : null);
-  const [otherName, setOtherName] = useState(existing && !isListedType(existing.name) ? existing.name : '');
+  const preset = !existing && name ? name : null;
+  const [type, setType] = useState<QualificationType | null>(existing ? (isListedType(existing.name) ? existing.name : 'Other') : preset ? (isListedType(preset) ? preset : 'Other') : null);
+  const [otherName, setOtherName] = useState(existing && !isListedType(existing.name) ? existing.name : preset && !isListedType(preset) ? preset : '');
   const [licenceNumber, setLicenceNumber] = useState(existing?.licenceNumber ?? '');
   const [issueDate, setIssueDate] = useState<Date | null>(existing?.issueDate ?? null);
   const [expiryDate, setExpiryDate] = useState<Date | null>(existing?.expiryDate ?? null);

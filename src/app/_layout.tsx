@@ -3,6 +3,7 @@ import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import { EmailPreviewHost } from '@/components/email-preview';
+import { TermsGate } from '@/components/legal/terms-gate';
 import { addWebGlobalStyles } from '@/components/layout/web-global-styles';
 import { Colors } from '@/constants/theme';
 // Starts listening for logins so the signed-in person's business loads automatically.
@@ -31,6 +32,8 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }} />
       {/* Preview before sending from a connected Gmail / Outlook account (src/lib/email.ts). */}
       <EmailPreviewHost />
+      {/* Asks signed-in owners and workers to accept new versions of the Terms and Privacy Policy (src/constants/legal). */}
+      <TermsGate />
     </ThemeProvider>
   );
 }

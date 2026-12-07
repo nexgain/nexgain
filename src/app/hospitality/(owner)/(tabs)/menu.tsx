@@ -14,6 +14,7 @@ import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
 import { useHasOrdering } from '@/systems/hospitality/data/ordering';
 import { DeleteAccountButton } from '@/components/account/delete-account';
+import { OwnerLegalCard } from '@/components/legal/legal-link';
 
 // Hospitality owner screens that don't fit in the tab bar. No jobs, quotes,
 // invoices, reminders or services (those are System 1 only).
@@ -134,6 +135,8 @@ export default function HospitalityMoreScreen() {
           />
         </View>
       </Card>
+      {/* Terms of Service, Worker Terms, Privacy Policy (src/constants/legal). */}
+      <OwnerLegalCard />
       <Card>
         <ActionRow
           icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout', web: 'logout' }}

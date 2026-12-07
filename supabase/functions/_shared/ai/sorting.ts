@@ -110,8 +110,18 @@ export type LeisureCategory =
   | 'Marketing'
   | 'Other';
 
+/** NexGain Real Estate's categories for money out (REAL_ESTATE_CATEGORIES at the end of this file). */
+export type RealEstateCategory =
+  | 'Property advertising'
+  | 'Car and fuel'
+  | 'Licence and insurance'
+  | 'Photos and signboards'
+  | 'Phone and software'
+  | 'Wages'
+  | 'Other';
+
 /** A category in any system's scheme. */
-export type AnyCategory = Category | RetailCategory | HospitalityCategory | HospitalityIncomeCategory | LeisureCategory;
+export type AnyCategory = Category | RetailCategory | HospitalityCategory | HospitalityIncomeCategory | LeisureCategory | RealEstateCategory;
 
 export const INCOME: Category = 'Income';
 export const TRANSFERS: Category = 'Transfers';
@@ -128,6 +138,8 @@ export type RetailSpendGroupId = 'stock' | 'rent' | 'wages' | 'shipping' | 'pack
 export type HospitalitySpendGroupId = 'food' | 'drinks' | 'wages' | 'rent' | 'utilities' | 'equipment' | 'packaging' | 'cleaning' | 'other';
 /** NexGain Entertainment & Leisure's groups (LEISURE_SPEND_GROUPS at the end of this file). */
 export type LeisureSpendGroupId = 'wages' | 'rent' | 'stock' | 'power' | 'repairs' | 'prizes' | 'leases' | 'insurance' | 'marketing' | 'other';
+/** NexGain Real Estate's groups (REAL_ESTATE_SPEND_GROUPS at the end of this file). */
+export type RealEstateSpendGroupId = 'advertising' | 'car' | 'licence' | 'photos' | 'software' | 'wages' | 'other';
 
 export type SpendGroup<Id extends string = SpendGroupId> = {
   id: Id;
@@ -407,7 +419,7 @@ export function travelCosts(
 // ---------------------------------------------------------------------------
 
 export type SortingScheme = {
-  id: 'service' | 'retail' | 'hospitality' | 'leisure';
+  id: 'service' | 'retail' | 'hospitality' | 'leisure' | 'realestate';
   /** Every expense category, in the order they're offered (Income and Transfers aren't spending, so aren't listed). */
   categories: AnyCategory[];
   /** Known merchants: the first match wins. */
@@ -415,7 +427,7 @@ export type SortingScheme = {
   /** Clues for the best guess, with how sure each one makes NexGain. */
   clues: [AnyCategory, RegExp, number][];
   /** The groups on the Transactions page ("Expenses by category"). */
-  groups: SpendGroup<SpendGroupId | RetailSpendGroupId | HospitalitySpendGroupId | LeisureSpendGroupId>[];
+  groups: SpendGroup<SpendGroupId | RetailSpendGroupId | HospitalitySpendGroupId | LeisureSpendGroupId | RealEstateSpendGroupId>[];
   /** Payments to staff and contractors. */
   wages: AnyCategory;
   /** The same amount every month (null = no guess from that alone). */
@@ -724,6 +736,78 @@ export const LEISURE_SCHEME: SortingScheme = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// System 6: NexGain Real Estate (solo agents and agencies)
+// ---------------------------------------------------------------------------
+
+/** NexGain Real Estate's categories for money out, in the order they're offered. */
+export const REAL_ESTATE_CATEGORIES: RealEstateCategory[] = [
+  'Property advertising',
+  'Car and fuel',
+  'Licence and insurance',
+  'Photos and signboards',
+  'Phone and software',
+  'Wages',
+  'Other',
+];
+
+// Money out, checked in order: the first match wins. Bank fees, rent and tax: Other.
+export const REAL_ESTATE_RULES: [RealEstateCategory, RegExp][] = [
+  ['Wages', /\b(wages?|salary|payroll|superannuation|super fund|clearing house|australiansuper|rest super|hostplus|cbus|aware super)\b/],
+  [
+    'Property advertising',
+    /\b(realestate\.com\.au|realestate com au|rea group|domain\.com\.au|domain group|domain holdings|allhomes|homely|realestateview|view\.com\.au|onthehouse|ratemyagent|openagent|facebook|meta platforms|instagram|google ads|campaign agent|campaigntrack|listing upgrade)\b/,
+  ],
+  [
+    'Car and fuel',
+    /\b(bp|shell|ampol|caltex|7-?eleven|united petroleum|puma energy|liberty oil|metro petroleum|coles express|fuel|petrol|diesel|linkt|e-?toll|eastlink|citylink|tolls?|wilson parking|secure parking|parking|car wash|tyres?|mechanic|car service|rego|registration|transport for nsw|tmr|vicroads)\b/,
+  ],
+  [
+    'Licence and insurance',
+    /\b(reiq|reinsw|reiv|reisa|reiwa|real estate institute|fair trading|consumer affairs|office of fair trading|licen[cs]e|registration certificate|cpd|insurance|professional indemnity|qbe|allianz|suncorp|gio|cgu|zurich|aami|nrma|chubb|bizcover|lloyds)\b/,
+  ],
+  [
+    'Photos and signboards',
+    /\b(photograph\w*|photo\w*|drone|floor ?plans?|virtual tour|matterport|styling|stylist|signboards?|signs?|signage|sign install\w*|brochures?|printing|print|vistaprint|officeworks print|realhub)\b/,
+  ],
+  [
+    'Phone and software',
+    /\b(telstra|optus|vodafone|tpg|aussie broadband|belong|iinet|internet|broadband|nbn|rex software|agentbox|vaultre|vault re|console cloud|propertyme|property me|ailo|palace|mri software|inspection express|docusign|xero|myob|quickbooks|microsoft|google|apple\.com|dropbox|canva|zoom|adobe|software|subscription)\b/,
+  ],
+];
+
+const REAL_ESTATE_CLUES: [RealEstateCategory, RegExp, number][] = [
+  ['Property advertising', /\b(advertis\w*|marketing|listing|portal|campaign|ads?)\b/, 0.6],
+  ['Car and fuel', /\b(auto\w*|motor\w*|car|vehicle|petroleum|service station)\b/, 0.6],
+  ['Photos and signboards', /\b(media|creative|studio|design|signs?)\b/, 0.55],
+  ['Phone and software', /\b(mobile|telco|cloud|app|digital)\b/, 0.55],
+  ['Wages', /\b(contract(or|ing)?|labour hire|staffing|recruitment)\b/, 0.7],
+];
+
+/** NexGain Real Estate's groups: one per category, so a one-tap answer in "Needs review" is exact. */
+export const REAL_ESTATE_SPEND_GROUPS: SpendGroup<RealEstateSpendGroupId>[] = [
+  { id: 'advertising', name: 'Property advertising', description: 'Listing portals, ads and campaigns', categories: ['Property advertising'], pick: 'Property advertising' },
+  { id: 'car', name: 'Car and fuel', description: 'Fuel, tolls, parking and car costs', categories: ['Car and fuel'], pick: 'Car and fuel' },
+  { id: 'licence', name: 'Licence and insurance', description: 'Licence, institute fees and insurance', categories: ['Licence and insurance'], pick: 'Licence and insurance' },
+  { id: 'photos', name: 'Photos and signboards', description: 'Photos, floor plans, signboards and printing', categories: ['Photos and signboards'], pick: 'Photos and signboards' },
+  { id: 'software', name: 'Phone and software', description: 'Phone, internet and real estate software', categories: ['Phone and software'], pick: 'Phone and software' },
+  // Payroll's own wages entries are called "Wages & super".
+  { id: 'wages', name: 'Wages & super', description: 'Staff pay, super and commission', categories: ['Wages', 'Wages & super'], pick: 'Wages' },
+  { id: 'other', name: 'Other', description: 'Rent, bank fees and everything else', categories: ['Other'], pick: 'Other' },
+];
+
+/** System 6: NexGain Real Estate. No customer invoices: income is settled sales' fees. */
+export const REAL_ESTATE_SCHEME: SortingScheme = {
+  id: 'realestate',
+  categories: REAL_ESTATE_CATEGORIES,
+  rules: REAL_ESTATE_RULES,
+  clues: REAL_ESTATE_CLUES,
+  groups: REAL_ESTATE_SPEND_GROUPS,
+  wages: 'Wages',
+  subscription: 'Phone and software',
+  matchesInvoices: false,
+};
+
 /** The scheme for a business's system (businesses.system_type). Anything else is the usual one. */
 export const schemeForSystem = (systemType: string | null | undefined) =>
   systemType === 'retail'
@@ -732,7 +816,9 @@ export const schemeForSystem = (systemType: string | null | undefined) =>
       ? HOSPITALITY_SCHEME
       : systemType === 'leisure'
         ? LEISURE_SCHEME
-        : SERVICE_SCHEME;
+        : systemType === 'realestate'
+          ? REAL_ESTATE_SCHEME
+          : SERVICE_SCHEME;
 
 /** Hospitality and Entertainment & Leisure: the venue money-in engine (payouts vs sales, ask before matching invoices). */
 export const isVenueScheme = (id: SortingScheme['id']) => id === 'hospitality' || id === 'leisure';

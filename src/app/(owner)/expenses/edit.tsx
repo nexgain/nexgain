@@ -2,8 +2,8 @@ import { useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, type Href } from 'expo-router';
-import { router, useIsHospitality } from '@/lib/nav';
-import { HOSPITALITY_CATEGORIES } from '@/data/money-sorting';
+import { router, useIsHospitality, useIsRealEstate } from '@/lib/nav';
+import { HOSPITALITY_CATEGORIES, REAL_ESTATE_CATEGORIES } from '@/data/money-sorting';
 import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ConfirmDialog } from '@/components/owner/confirm-dialog';
@@ -27,7 +27,10 @@ export default function EditExpenseScreen() {
   const [date, setDate] = useState(existing ? fromDateKey(existing.date) : new Date());
   const [category, setCategory] = useState<string | null>(existing?.category ?? null);
   // NexGain Hospitality: Food & Supplies, Drinks, Wages...
-  const categories: readonly string[] = useIsHospitality() ? HOSPITALITY_CATEGORIES : EXPENSE_CATEGORIES;
+  const hospitality = useIsHospitality();
+  // NexGain Real Estate: its own categories (property advertising, car and fuel...).
+  const realEstate = useIsRealEstate();
+  const categories: readonly string[] = hospitality ? HOSPITALITY_CATEGORIES : realEstate ? REAL_ESTATE_CATEGORIES : EXPENSE_CATEGORIES;
   const [description, setDescription] = useState(existing?.description ?? '');
   const [receipt, setReceipt] = useState<PickedFile | null>(null);
   const [removeReceipt, setRemoveReceipt] = useState(false);

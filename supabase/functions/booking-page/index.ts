@@ -11,7 +11,9 @@
 //   GET  ?b=slug&service=&staff=&from=YYYY-MM-DD&days=N -> days with free times
 //   GET  ?b=slug&service=&staff=&day=YYYY-MM-DD     -> free times that day
 //   POST { action: 'book', b, service, staff, start, name, phone, email, notes, offers? }
-//   (offers: the customer ticked "Happy to receive reminders and offers")
+//   (offers: the customer ticked "Happy to receive reminders and offers";
+//    terms + termsVersion: they ticked "I agree to the deposit & cancellation
+//    policy and NexGain's Booking Terms", saved in terms_acceptances)
 // Changing or cancelling (link in the confirmation email: .../book/?m=<secret code>)
 //   GET  ?m=code                                     -> the booking
 //   GET  ?m=code&from=&days= / ?m=code&day=          -> free times to move to
@@ -252,6 +254,23 @@ Deno.serve(async (req) => {
         .update({ confirm_by: 'both', ...(offers ? { marketing_consent: true, marketing_consent_at: new Date().toISOString() } : {}) })
         .eq('manage_token', booking.token);
       booking = { ...booking, confirmBy: 'both' };
+      // The Booking Terms version they agreed to, with the booking (a record for the business).
+      // Never stops the booking if it can't be saved (e.g. before the terms database update is run).
+      if (body.terms === true) {
+        const { data: row } = await db.from('bookings').select('id, business_id').eq('manage_token', booking.token).maybeSingle();
+        if (row) {
+          const version = /^[0-9A-Za-z.-]{1,20}$/.test(text(body.termsVersion, 20)) ? text(body.termsVersion, 20) : '1.0';
+          const { error: termsError } = await db.from('terms_acceptances').insert({
+            role: 'booking_client',
+            document: 'booking_terms',
+            version,
+            business_id: row.business_id,
+            booking_id: row.id,
+            client_email: text(body.email, 200) || null,
+          });
+          if (termsError) console.warn('booking-page terms:', termsError.message);
+        }
+      }
     }
     // With a deposit: the booking holds the time, and the customer pays on Stripe's
     // page. The confirmation goes once Stripe says it's paid (not now).

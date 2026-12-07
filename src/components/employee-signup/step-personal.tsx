@@ -6,6 +6,7 @@ import { asksAboutAbn, formatAbnInput, WORKER_TYPE_HINT, workerTypesFor, type Em
 import { useNativePicker } from '@/components/pickers/use-native-picker';
 import { Button, Field, Icon, Input, SignupColors as C } from '@/components/signup/fields';
 import { formatShortDate } from '@/data/employee-roster';
+import { AGENT_ROLES, PAY_TYPE_HELP, PAY_TYPE_LABEL, PAY_TYPES } from '@/systems/realestate/data/realestate';
 
 const PICKER_THEME = {
   sheet: C.card,
@@ -18,7 +19,9 @@ const PICKER_THEME = {
 
 export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepProps) {
   const [tried, setTried] = useState(false);
-  const roles = suggestRoles(data.business?.industry ?? null, data.business?.industryCategory ?? null);
+  // NexGain Real Estate agencies: agent roles and "How are you paid?" (Australian real estate pay arrangements).
+  const realEstate = data.business?.systemType === 'realestate';
+  const roles = realEstate ? [...AGENT_ROLES] : suggestRoles(data.business?.industry ?? null, data.business?.industryCategory ?? null);
   const today = new Date();
   const dobPicker = useNativePicker({
     mode: 'date',
@@ -39,6 +42,7 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
     dateOfBirth: !data.dateOfBirth && 'Choose your date of birth.',
     position: !data.position.trim() && 'Choose or type your position.',
     employmentType: !data.employmentType && 'Choose your employment type.',
+    rePayType: realEstate && !data.rePayType && 'Choose how you’re paid.',
     // Only asked of contractors.
     abn: (contractor || (abnQuestion && data.hasAbn === true)) && data.abn.replace(/\D/g, '').length !== 11 && 'Enter your 11-digit ABN (numbers only).',
     hasAbn: abnQuestion && data.hasAbn === null && 'Choose Yes or No.',
@@ -128,7 +132,14 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
             return (
               <Pressable
                 key={type}
-                onPress={() => update({ employmentType: type })}
+                // Real estate: a contractor is paid as an ABN contractor; an employee can't be.
+                onPress={() =>
+                  update({
+                    employmentType: type,
+                    ...(realEstate && type === 'Contractor' ? { rePayType: 'contractor' as const } : {}),
+                    ...(realEstate && type !== 'Contractor' && data.rePayType === 'contractor' ? { rePayType: null } : {}),
+                  })
+                }
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 style={[styles.type, selected && styles.typeSelected]}>
@@ -139,6 +150,33 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
         </View>
         {data.employmentType && WORKER_TYPE_HINT[data.employmentType] ? <Text style={styles.typeHint}>{WORKER_TYPE_HINT[data.employmentType]}</Text> : null}
       </Field>
+
+      {realEstate && (
+        <Field label="How are you paid?" error={tried && errors.rePayType} hint="Your agency checks this and sets your commission split.">
+          <View style={styles.payTypes} accessibilityRole="radiogroup">
+            {PAY_TYPES.map((p) => {
+              const selected = data.rePayType === p;
+              return (
+                <Pressable
+                  key={p}
+                  onPress={() =>
+                    update({
+                      rePayType: p,
+                      // An ABN contractor signs up as a contractor (invoices, no payroll or super).
+                      ...(p === 'contractor' ? { employmentType: 'Contractor' as const } : data.employmentType === 'Contractor' ? { employmentType: null } : {}),
+                    })
+                  }
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={[styles.payType, selected && styles.typeSelected]}>
+                  <Text style={[styles.payTypeTitle, selected && styles.typeTextSelected]}>{PAY_TYPE_LABEL[p]}</Text>
+                  <Text style={[styles.typeHint, selected && styles.typeTextSelected]}>{PAY_TYPE_HELP[p]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Field>
+      )}
 
       {/* NexGain Bookings: the commission split the owner set (read only). */}
       {data.employmentType === 'Commission' && (
@@ -330,6 +368,22 @@ const styles = StyleSheet.create({
   },
   typeTextSelected: {
     color: C.primary,
+  },
+  payTypes: {
+    gap: 8,
+  },
+  payType: {
+    gap: 2,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: C.border,
+    backgroundColor: C.field,
+  },
+  payTypeTitle: {
+    color: C.text,
+    fontSize: 15,
+    fontWeight: '600',
   },
   typeHint: {
     color: C.textSecondary,

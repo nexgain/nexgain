@@ -60,6 +60,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "legal-pages": "node ./scripts/build-legal-pages.js",
     "test": "jest"
   },
   "jest": {

@@ -8,6 +8,7 @@ import { ACCOUNT_SECTIONS } from '@/data/employee-account';
 import { employeeInitials, useCurrentEmployee } from '@/data/current-employee';
 import { logOut } from '@/lib/auth';
 import { DeleteAccountButton } from '@/components/account/delete-account';
+import { EmployeeLegalCard } from '@/components/legal/legal-link';
 
 export default function MoreScreen() {
   const currentEmployee = useCurrentEmployee();
@@ -40,6 +41,8 @@ export default function MoreScreen() {
         ))}
       </Card>
 
+      {/* Terms of Service, Worker Terms, Privacy Policy (src/constants/legal). */}
+      <EmployeeLegalCard />
       {/* Logs out of the account and returns to the welcome screen. */}
       <Card style={styles.logoutCard}>
         <ListRow

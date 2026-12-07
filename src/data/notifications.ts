@@ -78,6 +78,11 @@ export const OWNER_TYPES = {
   booking_changed: { category: 'Jobs', icon: ICONS.calendar, tone: 'blue', actions: ['Open Bookings'] },
   booking_cancelled: { category: 'Jobs', icon: ICONS.calendar, tone: 'red', actions: ['Open Bookings'] },
   booking_request: { category: 'Employees', icon: ICONS.clock, tone: 'amber', actions: ['Open Bookings Settings'] },
+  // NexGain Real Estate only (sent by the database): an agent added a listing or
+  // changed its status (20261222000000_real_estate_agent_listings.sql), and the
+  // morning "leads to call" reminder (20261221000000_real_estate.sql).
+  re_listing: { category: 'Jobs', icon: ICONS.flag, tone: 'blue', actions: [] },
+  re_lead_follow_up: { category: 'Jobs', icon: ICONS.clock, tone: 'amber', actions: [] },
 } satisfies Record<string, TypeInfo>;
 
 /** Employee notification types. */

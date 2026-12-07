@@ -24,6 +24,8 @@ import { runHealthCheck } from '../_shared/ai/insights.ts';
 import { loadHospitalityData } from '../_shared/ai/hospitality-data.ts';
 import { LEISURE_PROMPT, LEISURE_TOOL_DEFINITIONS, leisureHealthCheck, NOT_FOR_LEISURE, runLeisureTool } from '../_shared/ai/leisure.ts';
 import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
+import { NOT_FOR_REAL_ESTATE, realEstateHealthCheck, realEstatePrompt, realEstateTools, runRealEstateTool } from '../_shared/ai/realestate.ts';
+import { loadRealEstateData } from '../_shared/ai/realestate-data.ts';
 import { SYSTEM_PROMPT, withToday } from '../_shared/ai/prompt.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { RETAIL_PROMPT, RETAIL_TOOL_DEFINITIONS, runRetailTool } from '../_shared/ai/retail-insights.ts';
@@ -204,8 +206,12 @@ Deno.serve(async (req) => {
   const leisure = retail || hospitality ? null : await loadLeisureData(db, business.id as string, snapshot);
   // NexGain Bookings (barbers, salons...): appointments, services, commission and chair rent (null for anyone else).
   const booking = retail || hospitality || leisure ? null : await loadBookingData(db, business.id as string);
+  // NexGain Real Estate: listings, fees, leads, schedule, rentals, agents and commission (null for anyone else).
+  const realEstate = retail || hospitality || leisure || booking ? null : await loadRealEstateData(db, business.id as string);
   const toolDefs = [
-    ...((retail
+    ...((realEstate
+      ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_REAL_ESTATE.has(t.name)), ...realEstateTools(realEstate.mode)]
+      : retail
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS]
       : hospitality
         ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_HOSPITALITY.has(t.name)), ...HOSPITALITY_TOOL_DEFINITIONS]
@@ -218,7 +224,9 @@ Deno.serve(async (req) => {
     WEB_SEARCH_TOOL as ToolDefinition,
   ];
   const tools = toGroqTools(toolDefs);
-  const system = retail
+  const system = realEstate
+    ? `${SYSTEM_PROMPT}\n\n${realEstatePrompt(realEstate)}`
+    : retail
     ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}`
     : hospitality
       ? `${SYSTEM_PROMPT}\n\n${HOSPITALITY_PROMPT}`
@@ -286,7 +294,15 @@ Deno.serve(async (req) => {
         }
         try {
           const outcome: { result: unknown; cards?: ResultCard[]; actions?: ActionCard[] } =
-            booking && name.startsWith('booking_')
+            realEstate && name.startsWith('realestate_')
+              ? runRealEstateTool(realEstate, snapshot, name, input, now)
+              : realEstate && name === 'get_revenue_and_profit'
+                ? // Real estate: income is the FEES on settled sales, never only paid invoices.
+                  runRealEstateTool(realEstate, snapshot, 'realestate_money', { period: input.period }, now)
+              : realEstate && name === 'get_business_insights'
+                ? // Only the general checks that fit, plus leads, listings, arrears and commission.
+                  { result: healthCheckResult(realEstateHealthCheck(runHealthCheck(snapshot, now), realEstate, now), snapshot.transactionsConnected) }
+              : booking && name.startsWith('booking_')
               ? runBookingTool(booking, snapshot, name, input, now)
               : booking && name === 'get_revenue_and_profit'
                 ? // Booking businesses: revenue is their APPOINTMENTS, never only paid invoices.

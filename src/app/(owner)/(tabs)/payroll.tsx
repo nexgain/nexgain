@@ -71,6 +71,9 @@ import { countryName, getPayrollFileFormat, payrollLabel, payrollReference } fro
 import { businessUsesSuper } from '@/data/super-rules';
 import { employeeStatusSubtitle, isUkBusiness, UK_TAX_NOTE } from '@/data/uk/wording';
 import { PayrollSessionTimeout, StpBanner, StpPayRunsCard, StpSettingsRow } from '@/modules/stp';
+import { systemOf } from '@/data/systems';
+import { CommissionDueCard } from '@/systems/realestate/components/commission-due-card';
+import { useRealEstate } from '@/systems/realestate/data/realestate';
 
 
 /** e.g. "12%" */
@@ -123,6 +126,9 @@ export default function PayrollScreen() {
   const statuses = usePayStatuses(period.id);
   // Approved weeks show exactly what was saved on their payslips.
   const payslips = usePayslipRecords();
+  // NexGain Real Estate only: approved commission changes agents' pay, so redraw when it changes.
+  useRealEstate();
+  const realEstate = systemOf(business) === 'realestate';
   const lines = calculatePayLines(employees, sessions, period, statuses, now, payslips);
   const totals = payTotals(lines);
 
@@ -198,6 +204,9 @@ export default function PayrollScreen() {
 
       {/* Single Touch Payroll reminders (Australia only). */}
       <StpBanner />
+
+      {/* NexGain Real Estate agencies only: commission to approve into this pay run. */}
+      {realEstate ? <CommissionDueCard period={period} locked={lines.length > 0 && lines.every((l) => l.status !== 'Pending')} /> : null}
 
       <StatGrid columns={4}>
         <StatCard

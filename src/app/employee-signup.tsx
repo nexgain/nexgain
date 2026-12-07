@@ -16,7 +16,9 @@ import { SignupShell } from '@/components/signup/signup-shell';
 import { businessStore } from '@/data/business';
 import { homeFor } from '@/data/systems';
 import { signUp } from '@/lib/auth';
+import { acceptTerms } from '@/lib/legal';
 import { completeEmployeeSignup, findInvite, saveQualifications, saveSignupAbn, saveSignupInsurance } from '@/lib/employee-signup';
+import { registerAsAgent } from '@/systems/realestate/data/realestate';
 import { reloadSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -37,6 +39,8 @@ export default function EmployeeSignupScreen() {
   );
   const [step, setStep] = useState(0);
   const [returnToReview, setReturnToReview] = useState(false);
+  // "I agree to the Worker Terms and Privacy Policy" on the Review step (unticked to start).
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedUploads, setFailedUploads] = useState<string[]>([]);
@@ -99,7 +103,7 @@ export default function EmployeeSignupScreen() {
   }
 
   async function createAccount() {
-    if (busy) return;
+    if (busy || !agreedToTerms) return;
     setBusy(true);
     setError(null);
     try {
@@ -115,14 +119,20 @@ export default function EmployeeSignupScreen() {
         }
       }
       const employee = await completeEmployeeSignup(data);
+      // The Worker Terms and Privacy Policy they ticked on the Review step (saved with the version).
+      const termsProblem = await acceptTerms('worker');
+      if (termsProblem) console.warn('Terms acceptance not saved at sign-up:', termsProblem);
       const saved = { id: employee.id, businessId: employee.business_id };
       // NexGain Bookings chair renters and commission workers: "Are you working under an ABN?"
       const abnProblem = asksAboutAbn(data.employmentType) && data.hasAbn !== null ? await saveSignupAbn(data.hasAbn, data.abn) : null;
+      // NexGain Real Estate agencies: their role and how they're paid (the owner confirms it on the Agents page).
+      const agentProblem = data.business?.systemType === 'realestate' && data.rePayType ? await registerAsAgent(data.position.trim(), data.rePayType) : null;
       const failed = [
         ...(await saveQualifications(saved, data.qualifications)),
         // Contractors only (nobody else is asked for insurance).
         ...(data.employmentType === 'Contractor' ? await saveSignupInsurance(saved, data.insurance) : []),
         ...(abnProblem ? [abnProblem] : []),
+        ...(agentProblem ? [agentProblem] : []),
       ];
       await reloadSession();
       setFailedUploads(failed);
@@ -182,6 +192,8 @@ export default function EmployeeSignupScreen() {
         <StepReview
           data={data}
           busy={busy}
+          agreed={agreedToTerms}
+          onAgree={setAgreedToTerms}
           onCreate={createAccount}
           onEdit={(id) => {
             setReturnToReview(true);
