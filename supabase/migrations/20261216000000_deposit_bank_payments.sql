@@ -13,8 +13,9 @@
 --     failed -> booking_deposit_expired (cancelled, time freed).
 --   * The customer view gets depositProcessing (the booking page shows
 --     "Your bank payment is being processed").
--- booking_customer_view, booking_deposit_paid and booking_deposit_expired are the
--- latest versions (20261202000000_stripe_deposits.sql) with this added.
+-- booking_customer_view and booking_deposit_expired are the latest versions
+-- (20261202000000_stripe_deposits.sql) with this added. Neither is replaced by a
+-- later file. booking_deposit_paid is NOT here (see 20261221000000).
 -- Needs 20261215000000_clients_followups.sql first. Safe to run again.
 
 alter table public.bookings add column if not exists deposit_processing boolean not null default false;
@@ -83,26 +84,9 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   where bk.id = p_booking;
 $$;
 
-create or replace function public.booking_deposit_paid(p_booking uuid, p_payment_intent text, p_account text)
-returns text language plpgsql security definer set search_path = '' as $$
-declare
-  bk public.bookings;
-  acct text;
-begin
-  select * into bk from public.bookings where id = p_booking for update;
-  if bk.id is null then return 'not_found'; end if;
-  select stripe_account_id into acct from public.businesses where id = bk.business_id;
-  if acct is distinct from p_account then return 'wrong_account'; end if;
-  if bk.payment_status in ('paid', 'refunded') then
-    return case when bk.payment_ref is distinct from p_payment_intent then 'duplicate' else 'already' end;
-  end if;
-  if bk.status <> 'confirmed' or bk.payment_status <> 'pending' then return 'cancelled'; end if;
-  update public.bookings set payment_status = 'paid', payment_ref = p_payment_intent, deposit_paid_at = now(),
-    hold_until = null, deposit_processing = false, updated_at = now()
-  where id = bk.id;
-  return 'paid';
-end;
-$$;
+-- booking_deposit_paid (which also clears deposit_processing) is in
+-- 20261221000000_deposit_paid_chair_renters.sql: it must keep the chair renter
+-- account check from 20261217000000_booking_pay_arrangements.sql.
 
 create or replace function public.booking_deposit_expired(p_booking uuid, p_session text)
 returns boolean language sql security definer set search_path = '' as $$
