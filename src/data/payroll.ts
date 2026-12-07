@@ -27,6 +27,7 @@ import { withholdingOf } from '@/modules/stp/store';
 import { systemOf } from '@/data/systems';
 import { commissionForPay } from '@/systems/bookings/data/commission-pay';
 import { isEmployeeOnCommission, isOffPayrollWorker } from '@/systems/bookings/data/pay-arrangements';
+import { agentPayForEmployee } from '@/systems/realestate/data/agent-pay';
 
 /** Not paid through payroll: contractors (invoices), and NexGain Bookings chair renters and contractors on commission. */
 const offPayroll = (e: Employee) => isContractor(e) || isOffPayrollWorker(e);
@@ -275,6 +276,19 @@ export function calculatePayLine(
     };
     extras = { ...base, lines: [...base.lines, ...c.lines], amount: roundCents(base.amount + c.total), superOrdinary: roundCents(base.superOrdinary + c.commission) };
     employee = { ...employee, payRate: 0, overtimeRate: 0, payType: 'hourly' };
+  }
+  // NexGain Real Estate agencies only: an agent employee on commission (or
+  // retainer + commission) is paid their retainer and the commission added to
+  // this pay period, not an hourly rate. Both count towards super.
+  const agentPay = period && systemOf(businessStore.get()) === 'realestate' ? agentPayForEmployee(employee.id, period, weeks) : null;
+  if (agentPay) {
+    const base: PayExtras = extras ?? {
+      lines: [], amount: 0, movedOrdinary: 0, movedOvertime: 0, superOrdinary: 0, superOvertime: 0,
+      accrualHours: 0, annualAccrued: 0, sickAccrued: 0, annualTaken: 0, sickTaken: 0, leaveTaken: [],
+    };
+    extras = { ...base, lines: [...base.lines, ...agentPay.lines], amount: roundCents(base.amount + agentPay.total), superOrdinary: roundCents(base.superOrdinary + agentPay.total) };
+    // Wage-only staff (e.g. property managers) keep their usual pay; the others are paid retainer / commission only.
+    if (agentPay.replacesWage) employee = { ...employee, payRate: 0, overtimeRate: 0, payType: 'hourly' };
   }
   const rate = employee.payRate;
   const salaried = employee.payType === 'salary';

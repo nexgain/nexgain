@@ -22,6 +22,7 @@ import {
 import { useBusiness } from '@/data/business';
 import { formatShortDate } from '@/data/employee-roster';
 import { systemOf } from '@/data/systems';
+import { useIsAgency } from '@/systems/realestate/data/realestate';
 import { AiActionCard } from '@/systems/hospitality/components/owner/ai-action-card';
 
 const SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
@@ -45,6 +46,22 @@ const LEISURE_SUGGESTIONS: { label: string; question: string; icon: IconName }[]
   { label: 'Which sales type earns the most?', question: 'Which sales type brought in the most this month?', icon: OwnerIcons.trendingUp },
   { label: 'When are my busiest times?', question: 'When are my busiest times of the day and week?', icon: OwnerIcons.clock },
   { label: 'Are my wages too high?', question: 'What were my wages as a percentage of income this week? Were any days over-staffed?', icon: OwnerIcons.receipt },
+];
+
+/** NexGain Real Estate: questions that fit an agent or agency. */
+const REAL_ESTATE_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
+  { label: 'How much have I earned in fees?', question: 'How much have I earned in fees this financial year, and what’s my profit?', icon: OwnerIcons.money },
+  { label: 'Who should I call today?', question: 'Which leads should I call today?', icon: OwnerIcons.bell },
+  { label: 'Which listings are slow?', question: 'Which listings have been on the market longest without an offer?', icon: OwnerIcons.trendingUp },
+  { label: 'How much GST do I owe?', question: 'How much GST is in my fees this quarter?', icon: OwnerIcons.receipt },
+];
+
+/** Agencies with staff: agents, commission and rentals too. */
+const AGENCY_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
+  { label: 'How is the agency going?', question: 'How much agency commission have we kept this month, and what’s our profit?', icon: OwnerIcons.money },
+  { label: 'Who are my top agents?', question: 'Which agents have sold the most this month, and what commission is ready to pay?', icon: OwnerIcons.people },
+  { label: 'Which rentals are in arrears?', question: 'Which rentals are in arrears, and how much is owing?', icon: OwnerIcons.receipt },
+  { label: 'Who should I call today?', question: 'Which leads should we call today?', icon: OwnerIcons.bell },
 ];
 
 /**
@@ -79,7 +96,17 @@ export default function AiAssistantScreen() {
   const chatOpen = current.messages.length > 0;
   // NexGain Hospitality: its own example questions (the other systems are unchanged).
   const system = systemOf(useBusiness());
-  const suggestions = system === 'hospitality' ? HOSPITALITY_SUGGESTIONS : system === 'leisure' ? LEISURE_SUGGESTIONS : SUGGESTIONS;
+  const agency = useIsAgency();
+  const suggestions =
+    system === 'hospitality'
+      ? HOSPITALITY_SUGGESTIONS
+      : system === 'leisure'
+        ? LEISURE_SUGGESTIONS
+        : system === 'realestate'
+          ? agency
+            ? AGENCY_SUGGESTIONS
+            : REAL_ESTATE_SUGGESTIONS
+          : SUGGESTIONS;
 
   // "Ask AI about this" on an insight opens this screen with a question ready to send.
   const { ask } = useLocalSearchParams<{ ask?: string }>();

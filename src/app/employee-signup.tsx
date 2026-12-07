@@ -17,6 +17,7 @@ import { businessStore } from '@/data/business';
 import { homeFor } from '@/data/systems';
 import { signUp } from '@/lib/auth';
 import { completeEmployeeSignup, findInvite, saveQualifications, saveSignupAbn, saveSignupInsurance } from '@/lib/employee-signup';
+import { registerAsAgent } from '@/systems/realestate/data/realestate';
 import { reloadSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -118,11 +119,14 @@ export default function EmployeeSignupScreen() {
       const saved = { id: employee.id, businessId: employee.business_id };
       // NexGain Bookings chair renters and commission workers: "Are you working under an ABN?"
       const abnProblem = asksAboutAbn(data.employmentType) && data.hasAbn !== null ? await saveSignupAbn(data.hasAbn, data.abn) : null;
+      // NexGain Real Estate agencies: their role and how they're paid (the owner confirms it on the Agents page).
+      const agentProblem = data.business?.systemType === 'realestate' && data.rePayType ? await registerAsAgent(data.position.trim(), data.rePayType) : null;
       const failed = [
         ...(await saveQualifications(saved, data.qualifications)),
         // Contractors only (nobody else is asked for insurance).
         ...(data.employmentType === 'Contractor' ? await saveSignupInsurance(saved, data.insurance) : []),
         ...(abnProblem ? [abnProblem] : []),
+        ...(agentProblem ? [agentProblem] : []),
       ];
       await reloadSession();
       setFailedUploads(failed);

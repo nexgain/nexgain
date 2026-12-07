@@ -96,6 +96,8 @@ export type EmployeeSignupData = {
   /** NexGain Bookings chair renters and commission workers: "Are you working under an ABN?" (null = not answered). */
   hasAbn: boolean | null;
   gstRegistered: boolean | null;
+  /** NexGain Real Estate agencies only: how they're paid (their agency confirms it). */
+  rePayType: 'retainer' | 'wage' | 'commission' | 'contractor' | null;
   // Step 4 (which of these are used depends on the business's country)
   accountName: string;
   /** BSB (AU), routing number (US) or sort code (UK). */
@@ -136,6 +138,7 @@ export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
   abn: '',
   hasAbn: null,
   gstRegistered: null,
+  rePayType: null,
   accountName: '',
   bsb: '',
   accountNumber: '',

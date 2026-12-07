@@ -13,7 +13,7 @@
 import { router as expoRouter, type Href } from 'expo-router';
 
 import { businessStore, useBusiness } from '@/data/business';
-import { isVenueSystem, systemOf } from '@/data/systems';
+import { isVenueSystem, systemOf, usesSharedScreens } from '@/data/systems';
 
 /** Pages outside any system (login, sign-up...): never changed. */
 const GLOBAL = ['/owner-login', '/owner-access', '/owner-signup', '/employee-access', '/employee-login', '/employee-signup', '/forgot-password', '/reset-password', '/oauth-return', '/join'];
@@ -31,14 +31,15 @@ const under = (path: string, list: string[]) => list.some((p) => path === p || p
 
 /** The path in the business's own system, e.g. "/transactions" -> "/hospitality/transactions" (or "/leisure/transactions"). */
 export function systemPath(path: string, system = systemOf(businessStore.get())): string {
-  if (!isVenueSystem(system)) return path;
+  if (!usesSharedScreens(system)) return path;
   const folder = `/${system}`;
-  const name = system === 'leisure' ? 'NexGain Entertainment & Leisure' : 'NexGain Hospitality';
+  const name = system === 'leisure' ? 'NexGain Entertainment & Leisure' : system === 'realestate' ? 'NexGain Real Estate' : 'NexGain Hospitality';
   // Relative links, the start page, login pages and already-prefixed links stay as they are.
-  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure'])) return path;
+  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure', '/realestate'])) return path;
   const [pathname, query = ''] = path.split('?');
-  // A shared screen opening one invoice (e.g. from GST): the venue's own invoice page.
-  if (pathname === '/invoices/[id]') return `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
+  // A shared screen opening one invoice (e.g. from GST): the venue's own invoice page
+  // (NexGain Real Estate has no customer invoices: its home page).
+  if (pathname === '/invoices/[id]') return system === 'realestate' ? `${folder}/dashboard` : `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
   // The AI Assistant is the venue's AI tab.
   if (pathname === '/ai-assistant') return `${folder}/ai${query ? `?${query}` : ''}`;
   if (under(pathname, NOT_IN_HOSPITALITY)) {
@@ -59,12 +60,12 @@ export function systemHref<T extends Href>(href: T): T {
 
 /** True when the path is an employee page (used by the hospitality employee layout). */
 export function isEmployeePath(path: string) {
-  return under(path.replace(/^\/(hospitality|leisure)/, ''), EMPLOYEE_PAGES);
+  return under(path.replace(/^\/(hospitality|leisure|realestate)/, ''), EMPLOYEE_PAGES);
 }
 
-/** The path without "/hospitality" or "/leisure" in front, e.g. for matching the side menu. */
+/** The path without "/hospitality", "/leisure" or "/realestate" in front, e.g. for matching the side menu. */
 export function withoutSystemPrefix(path: string) {
-  return path.replace(/^\/(hospitality|leisure)(?=\/|$)/, '') || '/';
+  return path.replace(/^\/(hospitality|leisure|realestate)(?=\/|$)/, '') || '/';
 }
 
 /** expo-router's router, with links kept inside the business's own system. */
@@ -89,6 +90,11 @@ export const router: typeof expoRouter = {
 /** True for NexGain Hospitality businesses (shared screens hide jobs, quotes and invoices for them). */
 export function useIsHospitality() {
   return systemOf(useBusiness()) === 'hospitality';
+}
+
+/** True for NexGain Real Estate (solo agents and agencies). */
+export function useIsRealEstate() {
+  return systemOf(useBusiness()) === 'realestate';
 }
 
 /** True for NexGain Entertainment & Leisure venues. */

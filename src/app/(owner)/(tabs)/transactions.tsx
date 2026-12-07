@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
-import { router, useIsVenue } from '@/lib/nav';
+import { router, useIsRealEstate, useIsVenue } from '@/lib/nav';
 import { useCategoryLabel } from '@/systems/leisure/data/labels';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -40,6 +40,8 @@ export default function TransactionsScreen() {
   // Hospitality has no jobs: no "Link expenses to jobs" setting.
   // Venues (Hospitality and Entertainment & Leisure): money in is matched to recorded sales.
   const hospitality = useIsVenue();
+  // NexGain Real Estate has no jobs either.
+  const realEstate = useIsRealEstate();
   const label = useCategoryLabel();
   const { accounts, transactions: txns, connected, preview } = feed;
   const typedExpenses = useExpenses();
@@ -349,7 +351,7 @@ export default function TransactionsScreen() {
         })
       ))}
 
-      {connected && !hospitality && (
+      {connected && !hospitality && !realEstate && (
         <Card title="Settings" icon={OwnerIcons.info}>
           <SwitchRow
             label="Link expenses to jobs"

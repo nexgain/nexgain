@@ -12,7 +12,7 @@ import { RetailTypePicker } from '@/systems/retail/components/signup/retail-type
 import { HospitalityTypePicker } from '@/systems/hospitality/components/signup/hospitality-type-picker';
 import { LeisureTypePicker } from '@/systems/leisure/components/signup/leisure-type-picker';
 
-/** The five NexGain systems, chosen before the industry (see src/data/systems.ts). */
+/** The six NexGain systems, chosen before the industry (see src/data/systems.ts). */
 const SYSTEMS: { id: SystemType; title: string; subtitle: string; icon: IconName }[] = [
   {
     id: 'service',
@@ -44,7 +44,16 @@ const SYSTEMS: { id: SystemType; title: string; subtitle: string; icon: IconName
     subtitle: 'Bowling, arcades, golf, escape rooms, trampoline parks, cinemas, clubs and other venues.',
     icon: { ios: 'ticket.fill', android: 'attractions', web: 'attractions' },
   },
+  {
+    id: 'realestate',
+    title: 'Real Estate',
+    subtitle: 'Sales agents and agencies: listings, leads, open homes, commission and rentals.',
+    icon: { ios: 'house.fill', android: 'real_estate_agent', web: 'real_estate_agent' },
+  },
 ];
+
+/** Real estate businesses don't search for an industry: it's set for them. */
+const REAL_ESTATE_INDUSTRY = { name: 'Real Estate', category: 'Professional Services' };
 
 // Keeps the saved logo small enough to store on the phone (~1.5 MB as text).
 const MAX_LOGO_CHARS = 2_000_000;
@@ -174,7 +183,17 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
                 key={system.id}
                 onPress={() =>
                   // Switching clears the industry: each choice has its own list.
-                  selected ? undefined : update({ systemType: system.id, industry: null, industryText: '', bookingTypes: [], retailType: null, hospitalityType: null, leisureType: null })
+                  selected
+                    ? undefined
+                    : update({
+                        systemType: system.id,
+                        industry: system.id === 'realestate' ? REAL_ESTATE_INDUSTRY : null,
+                        industryText: system.id === 'realestate' ? REAL_ESTATE_INDUSTRY.name : '',
+                        bookingTypes: [],
+                        retailType: null,
+                        hospitalityType: null,
+                        leisureType: null,
+                      })
                 }
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}

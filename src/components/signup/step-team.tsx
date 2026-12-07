@@ -8,12 +8,29 @@ import { inviteLink } from '@/data/business';
 export function StepTeam({
   inviteCode,
   onFinish,
+  solo,
 }: {
   inviteCode: string;
   onFinish: () => void;
+  /** NexGain Real Estate "It's just me": no staff, so no invite code. */
+  solo?: boolean;
 }) {
   const [copied, setCopied] = useState<'code' | 'link' | 'failed' | null>(null);
   const link = inviteLink(inviteCode);
+
+  if (solo) {
+    return (
+      <>
+        <View style={styles.note}>
+          <Icon name={{ ios: 'info.circle.fill', android: 'info', web: 'info' }} color={C.primary} size={16} />
+          <Text style={styles.noteText}>
+            You’re set up as a solo agent, so there’s no payroll or staff to set up. If you hire staff later, switch to “I run an agency with staff” in More › Real estate settings.
+          </Text>
+        </View>
+        <Button label="Create Dashboard" variant="green" arrow onPress={onFinish} />
+      </>
+    );
+  }
 
   async function copy(what: 'code' | 'link') {
     try {

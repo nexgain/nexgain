@@ -64,6 +64,12 @@ export type SignupData = {
   retailCategories: CategoryDraft[];
   /** The retail type the categories were suggested for. */
   retailCategoriesFor: string | null;
+  /** NexGain Real Estate only: "It's just me" (solo) or "I run an agency with staff" (null until chosen). */
+  reMode: 'solo' | 'agency' | null;
+  /** NexGain Real Estate only: the default agency fee % (GST included), as typed. */
+  reFeePercent: string;
+  /** NexGain Real Estate agencies only: the default commission split (agent's %), as typed. */
+  reSplitPercent: string;
   // Step 6
   financialYearStartMonth: number;
   gstRegistered: boolean;
@@ -119,6 +125,9 @@ export const EMPTY_SIGNUP: SignupData = {
   leisureSalesTypesFor: null,
   retailCategories: [],
   retailCategoriesFor: null,
+  reMode: null,
+  reFeePercent: '2.2',
+  reSplitPercent: '40',
   financialYearStartMonth: 7,
   gstRegistered: true,
   currency: 'AUD – Australian Dollar',

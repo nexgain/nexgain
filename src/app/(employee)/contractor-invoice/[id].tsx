@@ -34,6 +34,8 @@ import { employeeFullName, formatAbn, isContractor, type Employee } from '@/data
 import { useJobs } from '@/data/jobs';
 import { fromDateKey, toDateKey } from '@/data/shifts';
 import { useDesktopPageStyle, useDesktopSheetStyle } from '@/hooks/use-desktop';
+import { systemOf } from '@/data/systems';
+import { CommissionInvoiceLines } from '@/systems/realestate/components/commission-invoice-lines';
 
 const PICKER_THEME = { sheet: C.card, border: C.border, text: C.text, muted: C.textSecondary, accent: C.primary, dark: false };
 
@@ -211,7 +213,7 @@ function Editor({ invoice, me }: { invoice: ContractorInvoice; me: Employee }) {
           <Text style={styles.sectionTitle}>Line items</Text>
           <Pressable onPress={() => setImportOpen(true)} accessibilityRole="button" hitSlop={6} style={styles.importButton}>
             <Icon name={{ ios: 'clock.arrow.circlepath', android: 'history', web: 'history' }} color={C.primary} size={16} />
-            <Text style={styles.link}>Add hours or jobs</Text>
+            <Text style={styles.link}>{systemOf(business) === 'realestate' ? 'Add commission or hours' : 'Add hours or jobs'}</Text>
           </Pressable>
         </View>
         {lines.map((l, idx) => (
@@ -385,7 +387,10 @@ function ImportSheet({
   const today = todayKey();
   const [from, setFrom] = useState(addDaysKey(today, -((fromDateKey(today).getDay() + 6) % 7)));
   const [to, setTo] = useState(today);
-  const [source, setSource] = useState<'hours' | 'jobs'>('hours');
+  // NexGain Real Estate: commission from settled sales (and clocked hours); no jobs.
+  const realEstate = systemOf(useBusiness()) === 'realestate';
+  const sources = realEstate ? (['commission', 'hours'] as const) : (['hours', 'jobs'] as const);
+  const [source, setSource] = useState<'hours' | 'jobs' | 'commission'>(realEstate ? 'commission' : 'hours');
   const rate = me.payType === 'hourly' && me.payRate ? me.payRate : 0;
   const preview =
     source === 'hours' ? linesFromClockedHours(sessions, me.id, from, to, rate) : linesFromCompletedJobs(jobs, from, to, rate);
@@ -395,9 +400,9 @@ function ImportSheet({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.three }, desktopSheet]}>
-        <Text style={styles.sheetTitle}>Add hours or jobs</Text>
+        <Text style={styles.sheetTitle}>{realEstate ? 'Add commission or hours' : 'Add hours or jobs'}</Text>
         <View style={styles.toggle}>
-          {(['hours', 'jobs'] as const).map((s) => (
+          {sources.map((s) => (
             <Pressable
               key={s}
               onPress={() => setSource(s)}
@@ -405,11 +410,15 @@ function ImportSheet({
               accessibilityState={{ selected: source === s }}
               style={[styles.toggleTab, source === s && styles.toggleTabSelected]}>
               <Text style={[styles.toggleText, source === s && styles.toggleTextSelected]}>
-                {s === 'hours' ? 'Clocked hours' : 'Completed jobs'}
+                {s === 'hours' ? 'Clocked hours' : s === 'commission' ? 'Settled sales' : 'Completed jobs'}
               </Text>
             </Pressable>
           ))}
         </View>
+        {source === 'commission' ? (
+          <CommissionInvoiceLines onAdd={onAdd} />
+        ) : (
+        <>
         <View style={styles.dates}>
           <DateChip label="From" value={from} onChange={setFrom} />
           <DateChip label="To" value={to} onChange={setTo} />
@@ -430,6 +439,8 @@ function ImportSheet({
           style={({ pressed }) => [styles.footerButton, styles.primary, preview.length === 0 && styles.disabled, pressed && styles.pressed]}>
           <Text style={styles.primaryText}>Add to invoice</Text>
         </Pressable>
+        </>
+        )}
         <Text style={styles.muted}>You can edit or remove any line afterwards.</Text>
       </View>
     </Modal>

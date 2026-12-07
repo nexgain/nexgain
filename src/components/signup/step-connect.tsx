@@ -26,17 +26,20 @@ export function StepConnect({
   // Venues (food businesses and leisure venues) don't send quotes.
   const food = data.systemType === 'hospitality' || data.systemType === 'leisure';
   const leisure = data.systemType === 'leisure';
+  const realEstate = data.systemType === 'realestate';
   const bsbDigits = data.bankBsb.replace(/\D/g, '');
   const errors = {
-    businessEmail: !isEmail(data.businessEmail) && (food ? 'Enter your business email address.' : 'Enter the email address you send quotes and invoices from.'),
+    businessEmail: !isEmail(data.businessEmail) && (food || realEstate ? 'Enter your business email address.' : 'Enter the email address you send quotes and invoices from.'),
     bsb: bsbDigits.length > 0 && bsbDigits.length !== 6 && 'A BSB has 6 digits.',
   };
 
   return (
     <>
       <Text style={styles.cardText}>
-        {leisure
-          ? 'Connect Gmail or Outlook to send invoices for parties, groups and corporate packages straight from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'
+        {realEstate
+          ? 'Connect Gmail or Outlook so emails to vendors, buyers and tenants come from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'
+          : leisure
+          ?'Connect Gmail or Outlook to send invoices for parties, groups and corporate packages straight from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'
           : food
           ? 'Connect Gmail or Outlook to send supplier orders straight from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'
           : 'Connect Gmail or Outlook to send quotes, invoices and receipts straight from your own email address, with the PDF attached. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'}

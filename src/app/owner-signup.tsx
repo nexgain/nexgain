@@ -42,6 +42,8 @@ import { findHospitalityType } from '@/systems/hospitality/constants/hospitality
 import { saveStarterMenu } from '@/systems/hospitality/data/menu';
 import { StepSalesTypes } from '@/systems/leisure/components/signup/step-sales-types';
 import { cleanSalesTypes, findLeisureType } from '@/systems/leisure/constants/leisure-types';
+import { parsePercent, StepRealEstate } from '@/systems/realestate/components/signup/step-real-estate';
+import { DEFAULT_RE_SETTINGS, saveSignupReSettings } from '@/systems/realestate/data/realestate';
 
 const STEPS = [
   { title: 'Create your account', subtitle: "Let's get started. Create your NexGain owner account." },
@@ -61,6 +63,7 @@ const TEAM_STEP = 7;
 function systemOfSignup(data: SignupData): SystemType {
   if (data.systemType === 'hospitality') return 'hospitality';
   if (data.systemType === 'leisure') return 'leisure';
+  if (data.systemType === 'realestate') return 'realestate';
   if (data.systemType === 'bookings' && data.bookingTypes.length > 0) return 'bookings';
   if (data.systemType === 'retail' && data.retailType) return 'retail';
   const industry = data.industry?.category ? findIndustry(data.industry.name) : null;
@@ -184,6 +187,15 @@ export default function OwnerSignupScreen() {
         const saved = await saveStarterMenu(business.id, cleanSalesTypes(data.leisureSalesTypes));
         if (saved) console.warn('Your sales types were not saved; they can be added in Sales › Sales types.', saved);
       }
+      // NexGain Real Estate: solo or agency, the default fee % and commission split.
+      if (business.id && systemOfSignup(data) === 'realestate') {
+        const saved = await saveSignupReSettings(business.id, {
+          mode: data.reMode ?? 'solo',
+          defaultFeePercent: parsePercent(data.reFeePercent, 20) ?? DEFAULT_RE_SETTINGS.defaultFeePercent,
+          defaultSplitPercent: parsePercent(data.reSplitPercent, 100) ?? DEFAULT_RE_SETTINGS.defaultSplitPercent,
+        });
+        if (saved) console.warn('Your real estate settings were not saved; set them in More › Real estate settings.', saved);
+      }
       // New Zealand: the owner's bank decides which payroll file to make (changeable in Payroll bank details).
       if (business.id && countryNeedsBank(data.country) && data.bank) {
         await savePayrollBank({ ...EMPTY_PAYER, country: data.country, bankName: data.bank }).catch(() =>
@@ -248,18 +260,36 @@ export default function OwnerSignupScreen() {
     updateBusinessPayment({ accountName: data.bankAccountName, bsb: data.bankBsb, account: data.bankAccountNumber });
     const businessId = businessStore.get()?.id;
     if (businessId) saveSignupApps(businessId, data.apps).catch(() => {});
+    // Real estate: save solo/agency, fee and split again (they may have gone back and changed them).
+    if (businessId && soloAgent !== null) {
+      saveSignupReSettings(businessId, {
+        mode: data.reMode ?? 'solo',
+        defaultFeePercent: parsePercent(data.reFeePercent, 20) ?? DEFAULT_RE_SETTINGS.defaultFeePercent,
+        defaultSplitPercent: parsePercent(data.reSplitPercent, 100) ?? DEFAULT_RE_SETTINGS.defaultSplitPercent,
+      }).catch(() => {});
+    }
     // Booking businesses open NexGain Bookings; everyone else the usual dashboard.
     router.replace(homeFor('owner', businessStore.get()));
     // Australia: Single Touch Payroll setup comes next (they can tap "Set up later").
-    if (businessStore.get()?.country === 'AU') setTimeout(() => router.push(systemPath(systemLink('/stp/setup')) as never), 0);
+    // Solo real estate agents have no employees, so no STP.
+    if (businessStore.get()?.country === 'AU' && !soloAgent) setTimeout(() => router.push(systemPath(systemLink('/stp/setup')) as never), 0);
   }
 
   const stepProps = { data, update, onNext: goNext };
   const system = systemOfSignup(data);
   const hospitality = system === 'hospitality';
   const leisure = system === 'leisure';
+  const realEstate = system === 'realestate';
+  /** Real estate: true for "It's just me", false for an agency, null for every other system. */
+  const soloAgent = realEstate ? data.reMode !== 'agency' : null;
   const subtitle =
-    step === 3 && system === 'bookings'
+    step === 3 && realEstate
+      ? 'How you work, and your usual fee.'
+      : step === TEAM_STEP && soloAgent
+        ? 'Your NexGain Real Estate account is ready.'
+        : step === EMAIL_STEP && realEstate
+        ? 'How you send emails, and the bank account your fees are paid into.'
+        : step === 3 && system === 'bookings'
       ? 'Choose the services you offer. Customers pick from these when they book.'
       : step === 3 && system === 'retail'
         ? 'The groups your products go in. You add the products themselves in Stock.'
@@ -275,9 +305,29 @@ export default function OwnerSignupScreen() {
 
   return (
     <SignupShell
-      steps={hospitality ? STEP_NAMES.map((n) => (n === 'Services' ? 'Menu' : n)) : leisure ? STEP_NAMES.map((n) => (n === 'Services' ? 'Sales types' : n)) : STEP_NAMES}
+      steps={
+        hospitality
+          ? STEP_NAMES.map((n) => (n === 'Services' ? 'Menu' : n))
+          : leisure
+            ? STEP_NAMES.map((n) => (n === 'Services' ? 'Sales types' : n))
+            : realEstate
+              ? STEP_NAMES.map((n) => (n === 'Services' ? 'How you work' : soloAgent && n === 'Team & Payroll' ? 'Finish' : n))
+              : STEP_NAMES
+      }
       step={step}
-      title={step === 3 && hospitality ? 'Your starter menu' : step === 3 && leisure ? 'Your sales types' : step === 3 && system === 'retail' ? 'Product categories' : STEPS[step].title}
+      title={
+        step === 3 && hospitality
+          ? 'Your starter menu'
+          : step === 3 && leisure
+            ? 'Your sales types'
+            : step === 3 && system === 'retail'
+              ? 'Product categories'
+              : step === 3 && realEstate
+                ? 'How you work'
+                : step === TEAM_STEP && soloAgent
+                  ? 'You’re all set'
+                  : STEPS[step].title
+      }
       subtitle={subtitle}
       onBack={goBack}
       onSelectStep={(s) => {
@@ -304,6 +354,8 @@ export default function OwnerSignupScreen() {
           <StepStarterMenu {...stepProps} />
         ) : leisure ? (
           <StepSalesTypes {...stepProps} />
+        ) : realEstate ? (
+          <StepRealEstate {...stepProps} />
         ) : (
           <StepServices {...stepProps} />
         ))}
@@ -316,7 +368,7 @@ export default function OwnerSignupScreen() {
           <Text style={styles.note}>Creating your account and business…</Text>
         </View>
       )}
-      {step === TEAM_STEP && inviteCode && <StepTeam inviteCode={inviteCode} onFinish={finish} />}
+      {step === TEAM_STEP && inviteCode && <StepTeam inviteCode={inviteCode} onFinish={finish} solo={soloAgent === true} />}
     </SignupShell>
   );
 }
