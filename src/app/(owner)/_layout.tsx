@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { OwnerDesktopShell } from '@/components/owner/owner-desktop-shell';
 import { Colors } from '@/constants/theme';
+import { useTillSalesSync } from '@/data/sales-connections';
 
 // Owner section: the tab bar ((tabs)/_layout.tsx) with every other owner page
 // (Jobs, Job Details, Business Profile, Reminders, Integrations, Roster...)
@@ -16,6 +17,8 @@ export const unstable_settings = {
 };
 
 export default function OwnerLayout() {
+  // Sales from a connected Square / Stripe account (service businesses).
+  useTillSalesSync();
   return (
     <>
       {/* Dark status bar icons on the light owner screens. */}

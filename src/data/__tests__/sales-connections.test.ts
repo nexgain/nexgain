@@ -4,7 +4,7 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 /* eslint-disable import/first */
 import { isIncomeCategory, isMovedMoney, PAYOUTS_CATEGORY, payoutSourceOf, withPayouts, type BankTransaction } from '@/data/bank';
-import { channelMatches, salesByDayTotals, salesIncome, statusLine, timeAgo, type DayTotal } from '@/data/sales-connections';
+import { channelMatches, SALES_OPTIONS, salesByDayTotals, salesIncome, salesSystemOf, statusLine, timeAgo, type DayTotal } from '@/data/sales-connections';
 
 const txn = (id: string, amount: number, merchant: string, category = 'Income') =>
   ({ id, amount, merchant, description: merchant, category, date: '2026-12-02' }) as unknown as BankTransaction;
@@ -73,5 +73,19 @@ describe('connection status', () => {
     expect(statusLine(undefined, true)).toBe('Bringing in your sales…');
     expect(statusLine({ source: 'square', lastSyncedAt: null, lastSaleAt: null, backfillDoneAt: null, lastError: '' }, false)).toBe('Connected ✓');
     expect(statusLine({ source: 'square', lastSyncedAt: null, lastSaleAt: null, backfillDoneAt: null, lastError: 'Square 403 reconnect' }, false)).toBe('Needs connecting again');
+  });
+});
+
+describe('every system can connect Square and Stripe', () => {
+  it('offers both to all five systems', () => {
+    for (const system of ['service', 'bookings', 'retail', 'hospitality', 'leisure']) {
+      expect(salesSystemOf(system)).toBe(system);
+      expect(SALES_OPTIONS[salesSystemOf(system)!].map((o) => o.source)).toEqual(['square', 'stripe']);
+    }
+    expect(salesSystemOf('something else')).toBeNull();
+  });
+  it('makes Stripe income lines too', () => {
+    const lines = salesIncome([{ day: '2026-12-01', source: 'stripe', channel: 'online', sales: 2, total: 90, refunded: 15, fees: 1.84, gst: 0, tips: 0 }]);
+    expect(lines[0]).toMatchObject({ title: 'Stripe sales — online', amount: 75, subtitle: '2 sales · fees $1.84' });
   });
 });

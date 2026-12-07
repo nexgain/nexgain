@@ -25,6 +25,7 @@ const TOP_LEVEL = new Set([
   '/bookings/reminders',
   '/bookings/alerts',
   '/bookings/integrations',
+  '/bookings/customers',
   '/bookings/business-profile',
   '/bookings/services',
   '/bookings/deposits',

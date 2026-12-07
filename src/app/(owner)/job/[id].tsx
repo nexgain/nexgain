@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { Redirect, useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams, type Href } from 'expo-router';
 import { router, systemHref } from '@/lib/nav';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { DateField, FormField, SwitchRow, TextField, TimeField } from '@/components/owner/form';
+import { DateField, FormField, OptionSheet, SwitchRow, TextField, TimeField } from '@/components/owner/form';
 import { ConfirmDialog, ScreenHeader, TotalsBlock } from '@/components/owner/invoices-ui';
 import { EventRow, jobWhen, JobStatusPill, staffNames } from '@/components/owner/jobs-ui';
 import { Badge, Button, Card, EmptyState, goBack, Icon, OwnerIcons, OwnerScreen } from '@/components/owner/ui';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
 import { useCalendarEvents } from '@/data/calendar';
-import { useClients } from '@/data/clients';
+import { updateClient, useClients } from '@/data/clients';
 import { useCurrentEmployee } from '@/data/current-employee';
 import { formatShortDate } from '@/data/employee-roster';
 import { useEmployees } from '@/data/employees';
@@ -19,6 +19,7 @@ import {
   emailJobDetails,
   rescheduleJob,
   setJobReminders,
+  setJobService,
   setJobStatus,
   updateJobNotes,
   useJobs,
@@ -49,6 +50,7 @@ export default function JobDetailScreen() {
   const [notes, setNotes] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
+  const [pickingService, setPickingService] = useState(false);
 
   if (me) return <Redirect href={systemHref('/home')} />;
 
@@ -71,6 +73,9 @@ export default function JobDetailScreen() {
     address: job.address || client?.address || '',
   };
   const staff = staffNames(job.assignedEmployeeIds, employees);
+  // Services to choose from: the business's list, plus this job's own (kept if it isn't on the list).
+  const serviceType = job.serviceType || quote?.jobType || '';
+  const services = [...new Set([...(business?.services ?? []), serviceType].map((x) => x.trim()).filter(Boolean))];
   const open = job.status !== 'completed' && job.status !== 'cancelled';
   const timeError = editing && toMinutes(editing.end) <= toMinutes(editing.start) ? 'Finish time must be after the start time.' : null;
 
@@ -186,6 +191,26 @@ export default function JobDetailScreen() {
           placeholder="No email"
           onPress={() => Linking.openURL(`mailto:${contact.email}`)}
         />
+        {client && (
+          <>
+            {client.unsubscribedAt ? (
+              <Text style={styles.muted}>Unsubscribed from reminders and offers: NexGain will never send them any.</Text>
+            ) : (
+              <SwitchRow
+                label="Happy to receive reminders and offers"
+                hint="Only turn this on if the client agreed (follow-up reminders only go to clients with this on)."
+                value={!!client.marketingConsent}
+                onChange={async (on) => {
+                  const error = await updateClient(client.id, { marketingConsent: on });
+                  if (error) setMessage({ tone: 'error', text: error });
+                }}
+              />
+            )}
+            <Pressable onPress={() => router.push({ pathname: '/clients/[id]', params: { id: client.id } } as Href)} accessibilityRole="link" hitSlop={6}>
+              <Text style={styles.link}>See {client.name ? `${client.name.split(' ')[0]}’s` : 'the client’s'} details and past jobs</Text>
+            </Pressable>
+          </>
+        )}
       </Card>
 
       {business && (
@@ -228,6 +253,21 @@ export default function JobDetailScreen() {
       )}
 
       <Card title="Work" icon={OwnerIcons.receipt}>
+        <FormField label="Service">
+          <Pressable onPress={() => setPickingService(true)} accessibilityRole="button" accessibilityLabel="Choose the service" style={styles.servicePicker}>
+            <Text style={serviceType ? styles.body : styles.muted}>{serviceType || 'Choose the service (for follow-up reminders)'}</Text>
+          </Pressable>
+        </FormField>
+        <OptionSheet
+          visible={pickingService}
+          title="Which service was this job?"
+          options={services}
+          value={serviceType || null}
+          onSelect={async (service) => {
+            if (!(await setJobService(job.id, service))) setMessage({ tone: 'error', text: "Couldn't save. Check your internet connection and try again." });
+          }}
+          onClose={() => setPickingService(false)}
+        />
         <Text style={styles.body}>{job.description || 'No work description.'}</Text>
         {quote && (
           <>
@@ -366,6 +406,7 @@ function Contact({
 }
 
 const styles = StyleSheet.create({
+  servicePicker: { borderWidth: 1, borderColor: C.border, borderRadius: Radius.medium, paddingHorizontal: Spacing.three, minHeight: 48, justifyContent: 'center' },
   flex: {
     flex: 1,
   },

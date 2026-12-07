@@ -17,6 +17,8 @@ export type StripeStatus = {
   chargesEnabled: boolean;
   /** The owner finished Stripe's sign-up pages (Stripe may still be checking). */
   detailsSubmitted: boolean;
+  /** 'oauth' = their own existing account ("I already use Stripe"); 'created' = made through NexGain. */
+  connectedVia?: 'oauth' | 'created' | null;
 };
 
 const NOT_CONNECTED: StripeStatus = { connected: false, chargesEnabled: false, detailsSubmitted: false };
@@ -39,7 +41,7 @@ export async function loadStripeStatus() {
   if (!id) return;
   const { data, error } = await supabase
     .from('businesses')
-    .select('stripe_account_id, stripe_charges_enabled, stripe_details_submitted')
+    .select('*')
     .eq('id', id)
     .maybeSingle();
   // Not there until the Stripe database file has been run.
@@ -48,6 +50,7 @@ export async function loadStripeStatus() {
     connected: !!data?.stripe_account_id,
     chargesEnabled: !!data?.stripe_charges_enabled,
     detailsSubmitted: !!data?.stripe_details_submitted,
+    connectedVia: data?.stripe_connected_via ?? null,
   });
 }
 
@@ -82,6 +85,45 @@ export async function connectStripe(): Promise<StripeConnectResult> {
   await loadStripeStatus();
   await refreshStripeStatus();
   return { ok: true, status: stripeStatusStore.get() ?? NOT_CONNECTED };
+}
+
+/**
+ * "I already use Stripe": the owner logs into their own existing Stripe account
+ * (Stripe's "Connect with Stripe" page opens in the app) and allows NexGain.
+ * NexGain then reads its payments as sales (and Bookings can take deposits on it).
+ */
+export async function connectExistingStripe(): Promise<StripeConnectResult | { ok: false; message: string; cancelled: true }> {
+  const businessId = businessStore.get()?.id;
+  if (!businessId) return { ok: false, message: 'Your business isn’t loaded yet. Please try again.' };
+  const redirect = Linking.createURL('oauth-return');
+  const { data, error } = await supabase.functions.invoke<{ url: string }>('stripe-connect', { body: { action: 'oauth', businessId, redirect } });
+  if (error || !data?.url) {
+    const failure = await functionError(error, 'Couldn’t open Stripe. Please try again.');
+    return { ok: false, message: failure.message };
+  }
+  const result = await WebBrowser.openAuthSessionAsync(data.url, redirect);
+  let status: string | undefined;
+  let message: string | undefined;
+  if (result.type === 'success') {
+    const { queryParams } = Linking.parse(result.url);
+    status = typeof queryParams?.status === 'string' ? queryParams.status : undefined;
+    message = typeof queryParams?.message === 'string' ? queryParams.message : undefined;
+  }
+  await loadStripeStatus();
+  const now = stripeStatusStore.get() ?? NOT_CONNECTED;
+  if (status === 'error') return { ok: false, message: message || 'Stripe didn’t connect. Please try again.' };
+  if (!now.connected) return { ok: false, message: '', cancelled: true };
+  return { ok: true, status: now };
+}
+
+/** NexGain stops using the Stripe account (sales already brought in stay). */
+export async function disconnectStripe(): Promise<string | null> {
+  const businessId = businessStore.get()?.id;
+  if (!businessId) return 'Your business isn’t loaded yet. Please try again.';
+  const { error } = await supabase.functions.invoke('stripe-connect', { body: { action: 'disconnect', businessId } });
+  if (error) return (await functionError(error, 'Couldn’t disconnect Stripe. Please try again.')).message;
+  stripeStatusStore.set(NOT_CONNECTED);
+  return null;
 }
 
 /** The owner refunds some or all of a booking's paid deposit (back to the customer's card). */

@@ -43,6 +43,12 @@ export default function OwnerMoreScreen() {
             onPress={() => router.navigate({ pathname: '/alerts', params: { from: 'menu' } } as Href)}
           />
           <ActionRow
+            icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
+            label="Clients"
+            onPress={() => router.navigate('/clients' as Href)}
+            showDivider
+          />
+          <ActionRow
             icon={{ ios: 'briefcase.fill', android: 'work', web: 'work' }}
             label="Jobs"
             onPress={() => router.navigate('/jobs')}
@@ -64,6 +70,12 @@ export default function OwnerMoreScreen() {
             icon={{ ios: 'bell.badge.fill', android: 'notifications_active', web: 'notifications_active' }}
             label={cantSend > 0 ? `Reminders (${cantSend} couldn't send)` : 'Reminders'}
             onPress={() => router.navigate('/reminders')}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'arrow.uturn.backward.circle.fill', android: 'campaign', web: 'campaign' }}
+            label="Follow-up reminders"
+            onPress={() => router.navigate('/follow-ups' as Href)}
             showDivider
           />
           <ActionRow

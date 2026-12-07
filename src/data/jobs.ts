@@ -41,6 +41,8 @@ export type Job = {
   notes: string;
   /** Off = no reminder emails for this job (see src/data/reminders.ts). */
   remindersEnabled: boolean;
+  /** The service it was for, e.g. "Pressure washing" (follow-up reminders match on it). '' = not set. */
+  serviceType: string;
   createdAt: string;
 };
 
@@ -58,6 +60,7 @@ type JobRow = {
   completed_at?: string | null;
   notes?: string;
   reminders_enabled?: boolean;
+  service_type?: string | null;
   created_at?: string;
 };
 
@@ -81,6 +84,7 @@ function fromRow(row: JobRow): Job {
     completedAt: row.completed_at ?? null,
     notes: row.notes ?? '',
     remindersEnabled: row.reminders_enabled ?? true,
+    serviceType: row.service_type ?? '',
     createdAt: row.created_at ?? row.scheduled_start,
   };
 }
@@ -126,9 +130,22 @@ export function rescheduleJob(id: string, date: string, start: string, end: stri
   return patch(id, { date, start, end, startsAt, endsAt }, { scheduled_start: startsAt, scheduled_end: endsAt });
 }
 
-export function setJobStatus(id: string, status: JobStatus) {
+export async function setJobStatus(id: string, status: JobStatus) {
   const completedAt = status === 'completed' ? new Date().toISOString() : null;
-  return patch(id, { status, completedAt }, { status, completed_at: completedAt });
+  const ok = await patch(id, { status, completedAt }, { status, completed_at: completedAt });
+  // Completed: the database saves the client (or adds the job to the existing one).
+  if (ok && status === 'completed') {
+    const { loadClients, loadClientList } = await import('@/data/clients');
+    await Promise.all([loadClients().catch(() => {}), loadClientList().catch(() => {})]);
+    const { data } = await supabase.from('jobs').select('client_id, service_type').eq('id', id).maybeSingle();
+    if (data) jobsStore.set((all) => all.map((j) => (j.id === id ? { ...j, clientId: data.client_id ?? j.clientId, serviceType: data.service_type ?? j.serviceType } : j)));
+  }
+  return ok;
+}
+
+/** The service the job was for (follow-up reminders match on it). */
+export function setJobService(id: string, serviceType: string) {
+  return patch(id, { serviceType }, { service_type: serviceType.trim() });
 }
 
 export function updateJobNotes(id: string, notes: string) {

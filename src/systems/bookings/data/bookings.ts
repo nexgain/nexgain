@@ -128,6 +128,8 @@ export type Booking = {
   depositRefunded: number;
   /** When the deposit was paid (counts as income in Transactions). */
   depositPaidAt: string | null;
+  /** Paid by bank (PayTo / direct debit), waiting for the bank to confirm (the time stays held). */
+  depositProcessing: boolean;
   /** Paid at the till (a Square payment matched to this booking): when, how much, card / cash. */
   paidAt: string | null;
   paidAmount: number | null;
@@ -265,6 +267,7 @@ type BookingRow = {
   fee_status?: Booking['feeStatus'];
   deposit_refunded?: number | string;
   deposit_paid_at?: string | null;
+  deposit_processing?: boolean | null;
   commission_percent?: number | string | null;
   worker_share?: number | string | null;
   shop_share?: number | string | null;
@@ -367,6 +370,7 @@ export const bookingFromRow = (r: BookingRow): Booking => ({
   paymentStatus: r.payment_status ?? 'none',
   depositRefunded: Number(r.deposit_refunded ?? 0),
   depositPaidAt: r.deposit_paid_at ?? null,
+  depositProcessing: r.deposit_processing === true,
   paidAt: r.paid_at ?? null,
   paidAmount: r.paid_amount === null || r.paid_amount === undefined ? null : Number(r.paid_amount),
   paidMethod: r.paid_method ?? null,
@@ -392,6 +396,8 @@ const REMINDER_COLUMNS = 'reminder_status, reminder_reason, reminder_sent_at, ca
 const PAID_COLUMNS = 'paid_at, paid_amount, paid_method';
 /** Pay arrangements (20261217000000_booking_pay_arrangements.sql): left out until that file has been run. */
 const SPLIT_COLUMNS = 'commission_percent, worker_share, shop_share, tip, commission_payout_id';
+/** Deposits paid by bank, waiting for the bank (20261216000000_deposit_bank_payments.sql): left out until that file has been run. */
+const BANK_COLUMNS = 'deposit_processing';
 
 /** Bookings from about 13 months ago onwards (enough for a year of analytics). */
 async function fetchBookings() {
@@ -400,6 +406,7 @@ async function fetchBookings() {
   // Newest columns first; each fallback drops the ones a database that hasn't been updated yet doesn't have.
   const base = `${BOOKING_COLUMNS}, ${REMINDER_COLUMNS}`;
   const choices = [
+    `${base}, ${PAID_COLUMNS}, ${SPLIT_COLUMNS}, ${BANK_COLUMNS}`,
     `${base}, ${PAID_COLUMNS}, ${SPLIT_COLUMNS}`,
     `${base}, ${SPLIT_COLUMNS}`,
     `${base}, ${PAID_COLUMNS}`,
@@ -1086,7 +1093,7 @@ export const depositIncome = (b: Pick<Booking, 'paymentStatus' | 'depositAmount'
  * e.g. "Deposit paid $10.00 — $30.00 left to pay on the day", "Awaiting deposit
  * ($10.00)", "$10.00 deposit refunded", or null with no deposit.
  */
-export function depositText(b: Pick<Booking, 'status' | 'price' | 'depositAmount' | 'paymentStatus' | 'depositRefunded'>) {
+export function depositText(b: Pick<Booking, 'status' | 'price' | 'depositAmount' | 'paymentStatus' | 'depositRefunded'> & { depositProcessing?: boolean }) {
   if (!b.depositAmount) return null;
   const amount = formatPrice(b.depositAmount);
   switch (b.paymentStatus) {
@@ -1100,7 +1107,8 @@ export function depositText(b: Pick<Booking, 'status' | 'price' | 'depositAmount
     case 'failed':
       return `${amount} deposit wasn’t paid`;
     case 'pending':
-      return b.status === 'confirmed' ? `Awaiting deposit (${amount})` : null;
+      if (b.status !== 'confirmed') return null;
+      return b.depositProcessing ? `Deposit paid by bank (${amount}) — waiting for the bank to confirm` : `Awaiting deposit (${amount})`;
     default:
       return null;
   }

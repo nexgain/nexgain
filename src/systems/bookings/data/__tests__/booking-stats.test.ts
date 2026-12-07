@@ -44,6 +44,7 @@ function fake(local: string, over: Partial<Booking> = {}): Booking {
     paymentStatus: 'none',
     depositRefunded: 0,
     depositPaidAt: null,
+    depositProcessing: false,
     paidAt: null,
     paidAmount: null,
     paidMethod: null,

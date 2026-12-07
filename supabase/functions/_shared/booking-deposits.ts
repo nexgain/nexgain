@@ -4,7 +4,11 @@
 //
 // Every amount comes from the database (worked out by booking_create), never
 // from the browser. Card details never touch NexGain: customers pay on Stripe's
-// own Checkout page.
+// own Checkout page, with whatever the business switched on in its Stripe
+// account: card (credit / debit, with Apple Pay and Google Pay) and, in
+// Australia, PayTo and BECS Direct Debit. Bank payments are confirmed later (PayTo
+// usually within a minute, direct debit up to 2 working days): until then the
+// booking is "processing" and its time stays held (booking_deposit_processing).
 import { bookingPageUrl, EMAIL } from './booking-mail.ts';
 import { notifyCustomer, type View } from './booking-notify.ts';
 import type { adminDb } from './connections.ts';
@@ -80,7 +84,15 @@ async function rpc<T>(db: Db, name: string, args: Record<string, unknown>): Prom
 
 const awaiting = (row: DepositRow) => row.status === 'confirmed' && row.payment_status === 'pending' && Number(row.deposit_amount) > 0;
 
-export type CheckoutResult = { url: string } | { paid: true } | { error: 'not_awaiting' | 'payments_off' };
+export type CheckoutResult = { url: string } | { paid: true } | { processing: true } | { error: 'not_awaiting' | 'payments_off' };
+
+/** Stripe's page was completed with a bank payment that hasn't cleared: hold the time, don't ask again. */
+export async function markProcessing(db: Db, bookingId: string, sessionId: string) {
+  return await rpc<boolean>(db, 'booking_deposit_processing', { p_booking: bookingId, p_session: sessionId });
+}
+
+/** Completed on Stripe's page but not paid yet = a bank payment waiting for the bank. */
+const bankPending = (s: Pick<CheckoutSession, 'status' | 'payment_status'>) => s.status === 'complete' && s.payment_status === 'unpaid';
 
 /**
  * Makes Stripe's payment page for a booking that's awaiting its deposit (a new
@@ -100,6 +112,11 @@ export async function startDepositCheckout(db: Db, token: string): Promise<Check
       if (old.payment_status === 'paid') {
         await settlePaidSession(db, old, biz.account);
         return { paid: true };
+      }
+      // Paid by bank and waiting for the bank: never offer a second payment page.
+      if (bankPending(old)) {
+        await markProcessing(db, row.id, old.id);
+        return { processing: true };
       }
       if (old.status === 'open') await stripe('POST', `checkout/sessions/${old.id}/expire`, {}, { account: biz.account });
     } catch (e) {
@@ -154,7 +171,13 @@ export async function startDepositCheckout(db: Db, token: string): Promise<Check
  */
 export async function settlePaidSession(db: Db, session: CheckoutSession, account: string) {
   const bookingId = session.metadata?.booking_id;
-  if (!bookingId || session.payment_status !== 'paid' || !session.payment_intent) return 'unpaid';
+  if (!bookingId) return 'unpaid';
+  // A bank payment (PayTo / direct debit): the bank confirms later. Keep the time held.
+  if (bankPending(session)) {
+    await markProcessing(db, bookingId, session.id);
+    return 'processing';
+  }
+  if (session.payment_status !== 'paid' || !session.payment_intent) return 'unpaid';
   const pi = typeof session.payment_intent === 'string' ? session.payment_intent : (session.payment_intent as { id: string }).id;
   const result = await rpc<string>(db, 'booking_deposit_paid', { p_booking: bookingId, p_payment_intent: pi, p_account: account });
   if (result === 'paid') {
@@ -177,7 +200,7 @@ export async function checkDepositPaid(db: Db, token: string) {
   const biz = await depositStripe(db, row);
   if (!biz) return;
   const session = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account });
-  if (session.payment_status === 'paid') await settlePaidSession(db, session, biz.account);
+  if (session.payment_status === 'paid' || bankPending(session)) await settlePaidSession(db, session, biz.account);
 }
 
 /** The customer gave up paying: close Stripe's page and free the time. */
@@ -187,7 +210,8 @@ export async function releaseUnpaid(db: Db, token: string) {
   const biz = await depositStripe(db, row);
   if (biz && row.checkout_session_id) {
     const s = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account }).catch(() => null);
-    if (s?.payment_status === 'paid') {
+    if (s?.payment_status === 'paid' || (s && bankPending(s))) {
+      // Already paid, or paid by bank and waiting for the bank: keep the booking.
       await settlePaidSession(db, s, biz.account);
       return false;
     }

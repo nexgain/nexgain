@@ -72,3 +72,14 @@ Deno.test('cash, mixed and unpaid', async () => {
   const loose = await toSale(sq, null, [cash], new Map());
   eq([loose?.externalId, loose?.total, loose?.lines.length], ['p2', 5, 0], 'no order');
 });
+
+Deno.test('customers: an online order recipient, or a receipt email; never anonymous; never assumed consent', async () => {
+  const { customerOf } = await import('./square.ts');
+  eq(customerOf({ id: 'o1' }, [card]), null, 'anonymous till sale');
+  eq(customerOf({ id: 'o2' }, [{ ...card, buyer_email_address: 'sam@example.com' }])?.email, 'sam@example.com', 'receipt email');
+  const online = customerOf(
+    { id: 'o3', fulfillments: [{ type: 'SHIPMENT', shipment_details: { recipient: { display_name: 'Sam Smith', email_address: 'sam@example.com', phone_number: '0412345678', address: { address_line_1: '1 Main St', locality: 'Brisbane', administrative_district_level_1: 'QLD', postal_code: '4000' } } } }] },
+    [card],
+  );
+  eq(online, { name: 'Sam Smith', email: 'sam@example.com', phone: '0412345678', address: '1 Main St, Brisbane, QLD 4000', consent: false }, 'online order');
+});
