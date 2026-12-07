@@ -2,7 +2,10 @@
 // Square (till, Square Online website, QR / order-at-table) and Stripe (the
 // business's own Stripe account: website, QR ordering page, payment links,
 // Stripe invoices, Stripe Terminal).
-// Coming next: Shopify, WooCommerce, CSV upload (and later Tyro, Lightspeed, Zeller:
+// Tyro (Australian businesses): the EFTPOS machines' sales, amount only (the
+// machines don't know the items); connected in 4 steps (src/data/tyro.ts), and
+// read from Tyro by sales-sync whenever the app opens (Tyro doesn't send them).
+// Coming next: Shopify, WooCommerce, CSV upload (and later Lightspeed, Zeller:
 // add them to SALES_OPTIONS below once their server side is built; see
 // supabase/functions/_shared/sales/import.ts).
 //
@@ -16,13 +19,14 @@ import { businessStore, useBusiness } from '@/data/business';
 import { connectAccount, functionError, loadConnectedAccounts, useConnectedAccounts } from '@/data/connected-accounts';
 import { createStore } from '@/data/store';
 import { connectExistingStripe, connectStripe, loadStripeStatus, useStripeStatus } from '@/data/stripe';
+import { isAustralia, loadTyro, tyroStore, useTyro } from '@/data/tyro';
 import { supabase } from '@/lib/supabase';
 import { matchPayouts, payoutText, type MoneyIn } from '@/systems/hospitality/data/money';
 
-export type SalesSource = 'square' | 'stripe';
+export type SalesSource = 'square' | 'stripe' | 'tyro';
 export type Channel = 'in_person' | 'online' | 'qr_table' | 'pickup_delivery';
 
-export const SOURCE_NAME: Record<SalesSource, string> = { square: 'Square', stripe: 'Stripe' };
+export const SOURCE_NAME: Record<SalesSource, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro' };
 
 export const CHANNEL_NAME: Record<Channel, string> = {
   in_person: 'In person',
@@ -43,36 +47,57 @@ export const CHANNEL_FILTERS: { value: ChannelFilter; label: string }[] = [
 export const channelMatches = (filter: ChannelFilter, channel: string | null | undefined) =>
   filter === 'all' || (filter === 'online' ? isOnline(channel) : !isOnline(channel));
 
-type SystemType = 'service' | 'hospitality' | 'leisure' | 'retail' | 'bookings';
+type SystemType = 'service' | 'hospitality' | 'leisure' | 'retail' | 'bookings' | 'realestate';
 
 const STRIPE_SUB = 'Payments on your Stripe account: website, QR ordering, payment links, Stripe invoices and card readers';
 
-/** What each business type can connect (Shopify / WooCommerce / CSV come in later stages). */
+const TYRO_SUB = 'Sales on your Tyro EFTPOS machines (the amount paid; the machine doesn’t know the items)';
+
+/**
+ * What each business type can connect (Shopify / WooCommerce / CSV come in later
+ * stages). Tyro shows for Australian businesses only (salesOptionsFor).
+ */
 export const SALES_OPTIONS: Record<SystemType, { source: SalesSource; sub: string }[]> = {
   service: [
     { source: 'square', sub: 'Payments at your Square reader or till' },
     { source: 'stripe', sub: 'Payments on your Stripe account, matched to your invoices' },
+    { source: 'tyro', sub: 'Payments on your Tyro EFTPOS machine, matched to your invoices' },
   ],
   hospitality: [
     { source: 'square', sub: 'Your till, Square Online orders and QR / table orders' },
     { source: 'stripe', sub: STRIPE_SUB },
+    { source: 'tyro', sub: TYRO_SUB },
   ],
   leisure: [
     { source: 'square', sub: 'Your till and Square Online bookings' },
     { source: 'stripe', sub: 'Memberships, classes and passes paid on your Stripe account' },
+    { source: 'tyro', sub: TYRO_SUB },
   ],
   retail: [
     { source: 'square', sub: 'Your till and Square Online shop' },
     { source: 'stripe', sub: STRIPE_SUB },
+    { source: 'tyro', sub: TYRO_SUB },
   ],
   bookings: [
     { source: 'square', sub: 'Payments at your till, matched to the bookings they’re for' },
     { source: 'stripe', sub: 'Payments on your Stripe account (deposits taken through NexGain aren’t counted twice)' },
+    { source: 'tyro', sub: 'Payments on your Tyro EFTPOS machine, matched to bookings; booking deposits with Tyro' },
   ],
+  // Real estate: only Tyro (its EFTPOS sales are off until the owner turns them on).
+  realestate: [{ source: 'tyro', sub: 'Card payments on a Tyro EFTPOS machine (optional)' }],
 };
 
+/** The options to show a business: Tyro only for Australian businesses. */
+export const salesOptionsFor = (system: SystemType, country: string | null | undefined) =>
+  SALES_OPTIONS[system].filter((o) => o.source !== 'tyro' || isAustralia(country));
+
 export const salesSystemOf = (systemType: string | null | undefined): SystemType | null =>
-  systemType === 'service' || systemType === 'hospitality' || systemType === 'leisure' || systemType === 'retail' || systemType === 'bookings'
+  systemType === 'service' ||
+  systemType === 'hospitality' ||
+  systemType === 'leisure' ||
+  systemType === 'retail' ||
+  systemType === 'bookings' ||
+  systemType === 'realestate'
     ? systemType
     : null;
 
@@ -145,13 +170,29 @@ export async function loadSalesData() {
   }
 }
 
-/** Loads once when a café / shop / booking business opens (and on focus via the screens). */
+/** Tyro doesn't send EFTPOS sales to NexGain: they're fetched when the app opens, at most every 15 minutes. */
+const TYRO_SYNC_EVERY_MS = 15 * 60_000;
+
+/** Fetches new Tyro EFTPOS sales if it's been a while (quietly; "Sync now" shows any problem). */
+export async function catchUpTyro(now = Date.now()) {
+  if (syncingStore.get()) return;
+  const tyro = tyroStore.get() ?? (await loadTyro().catch(() => null));
+  if (!tyro?.connection?.terminalSales || !tyro.terminals.length || !tyro.configured) return;
+  const last = syncStatesStore.get().find((s) => s.source === 'tyro')?.lastSyncedAt;
+  if (last && now - Date.parse(last) < TYRO_SYNC_EVERY_MS) return;
+  await syncSales('tyro').catch(() => {});
+}
+
+/** Loads once when a business opens (and on focus via the screens). */
 export function useTillSalesSync() {
   const business = useBusiness();
   const id = business?.id;
   const type = business?.systemType;
   useEffect(() => {
-    if (id && salesSystemOf(type)) loadSalesData().catch(() => {});
+    if (!id || !salesSystemOf(type)) return;
+    loadSalesData()
+      .then(() => catchUpTyro())
+      .catch(() => {});
   }, [id, type]);
 }
 
@@ -217,6 +258,8 @@ export async function connectSales(
     if (!r.status.connected) return { ok: false, message: '', cancelled: true };
     return syncSales(source, onProgress);
   }
+  // Tyro connects on its own screen (src/components/owner/tyro-setup.tsx).
+  if (source === 'tyro') return { ok: false, message: '', cancelled: true };
   const r = await connectAccount(source);
   if (r.status === 'cancelled') return { ok: false, message: '', cancelled: true };
   if (r.status === 'error') return { ok: false, message: r.message };
@@ -228,14 +271,17 @@ export async function connectSales(
 export function useConnectedSales(): Set<SalesSource> {
   const accounts = useConnectedAccounts();
   const stripe = useStripeStatus();
+  const tyro = useTyro();
   const set = new Set<SalesSource>();
   if (accounts.some((a) => a.provider === 'square')) set.add('square');
   if (stripe?.connected) set.add('stripe');
+  if (tyro?.connection) set.add('tyro');
   return set;
 }
 
-/** Loads whether Stripe is connected (Square comes with the other connected accounts). */
-export const loadSalesConnections = () => Promise.all([loadConnectedAccounts().catch(() => {}), loadStripeStatus().catch(() => {})]);
+/** Loads whether Stripe and Tyro are connected (Square comes with the other connected accounts). */
+export const loadSalesConnections = () =>
+  Promise.all([loadConnectedAccounts().catch(() => {}), loadStripeStatus().catch(() => {}), loadTyro().catch(() => {})]);
 
 /** "2 mins ago", "3 hours ago", "yesterday", "12 Nov". */
 export function timeAgo(iso: string | null, now = Date.now()) {
@@ -295,12 +341,16 @@ export function salesIncome(totals: DayTotal[]): ExtraIncome[] {
 
 /**
  * The services whose bank payouts are "Payouts" (their sales are already
- * counted): connected Square / Stripe, and Stripe deposits for Bookings.
+ * counted): connected Square / Stripe, Tyro when its EFTPOS sales or booking
+ * deposits come into NexGain, and Stripe deposits for Bookings.
  */
 export function usePayoutSources(stripeDeposits = false): Set<PayoutSource> {
   const connected = useConnectedSales();
-  const set = new Set<PayoutSource>(connected);
+  const tyro = useTyro();
+  const set = new Set<PayoutSource>([...connected].filter((s) => s !== 'tyro'));
   if (stripeDeposits) set.add('stripe');
+  const tyroCounted = (tyro?.connection?.terminalSales && tyro.terminals.length > 0) || tyro?.connection?.onlinePayments;
+  if (tyroCounted) set.add('tyro');
   return set;
 }
 
@@ -390,8 +440,8 @@ export function usePayoutNotes(txns: BankTransaction[]): Map<string, string> {
       bySource.set(from, [...(bySource.get(from) ?? []), t]);
     }
     for (const [from, list] of bySource) {
-      const name = from === 'square' ? 'Square' : from === 'shopify' ? 'Shopify' : from === 'stripe' ? 'Stripe' : 'Payout';
-      const days = from === 'square' || from === 'stripe' ? salesByDayTotals(totals, from) : new Map<string, number>();
+      const name = from === 'square' ? 'Square' : from === 'shopify' ? 'Shopify' : from === 'stripe' ? 'Stripe' : from === 'tyro' ? 'Tyro' : 'Payout';
+      const days = from === 'square' || from === 'stripe' || from === 'tyro' ? salesByDayTotals(totals, from) : new Map<string, number>();
       const matches = matchPayouts(list as unknown as MoneyIn[], days);
       for (const t of list) {
         const match = matches.get(t.id) ?? null;

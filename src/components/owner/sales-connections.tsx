@@ -12,7 +12,7 @@ import {
   loadSalesConnections,
   loadSalesData,
   loadUnmatchedItems,
-  SALES_OPTIONS,
+  salesOptionsFor,
   salesSystemOf,
   SOURCE_NAME,
   statusLine,
@@ -25,6 +25,7 @@ import {
   type StripeWay,
 } from '@/data/sales-connections';
 import { disconnectStripe } from '@/data/stripe';
+import { useTyro } from '@/data/tyro';
 
 type Note = { tone: 'ok' | 'error'; text: string } | null;
 
@@ -49,6 +50,7 @@ export function SalesConnections() {
   const states = useSyncStates();
   const syncing = useSyncing();
   const unmatched = useUnmatchedItems();
+  const tyro = useTyro();
   const [busy, setBusy] = useState<SalesSource | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -64,10 +66,17 @@ export function SalesConnections() {
   );
 
   if (!system) return null;
+  const options = salesOptionsFor(system, business?.country);
+  // Tyro's own set-up screen (it has no "log in with Tyro" page).
+  const tyroRoute = system === 'bookings' ? '/bookings/tyro' : system === 'retail' ? '/retail/tyro' : `/${system === 'service' ? '' : `${system}/`}tyro`;
   const matchRoute =
     system === 'hospitality' ? '/hospitality/match-items' : system === 'leisure' ? '/leisure/match-items' : system === 'retail' ? '/retail/match-items' : null;
 
   async function connect(source: SalesSource, stripeWay?: StripeWay) {
+    if (source === 'tyro') {
+      router.push(tyroRoute as Href);
+      return;
+    }
     if (source === 'stripe' && !stripeWay) {
       setChoosingStripe(true);
       return;
@@ -102,7 +111,7 @@ export function SalesConnections() {
         ? 'New sales will stop coming in, and your booking page won’t be able to take deposits. Sales already in NexGain stay.'
         : 'New sales will stop coming in. Sales already in NexGain stay.',
     );
-    if (!yes) return;
+    if (!yes || source === 'tyro') return;
     const error = source === 'stripe' ? await disconnectStripe() : await disconnectAccount(source);
     await loadSalesConnections().catch(() => {});
     setNote(error ? { tone: 'error', text: error } : { tone: 'ok', text: `${SOURCE_NAME[source]} disconnected.` });
@@ -115,11 +124,11 @@ export function SalesConnections() {
         Connect your till or online shop and every sale comes into NexGain by itself: what was bought, card or cash, refunds and fees.
       </Text>
       <View style={styles.group}>
-        {SALES_OPTIONS[system].map(({ source, sub }, i) => {
+        {options.map(({ source, sub }, i) => {
           const isOn = connected.has(source);
           const state = states.find((s) => s.source === source);
           const working = busy === source || syncing === source;
-          const line = isOn ? statusLine(state, working) : sub;
+          const line = isOn ? (source === 'tyro' ? tyroLine(tyro, state, working) : statusLine(state, working)) : sub;
           const needsReconnect = isOn && line === 'Needs connecting again';
           return (
             <View key={source} style={[styles.row, i > 0 && styles.divider]}>
@@ -130,7 +139,19 @@ export function SalesConnections() {
                 <Text style={styles.name}>{SOURCE_NAME[source]}</Text>
                 <Text style={[styles.sub, isOn && !needsReconnect && styles.okText, needsReconnect && styles.warnText]}>{line}</Text>
                 {working && progress !== null && progress > 0 && <Text style={styles.sub}>{progress} sales so far…</Text>}
-                {isOn && !working && (
+                {isOn && !working && source === 'tyro' && (
+                  <View style={styles.links}>
+                    {!!tyro?.connection?.terminalSales && tyro.terminals.length > 0 && (
+                      <Pressable onPress={() => sync(source)} accessibilityRole="button" hitSlop={8}>
+                        <Text style={styles.link}>Sync now</Text>
+                      </Pressable>
+                    )}
+                    <Pressable onPress={() => router.push(tyroRoute as Href)} accessibilityRole="button" hitSlop={8}>
+                      <Text style={styles.link}>Manage</Text>
+                    </Pressable>
+                  </View>
+                )}
+                {isOn && !working && source !== 'tyro' && (
                   <View style={styles.links}>
                     <Pressable onPress={() => sync(source)} accessibilityRole="button" hitSlop={8}>
                       <Text style={styles.link}>Sync now</Text>
@@ -185,9 +206,27 @@ export function SalesConnections() {
         </Pressable>
       )}
       {note && <Text style={[styles.note, note.tone === 'error' ? styles.errorText : styles.okText]}>{note.text}</Text>}
-      <Text style={styles.hint}>NexGain reads your sales and fees; it never moves or refunds your money. Shopify, WooCommerce and file uploads are coming next.</Text>
+      <Text style={styles.hint}>
+        NexGain reads your sales and fees; it never moves your money (except refunding booking deposits you took through NexGain). Shopify, WooCommerce and file
+        uploads are coming next.
+      </Text>
     </View>
   );
+}
+
+/** Tyro's line: what's set up, then the usual "Connected ✓ — last sale synced …". */
+function tyroLine(tyro: ReturnType<typeof useTyro>, state: Parameters<typeof statusLine>[0], working: boolean) {
+  if (!tyro?.connection) return 'Not connected';
+  if (!tyro.connection.authorised) return 'Needs authorising in Tyro again';
+  const parts: string[] = [];
+  if (tyro.connection.terminalSales) {
+    if (!tyro.terminals.length) return 'Connected ✓ — pair your EFTPOS machine to bring in its sales';
+    parts.push(statusLine(state, working));
+  } else {
+    parts.push('Connected ✓');
+  }
+  if (tyro.connection.onlinePayments) parts.push('deposits with Tyro');
+  return parts.join(' · ');
 }
 
 const styles = StyleSheet.create({

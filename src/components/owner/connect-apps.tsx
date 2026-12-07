@@ -113,7 +113,11 @@ const CONNECTABLE: Record<string, { provider: Provider; dataTitle: string }> = {
 
 const PAYMENT_APPS = ['Xero', 'MYOB', 'QuickBooks'];
 const MORE_APPS = ['Google Calendar', 'Stripe', 'Square', 'PayPal'];
-const LISTED = [...PAYMENT_APPS, ...MORE_APPS];
+/** Tyro (EFTPOS machines) is only offered to Australian businesses. */
+const AU_APPS = ['Tyro'];
+const LISTED = [...PAYMENT_APPS, ...MORE_APPS, ...AU_APPS];
+const moreAppsFor = (country: string | null | undefined) =>
+  !country || country.toUpperCase() === 'AU' ? ['Google Calendar', 'Stripe', 'Square', 'Tyro', 'PayPal'] : MORE_APPS;
 const isListed = (name: string) => LISTED.some((n) => n.toLowerCase() === name.trim().toLowerCase());
 
 const STATUS_TEXT = { added: 'Added – coming soon', requested: 'Requested' } as const;
@@ -133,6 +137,7 @@ export function ConnectApps({
   apps,
   onToggleApp,
   hideExisting = false,
+  country,
 }: {
   theme: ConnectTheme;
   emailApp: EmailApp;
@@ -151,6 +156,8 @@ export function ConnectApps({
    * (email or bank) belongs to whoever logged in before, so show nothing connected.
    */
   hideExisting?: boolean;
+  /** The business's country ('AU'...): Tyro shows for Australian businesses only. */
+  country?: string | null;
 }) {
   const p = PALETTES[theme];
   const [search, setSearch] = useState<{ category: AppCategory | null } | null>(null);
@@ -421,7 +428,7 @@ export function ConnectApps({
       {Features.showExtraIntegrations && (
         <View style={styles.section}>
           <Group p={p}>
-            {MORE_APPS.map(listedRow)}
+            {moreAppsFor(country).map(listedRow)}
             {otherExtras.map(extraRow)}
             {openRow('Other apps', null)}
           </Group>

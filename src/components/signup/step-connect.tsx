@@ -75,6 +75,7 @@ export function StepConnect({
         apps={data.apps}
         onToggleApp={(app) => update({ apps: toggleChosen(data.apps, app, (a) => a) })}
         hideExisting={!accountCreated}
+        country={data.country || null}
       />
 
       <Text style={styles.sectionTitle}>

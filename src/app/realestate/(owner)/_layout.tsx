@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Colors } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
 import { useCurrentEmployee } from '@/data/current-employee';
+import { useTillSalesSync } from '@/data/sales-connections';
 import { homeFor, systemOf } from '@/data/systems';
 import { RealEstateDesktopShell } from '@/systems/realestate/components/re-desktop-shell';
 import { useRealEstateSync } from '@/systems/realestate/data/realestate';
@@ -19,6 +20,8 @@ export default function RealEstateOwnerLayout() {
   const me = useCurrentEmployee();
   // Listings, leads, schedule, rentals, agents and commission.
   useRealEstateSync();
+  // Tyro EFTPOS sales (when connected) for Transactions.
+  useTillSalesSync();
 
   // Only real estate owners belong here: anyone else goes to their own home page.
   if (me) return <Redirect href={homeFor('employee', business)} />;

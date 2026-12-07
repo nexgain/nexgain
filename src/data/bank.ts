@@ -74,7 +74,7 @@ export const PAYOUTS_CATEGORY = 'Payouts';
 export const isMovedMoney = (category: string | null | undefined) => category === TRANSFERS_CATEGORY || category === PAYOUTS_CATEGORY;
 
 /** Where sales money can come from (a connected till, online shop or Stripe). */
-export type PayoutSource = 'square' | 'shopify' | 'stripe';
+export type PayoutSource = 'square' | 'shopify' | 'stripe' | 'tyro';
 
 /** Which connected service paid this money into the bank, going by its description. */
 export function payoutSourceOf(t: Pick<BankTransaction, 'amount' | 'merchant' | 'description'>): PayoutSource | null {
@@ -83,6 +83,7 @@ export function payoutSourceOf(t: Pick<BankTransaction, 'amount' | 'merchant' | 
   if (/\bsquare\b|squareup|\bsq \*|sq settlement/.test(text)) return 'square';
   if (/shopify/.test(text)) return 'shopify';
   if (/stripe/.test(text)) return 'stripe';
+  if (/\btyro\b/.test(text)) return 'tyro';
   return null;
 }
 

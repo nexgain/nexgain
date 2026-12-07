@@ -9,10 +9,16 @@
 // Australia, PayTo and BECS Direct Debit. Bank payments are confirmed later (PayTo
 // usually within a minute, direct debit up to 2 working days): until then the
 // booking is "processing" and its time stays held (booking_deposit_processing).
+//
+// Tyro (Australia): when the owner chose "Take deposits with Tyro" (Integrations
+// › Tyro), deposits are a Tyro pay request instead. The customer pays in Tyro's
+// card form on the booking page itself (Tyro.js; the card goes straight to
+// Tyro). Chair renters always use their own Stripe account.
 import { bookingPageUrl, EMAIL } from './booking-mail.ts';
 import { notifyCustomer, type View } from './booking-notify.ts';
 import type { adminDb } from './connections.ts';
 import { PLATFORM_FEE_CENTS, refundPayment, stripe, STRIPE_CURRENCY, toCents, type CheckoutSession } from './stripe.ts';
+import { createPayRequest, getPayRequest, payRequestOpen, payRequestPaid, refundPayRequest, tyroLive, type PayRequest } from './tyro.ts';
 
 type Db = ReturnType<typeof adminDb>;
 
@@ -34,14 +40,45 @@ type DepositRow = {
   payment_status: string;
   payment_ref: string | null;
   checkout_session_id: string | null;
+  /** Who took (or is taking) the deposit. */
+  deposit_provider: 'stripe' | 'tyro';
 };
 
 const ROW = 'id, business_id, manage_token, status, service_name, starts_at, customer_email, deposit_amount, deposit_refunded, payment_status, payment_ref, checkout_session_id';
 
 export async function depositRow(db: Db, by: { id?: string; token?: string }) {
-  const q = db.from('bookings').select(ROW);
-  const { data } = await (by.id ? q.eq('id', by.id) : q.eq('manage_token', by.token ?? '')).maybeSingle();
-  return (data as DepositRow | null) ?? null;
+  const find = (columns: string) => {
+    const q = db.from('bookings').select(columns);
+    return (by.id ? q.eq('id', by.id) : q.eq('manage_token', by.token ?? '')).maybeSingle();
+  };
+  let { data, error } = await find(`${ROW}, deposit_provider`);
+  // deposit_provider isn't there until the Tyro database file is run: Stripe only.
+  if (error?.code === '42703') ({ data, error } = await find(ROW));
+  if (!data) return null;
+  const row = data as unknown as DepositRow;
+  return { ...row, deposit_provider: row.deposit_provider === 'tyro' ? 'tyro' : 'stripe' } as DepositRow;
+}
+
+/** Is this booking with a chair renter (their deposits always go to their own Stripe)? */
+async function withChairRenter(db: Db, bookingId: string) {
+  const { data: bk } = await db.from('bookings').select('staff_id').eq('id', bookingId).maybeSingle();
+  if (!bk?.staff_id) return false;
+  const { data: st } = await db.from('booking_staff').select('employee_id').eq('id', bk.staff_id).maybeSingle();
+  if (!st?.employee_id) return false;
+  const { data: emp } = await db.from('employees').select('employment_type').eq('id', st.employee_id).maybeSingle();
+  return emp?.employment_type === 'Chair renter';
+}
+
+/**
+ * The business's Tyro online payments location, when the owner chose to take
+ * deposits with Tyro (null = use Stripe).
+ */
+export async function depositTyro(db: Db, row: { id: string; business_id: string }) {
+  const { data, error } = await db.from('tyro_connections').select('location_id, online_payments').eq('business_id', row.business_id).maybeSingle();
+  // No Tyro table yet (database file not run) or not chosen: Stripe.
+  if (error || !data?.online_payments || !data.location_id) return null;
+  if (await withChairRenter(db, row.id)) return null;
+  return { locationId: data.location_id as string };
 }
 
 /** The business's Stripe account, if it can take payments. */
@@ -84,7 +121,13 @@ async function rpc<T>(db: Db, name: string, args: Record<string, unknown>): Prom
 
 const awaiting = (row: DepositRow) => row.status === 'confirmed' && row.payment_status === 'pending' && Number(row.deposit_amount) > 0;
 
-export type CheckoutResult = { url: string } | { paid: true } | { processing: true } | { error: 'not_awaiting' | 'payments_off' };
+export type CheckoutResult =
+  | { url: string }
+  /** Tyro: the booking page shows Tyro's card form with this pay request. */
+  | { tyro: { paySecret: string; liveMode: boolean } }
+  | { paid: true }
+  | { processing: true }
+  | { error: 'not_awaiting' | 'payments_off' };
 
 /** Stripe's page was completed with a bank payment that hasn't cleared: hold the time, don't ask again. */
 export async function markProcessing(db: Db, bookingId: string, sessionId: string) {
@@ -102,11 +145,13 @@ const bankPending = (s: Pick<CheckoutSession, 'status' | 'payment_status'>) => s
 export async function startDepositCheckout(db: Db, token: string): Promise<CheckoutResult> {
   const row = await depositRow(db, { token });
   if (!row || !awaiting(row)) return { error: 'not_awaiting' };
+  const tyroAt = await depositTyro(db, row);
+  if (tyroAt) return await startTyroDeposit(db, row, tyroAt.locationId);
   const biz = await depositStripe(db, row);
   if (!biz) return { error: 'payments_off' };
 
   // The last payment page: if it was paid after all, use that; otherwise close it.
-  if (row.checkout_session_id) {
+  if (row.checkout_session_id && row.deposit_provider === 'stripe') {
     try {
       const old = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account });
       if (old.payment_status === 'paid') {
@@ -193,10 +238,84 @@ export async function settlePaidSession(db: Db, session: CheckoutSession, accoun
   return result;
 }
 
+// ---------------------------------------------------------------------------
+// Tyro deposits
+// ---------------------------------------------------------------------------
+
+/**
+ * Tyro's pay request for a booking's deposit. One per booking: while it can
+ * still be paid it's used again (e.g. the page was reloaded), so the customer
+ * can never pay two. A failed or cancelled one is replaced.
+ */
+async function startTyroDeposit(db: Db, row: DepositRow, locationId: string): Promise<CheckoutResult> {
+  const liveMode = tyroLive();
+  if (row.deposit_provider === 'tyro' && row.checkout_session_id) {
+    try {
+      const old = await getPayRequest(db, row.checkout_session_id);
+      if (payRequestPaid(old.status)) {
+        await settleTyroPayRequest(db, old);
+        return { paid: true };
+      }
+      if (payRequestOpen(old.status) && old.paySecret) {
+        const holdUntil = new Date(Date.now() + (CHECKOUT_MINUTES + HOLD_EXTRA_MINUTES) * 60_000).toISOString();
+        await rpc<boolean>(db, 'booking_set_tyro_checkout', { p_booking: row.id, p_pay_request: old.id, p_hold_until: holdUntil });
+        return { tyro: { paySecret: old.paySecret, liveMode } };
+      }
+    } catch (e) {
+      console.warn('tyro deposit: old pay request', e instanceof Error ? e.message : e);
+    }
+  }
+  const pr = await createPayRequest(db, {
+    locationId,
+    orderId: row.id,
+    reference: `Deposit ${row.service_name}`,
+    cents: toCents(Number(row.deposit_amount)),
+  });
+  const holdUntil = new Date(Date.now() + (CHECKOUT_MINUTES + HOLD_EXTRA_MINUTES) * 60_000).toISOString();
+  const saved = await rpc<boolean>(db, 'booking_set_tyro_checkout', { p_booking: row.id, p_pay_request: pr.id, p_hold_until: holdUntil });
+  // The booking stopped waiting meanwhile: if it's paid later anyway, it's refunded (settleTyroPayRequest).
+  if (!saved || !pr.paySecret) return { error: 'not_awaiting' };
+  return { tyro: { paySecret: pr.paySecret, liveMode } };
+}
+
+/**
+ * A Tyro pay request NexGain made for a deposit: paid = confirm the booking
+ * and send the confirmation (once); paid for a booking cancelled meanwhile, or
+ * a second payment = refunded straight away; failed / cancelled = nothing (the
+ * customer can try again until the time runs out).
+ */
+export async function settleTyroPayRequest(db: Db, pr: PayRequest) {
+  const { data: bk } = await db.from('bookings').select('id').eq('checkout_session_id', pr.id).maybeSingle();
+  const bookingId = (bk?.id as string | undefined) ?? pr.origin?.orderId;
+  if (!bookingId) return 'not_found';
+  if (pr.status === 'VOIDED') {
+    await rpc<boolean>(db, 'booking_deposit_expired', { p_booking: bookingId, p_session: pr.id });
+    return 'voided';
+  }
+  if (!payRequestPaid(pr.status)) return 'unpaid';
+  const result = await rpc<string>(db, 'booking_deposit_paid_tyro', { p_booking: bookingId, p_pay_request: pr.id });
+  if (result === 'paid') {
+    const row = await depositRow(db, { id: bookingId });
+    if (row) {
+      const view = await rpc<View | null>(db, 'booking_by_token', { p_token: row.manage_token });
+      if (view) await notifyCustomer(db, row.manage_token, 'booked', view);
+    }
+  } else if ((result === 'duplicate' || result === 'cancelled') && pr.status === 'SUCCESS' && pr.total?.amount) {
+    // Nothing to keep this payment for: give it all back.
+    await refundPayRequest(db, pr.id, pr.total.amount);
+    console.warn('tyro deposit refunded:', pr.id, result);
+  }
+  return result;
+}
+
 /** After returning from Stripe's page: ask Stripe straight away (in case its message hasn't arrived yet). */
 export async function checkDepositPaid(db: Db, token: string) {
   const row = await depositRow(db, { token });
   if (!row || !row.checkout_session_id || !awaiting(row)) return;
+  if (row.deposit_provider === 'tyro') {
+    await settleTyroPayRequest(db, await getPayRequest(db, row.checkout_session_id));
+    return;
+  }
   const biz = await depositStripe(db, row);
   if (!biz) return;
   const session = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account });
@@ -207,6 +326,16 @@ export async function checkDepositPaid(db: Db, token: string) {
 export async function releaseUnpaid(db: Db, token: string) {
   const row = await depositRow(db, { token });
   if (!row || !awaiting(row)) return false;
+  if (row.deposit_provider === 'tyro' && row.checkout_session_id) {
+    const pr = await getPayRequest(db, row.checkout_session_id).catch(() => null);
+    if (pr && (payRequestPaid(pr.status) || pr.status === 'PROCESSING')) {
+      // Already paid (or being paid right now): keep the booking.
+      await settleTyroPayRequest(db, pr);
+      return false;
+    }
+    // Tyro's form can't be used after this: if it's paid anyway, it's refunded.
+    return await rpc<boolean>(db, 'booking_deposit_expired', { p_booking: row.id, p_session: row.checkout_session_id });
+  }
   const biz = await depositStripe(db, row);
   if (biz && row.checkout_session_id) {
     const s = await stripe<CheckoutSession>('GET', `checkout/sessions/${row.checkout_session_id}`, {}, { account: biz.account }).catch(() => null);
@@ -234,6 +363,13 @@ export async function refundDeposit(db: Db, bookingId: string, amount: number, w
   const value = Math.round(amount * 100) / 100;
   if (!(value > 0)) return { ok: false, message: 'Enter an amount to refund above 0.' };
   if (value > left) return { ok: false, message: `You can refund up to ${left.toFixed(2)}.` };
+  if (row.deposit_provider === 'tyro') {
+    const r = await refundPayRequest(db, row.payment_ref, toCents(value));
+    if (r.status === 'FAILED') return { ok: false, message: 'Tyro couldn’t refund this deposit. Please try again, or refund it in your Tyro account.' };
+    const tyroTotal = Math.round((Number(row.deposit_refunded) + value) * 100) / 100;
+    await rpc(db, 'booking_set_refunded', { p_booking: row.id, p_total: tyroTotal });
+    return { ok: true, refunded: tyroTotal };
+  }
   const paidTo = await depositStripe(db, row, true);
   const biz = paidTo ? { stripe_account_id: paidTo.account } : null;
   if (!biz?.stripe_account_id) return { ok: false, message: 'Stripe isn’t connected, so this can’t be refunded here.' };

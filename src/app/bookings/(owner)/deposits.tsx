@@ -8,6 +8,7 @@ import { Segmented } from '@/systems/bookings/components/owner/invoices-ui';
 import { StripeConnectCard } from '@/systems/bookings/components/owner/stripe-connect-card';
 import { Card, goBack, OwnerIcons, OwnerScreen, PageHeader } from '@/systems/bookings/components/owner/ui';
 import { useStripeStatus } from '@/data/stripe';
+import { useTyro } from '@/data/tyro';
 import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import {
   cancellationFeeFor,
@@ -40,12 +41,15 @@ type Message = { tone: 'ok' | 'error'; text: string } | null;
 // More > Deposits & Cancellation Fees (NexGain Bookings): a deposit when
 // customers book, and a fee for cancelling late. Customers see these before
 // they confirm. Deposits are paid by card through the owner's own Stripe account
-// (see src/data/stripe.ts), so they can only be switched on once Stripe is connected.
+// (see src/data/stripe.ts), or with Tyro when the owner chose that (Integrations ›
+// Tyro), so they can only be switched on once one of them is set up.
 export default function DepositsScreen() {
   const settings = useBookingSettings();
   const example = useBookingServices().find((s) => s.active && s.price !== null) ?? null;
   const [depositText, setDepositText] = useState<string | null>(null);
-  const stripeReady = !!useStripeStatus()?.chargesEnabled;
+  const tyroDeposits = !!useTyro()?.connection?.onlinePayments;
+  // Stripe, or Tyro when the owner chose it for deposits.
+  const stripeReady = !!useStripeStatus()?.chargesEnabled || tyroDeposits;
   const [feeText, setFeeText] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
 
@@ -108,7 +112,13 @@ export default function DepositsScreen() {
       />
       <SaveNote message={message} />
 
-      <StripeConnectCard />
+      {tyroDeposits ? (
+        <Card title="Payments" icon={OwnerIcons.wallet}>
+          <Text style={styles.muted}>Deposits are taken with Tyro (More › Integrations › Tyro). Chair renters still use their own Stripe.</Text>
+        </Card>
+      ) : (
+        <StripeConnectCard />
+      )}
 
       <Card title="Deposits" icon={OwnerIcons.wallet}>
         <SwitchRow

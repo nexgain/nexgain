@@ -102,3 +102,8 @@ verify_jwt = false
 # secret code in the link is the check).
 [functions.unsubscribe]
 verify_jwt = false
+
+# Tyro (Australia): tyro-webhook isn't signed in (Tyro sends it); every message's
+# Tyro-Connect-Signature is checked. tyro-connect stays signed in (owner only).
+[functions.tyro-webhook]
+verify_jwt = false

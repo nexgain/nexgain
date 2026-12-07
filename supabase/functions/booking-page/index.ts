@@ -25,6 +25,9 @@
 //   POST { action: 'paid', m }     -> { booking } (back from Stripe: checks the payment)
 //   POST { action: 'release', m }  -> { booking } (they gave up: frees the time)
 //   Stripe also confirms each payment through the stripe-webhook function.
+// Tyro deposits (when the owner chose Tyro): instead of checkoutUrl the reply has
+//   tyro: { paySecret, liveMode } and the page shows Tyro's card form (Tyro.js),
+//   then sends 'paid'. Tyro also confirms each payment through tyro-webhook.
 //
 // After booking (once any deposit is paid), moving or cancelling, the customer is
 // emailed from the owner's connected Gmail or Outlook account (if one is connected).
@@ -82,11 +85,12 @@ async function record(db: Db, bookingId: string, paymentStatus: string | null, r
   await rpc(db, 'booking_record_payment', { p_booking: bookingId, p_payment_status: paymentStatus, p_payment_ref: reference ?? '', p_fee_status: feeStatus });
 }
 
-/** Stripe's payment page for a booking awaiting its deposit, or why there isn't one. */
-async function checkoutFor(db: Db, token: string) {
+/** Stripe's payment page (or Tyro's card form) for a booking awaiting its deposit, or why there isn't one. */
+async function checkoutFor(db: Db, token: string): Promise<{ checkoutUrl?: string; tyro?: { paySecret: string; liveMode: boolean }; paid?: boolean; error?: string }> {
   try {
     const r = await startDepositCheckout(db, token);
     if ('url' in r) return { checkoutUrl: r.url };
+    if ('tyro' in r) return { tyro: r.tyro };
     if ('paid' in r || 'processing' in r) return { paid: true };
     return { error: r.error };
   } catch (e) {
@@ -114,7 +118,15 @@ async function settleCancellation(db: Db, view: View & { refundIfCancelledNow?: 
     }
   }
   if (fee > 0) await record(db, row.id, null, null, paid >= fee ? 'charged' : 'pending');
-}// ---------- Staff photos ----------
+}/** Who takes this business's deposits (for the booking page's wording): 'tyro' when the owner chose Tyro. */
+async function depositProviderFor(db: Db, slug: string) {
+  const { data: bs } = await db.from('booking_settings').select('business_id').eq('slug', slug).maybeSingle();
+  if (!bs?.business_id) return 'stripe';
+  const { data, error } = await db.from('tyro_connections').select('online_payments, location_id').eq('business_id', bs.business_id).maybeSingle();
+  return !error && data?.online_payments && data.location_id ? 'tyro' : 'stripe';
+}
+
+// ---------- Staff photos ----------
 
 type PageStaff = { id: string; name: string; photoPath?: string | null; photo?: string | null };
 
@@ -173,7 +185,8 @@ Deno.serve(async (req) => {
         });
       }
       const page = await rpc(db, 'booking_page', { p_slug: slug });
-      return page ? reply(200, await withPhotos(db, page)) : reply(404, { error: 'not_found', message: MESSAGES.not_found });
+      if (!page) return reply(404, { error: 'not_found', message: MESSAGES.not_found });
+      return reply(200, { ...(await withPhotos(db, page)), depositWith: await depositProviderFor(db, slug) });
     }
 
     if (req.method !== 'POST') return reply(405, { error: 'method', message: 'Method not allowed.' });
@@ -187,6 +200,10 @@ Deno.serve(async (req) => {
       if (action === 'pay') {
         const r = await checkoutFor(db, token);
         if (r.checkoutUrl) return reply(200, { checkoutUrl: r.checkoutUrl });
+        if (r.tyro) {
+          const view = await rpc(db, 'booking_by_token', { p_token: token });
+          return reply(200, { booking: view, tyro: r.tyro });
+        }
         if (!r.paid && r.error !== 'not_awaiting') return reply(409, { error: r.error, message: MESSAGES.payment });
       } else if (action === 'paid') {
         await checkDepositPaid(db, token).catch((e) => console.error('booking-page paid:', e instanceof Error ? e.message : e));
@@ -277,6 +294,8 @@ Deno.serve(async (req) => {
     if (kind === 'booked' && booking.awaitingDeposit) {
       const r = await checkoutFor(db, booking.token);
       if (r.checkoutUrl) return reply(200, { booking, checkoutUrl: r.checkoutUrl });
+      // Tyro: the booking page shows Tyro's card form (the time is held meanwhile).
+      if (r.tyro) return reply(200, { booking, tyro: r.tyro });
       // Couldn't open the payment page: free the time so they can try again.
       await db
         .from('bookings')

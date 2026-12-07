@@ -4,7 +4,7 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 /* eslint-disable import/first */
 import { isIncomeCategory, isMovedMoney, PAYOUTS_CATEGORY, payoutSourceOf, withPayouts, type BankTransaction } from '@/data/bank';
-import { channelMatches, SALES_OPTIONS, salesByDayTotals, salesIncome, salesSystemOf, statusLine, timeAgo, type DayTotal } from '@/data/sales-connections';
+import { channelMatches, SALES_OPTIONS, salesByDayTotals, salesOptionsFor, salesIncome, salesSystemOf, statusLine, timeAgo, type DayTotal } from '@/data/sales-connections';
 
 const txn = (id: string, amount: number, merchant: string, category = 'Income') =>
   ({ id, amount, merchant, description: merchant, category, date: '2026-12-02' }) as unknown as BankTransaction;
@@ -15,6 +15,8 @@ describe('payouts from connected services', () => {
     expect(payoutSourceOf(txn('b', 50, 'SQ *SETTLEMENT'))).toBe('square');
     expect(payoutSourceOf(txn('c', 300, 'SHOPIFY PAYMENTS'))).toBe('shopify');
     expect(payoutSourceOf(txn('d', 90, 'STRIPE PAYOUT'))).toBe('stripe');
+    expect(payoutSourceOf(txn('g', 640, 'TYRO PAYMENTS LTD SETTLEMENT'))).toBe('tyro');
+    expect(payoutSourceOf(txn('h', 640, 'TYROLEAN CAFE'))).toBeNull();
     expect(payoutSourceOf(txn('e', -20, 'SQUARE FEES'))).toBeNull();
     expect(payoutSourceOf(txn('f', 500, 'J SMITH TRANSFER'))).toBeNull();
   });
@@ -80,12 +82,24 @@ describe('every system can connect Square and Stripe', () => {
   it('offers both to all five systems', () => {
     for (const system of ['service', 'bookings', 'retail', 'hospitality', 'leisure']) {
       expect(salesSystemOf(system)).toBe(system);
-      expect(SALES_OPTIONS[salesSystemOf(system)!].map((o) => o.source)).toEqual(['square', 'stripe']);
+      // (Tyro too, shown to Australian businesses only: see "Tyro" below.)
+      expect(SALES_OPTIONS[salesSystemOf(system)!].map((o) => o.source)).toEqual(['square', 'stripe', 'tyro']);
     }
     expect(salesSystemOf('something else')).toBeNull();
   });
   it('makes Stripe income lines too', () => {
     const lines = salesIncome([{ day: '2026-12-01', source: 'stripe', channel: 'online', sales: 2, total: 90, refunded: 15, fees: 1.84, gst: 0, tips: 0 }]);
     expect(lines[0]).toMatchObject({ title: 'Stripe sales — online', amount: 75, subtitle: '2 sales · fees $1.84' });
+  });
+});
+
+describe('Tyro', () => {
+  it('is offered to Australian businesses only, in every system (only Tyro in real estate)', () => {
+    expect(salesOptionsFor('retail', 'AU').map((o) => o.source)).toEqual(['square', 'stripe', 'tyro']);
+    expect(salesOptionsFor('retail', null).map((o) => o.source)).toContain('tyro');
+    expect(salesOptionsFor('retail', 'GB').map((o) => o.source)).toEqual(['square', 'stripe']);
+    expect(salesOptionsFor('realestate', 'AU').map((o) => o.source)).toEqual(['tyro']);
+    expect(salesOptionsFor('realestate', 'NZ')).toEqual([]);
+    expect(salesSystemOf('realestate')).toBe('realestate');
   });
 });

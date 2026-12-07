@@ -141,7 +141,9 @@
   <!-- The current version of NexGain's Booking Terms (made by scripts/build-legal-pages.js from src/constants/legal). -->
   <script src="../legal/versions.js"></script>
   <!-- Deposits are paid on Stripe's own page (Stripe Checkout): no card details ever touch this page.
-       Server side: supabase/functions/_shared/booking-deposits.ts and stripe.ts. -->
+       Or, when the business chose Tyro: in Tyro's card form (Tyro.js, loaded from Tyro and shown in
+       a frame from Tyro, so the card details go straight to Tyro, never to NexGain).
+       Server side: supabase/functions/_shared/booking-deposits.ts, stripe.ts and tyro.ts. -->
   <script>
     'use strict';
     var API = 'https://pwxvaygxpxoaemjpricy.supabase.co/functions/v1/booking-page';
@@ -579,7 +581,9 @@
           termsBox(pickedService, pickedStaff, page.cancelNoticeHours, page.cancellationPolicy, page.cancellationFee),
           termsTick(deposit),
           button,
-          deposit ? el('p', { class: 'muted', style: 'text-align:center;margin-top:8px', text: 'Pay securely on Stripe’s page by credit or debit card, Apple Pay or Google Pay, or from your bank account (where the business offers it). Your time is held for 30 minutes while you pay.' }) : null,
+          deposit ? el('p', { class: 'muted', style: 'text-align:center;margin-top:8px', text: page.depositWith === 'tyro'
+            ? 'Pay securely by credit or debit card on the next screen. Your card details go straight to Tyro, our payment provider. Your time is held for 30 minutes while you pay.'
+            : 'Pay securely on Stripe’s page by credit or debit card, Apple Pay or Google Pay, or from your bank account (where the business offers it). Your time is held for 30 minutes while you pay.' }) : null,
         ]
       ));
       show([backButton(function () { chooseTime(); }), progress(4), el('h1', { text: 'Your details' }), form]);
@@ -625,6 +629,8 @@
         .then(function (r) {
           // A deposit is due: off to Stripe's payment page (the time is held meanwhile).
           if (r.checkoutUrl) { loading('Opening the secure payment page…'); location.href = r.checkoutUrl; return; }
+          // Tyro: the card form on this page.
+          if (r.tyro) return tyroPayPage(r.booking, r.tyro);
           done(r.booking, r, 'booked');
         })
         .catch(function (e) {
@@ -707,6 +713,7 @@
         post({ action: 'pay', m: b.token })
           .then(function (r) {
             if (r.checkoutUrl) { location.href = r.checkoutUrl; return; }
+            if (r.tyro) return tyroPayPage(r.booking || b, r.tyro);
             if (r.booking && r.booking.paymentStatus === 'paid') return paidPage(r.booking);
             if (r.booking && r.booking.depositProcessing) return processingPage(r.booking);
             manage(r.booking || b, 'Sorry, the time to pay ran out, so this booking was cancelled. Please book again.');
@@ -729,6 +736,72 @@
         giveUp,
         contact(),
       ]);
+    }
+
+    // ---------- Deposits with Tyro (card form on this page) ----------
+    var tyroScript = null;
+    /** Tyro.js must be loaded from Tyro itself (it can't be copied here). */
+    function loadTyro() {
+      if (!tyroScript) {
+        tyroScript = new Promise(function (resolve, reject) {
+          var s = document.createElement('script');
+          s.src = 'https://pay.connect.tyro.com/v1/tyro.js';
+          s.onload = function () { resolve(); };
+          s.onerror = function () { tyroScript = null; reject(new Error('The payment form couldn’t load. Check your internet connection and try again.')); };
+          document.head.appendChild(s);
+        });
+      }
+      return tyroScript;
+    }
+    /** Pay the deposit by card in Tyro's form. The server checks with Tyro afterwards (never trusts this page). */
+    function tyroPayPage(b, t) {
+      token = b.token;
+      var errorBox = el('div', { class: 'error', role: 'alert', style: 'display:none' });
+      var pay = el('button', { class: 'primary', type: 'button', text: 'Pay ' + money(b.depositAmount) + ' deposit' });
+      pay.disabled = true;
+      var giveUp = el('button', { class: 'danger', type: 'button', text: 'Cancel this booking' });
+      giveUp.addEventListener('click', function () {
+        giveUp.disabled = true;
+        post({ action: 'release', m: b.token })
+          .then(function (r) { done(r.booking, {}, 'cancelled'); })
+          .catch(function (e) { giveUp.disabled = false; showError(e.message); });
+      });
+      function showError(text) { errorBox.textContent = text; errorBox.style.display = text ? '' : 'none'; }
+      show([
+        el('h1', { text: 'Pay your deposit' }),
+        el('p', { text: 'Your booking is confirmed once the ' + money(b.depositAmount) + ' deposit is paid. We’re holding your time for 30 minutes.' }),
+        bookingSummary(b),
+        el('div', { id: 'tyro-pay-form', style: 'margin:16px 0;min-height:120px' }),
+        el('p', { class: 'muted', text: 'Credit or debit card. Your card details go straight to Tyro, our payment provider.' }),
+        errorBox,
+        pay,
+        giveUp,
+        contact(),
+      ]);
+      var tyro = null;
+      loadTyro()
+        .then(function () {
+          tyro = window.Tyro({ liveMode: !!t.liveMode });
+          return tyro.init(t.paySecret);
+        })
+        .then(function () {
+          tyro.createPayForm().inject('#tyro-pay-form');
+          pay.disabled = false;
+        })
+        .catch(function (e) { showError((e && (e.errorMessage || e.message)) || 'The payment form couldn’t load. Please try again.'); });
+      pay.addEventListener('click', function () {
+        if (!tyro) return;
+        pay.disabled = true;
+        pay.textContent = 'Paying…';
+        showError('');
+        Promise.resolve(tyro.submitPay())
+          .then(function () { backFromPayment(0); })
+          .catch(function (e) {
+            pay.disabled = false;
+            pay.textContent = 'Pay ' + money(b.depositAmount) + ' deposit';
+            showError((e && (e.errorMessage || e.message)) || 'The payment didn’t go through. Please check your card details and try again.');
+          });
+      });
     }
 
     /** "We’ve emailed … and texted …", or what to do when neither could be sent. */

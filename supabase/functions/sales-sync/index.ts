@@ -1,7 +1,7 @@
 // Supabase Edge Function: brings in sales from the owner's connected till /
 // online shop / Stripe account ("Sync now", and the first import of the last 90 days).
 //
-// POST { source: "square" | "stripe" }   (signed in as the business owner)
+// POST { source: "square" | "stripe" | "tyro" }   (signed in as the business owner)
 //   -> { done, imported, lastSaleAt }
 //   The first import can be big, so each call does about 45 seconds of work and
 //   remembers where it got to; the app calls again until done is true. After
@@ -9,19 +9,23 @@
 //   arrive by themselves through square-webhook / stripe-webhook).
 //   -> 401 { error: "reconnect" } when the connection needs connecting again.
 //
-// All five systems (service, bookings, retail, hospitality, leisure).
+// All five systems (service, bookings, retail, hospitality, leisure); Tyro in
+// real estate too. Tyro has no webhook for EFTPOS sales, so for Tyro this is
+// also how new sales arrive (the app calls it when it opens).
 // Setup: deploy as "sales-sync" with "Verify JWT" ON (the default).
 // Later platforms (Shopify, WooCommerce...) get their own page() below.
 import { adminDb, CORS, ownerBusinessId, ReconnectNeeded, reply } from '../_shared/connections.ts';
 import { noteSync, type SaleSource } from '../_shared/sales/import.ts';
 import { importPayments, SquareClient } from '../_shared/sales/square.ts';
 import { chargesPage, importCharges } from '../_shared/sales/stripe.ts';
+import { importTransactions, nextDay, todayIn, transactionsPage } from '../_shared/sales/tyro.ts';
 import { StripeError } from '../_shared/stripe.ts';
+import { TyroError } from '../_shared/tyro.ts';
 
 const BACKFILL_DAYS = 90;
 const TIME_BUDGET_MS = 45_000;
 const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure'];
-const NAMES: Record<string, string> = { square: 'Square', stripe: 'Stripe' };
+const NAMES: Record<string, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro' };
 
 /** One page of sales from `from` (ISO), continuing at `cursor`: how many were saved and where to carry on. */
 type Pager = (from: string, cursor: string | null) => Promise<{ imported: number; cursor: string | null }>;
@@ -35,12 +39,13 @@ Deno.serve(async (req) => {
   let source: SaleSource = 'square';
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.source !== 'square' && body.source !== 'stripe') return reply(400, { error: 'source', message: 'That isn’t connected yet.' });
+    if (body.source !== 'square' && body.source !== 'stripe' && body.source !== 'tyro') return reply(400, { error: 'source', message: 'That isn’t connected yet.' });
     source = body.source;
     businessId = await ownerBusinessId(req, db);
     if (!businessId) return reply(403, { error: 'owner_only', message: 'Only the business owner can sync sales.' });
-    const { data: biz } = await db.from('businesses').select('system_type, stripe_account_id').eq('id', businessId).maybeSingle();
-    if (!SALES_TYPES.includes(biz?.system_type ?? '')) return reply(400, { error: 'type', message: 'Sales syncing isn’t available for this business.' });
+    const { data: biz } = await db.from('businesses').select('system_type, stripe_account_id, timezone').eq('id', businessId).maybeSingle();
+    const types = source === 'tyro' ? [...SALES_TYPES, 'realestate'] : SALES_TYPES;
+    if (!types.includes(biz?.system_type ?? '')) return reply(400, { error: 'type', message: 'Sales syncing isn’t available for this business.' });
 
     // How to read one page of sales for this source.
     let page: Pager;
@@ -50,6 +55,24 @@ Deno.serve(async (req) => {
       page = async (from, cursor) => {
         const p = await sq.paymentsPage(from, cursor);
         return { imported: await importPayments(db, businessId!, sq, p.payments), cursor: p.cursor };
+      };
+    } else if (source === 'tyro') {
+      const { data: conn } = await db.from('tyro_connections').select('mid, terminal_sales').eq('business_id', businessId).maybeSingle();
+      if (!conn) return reply(404, { error: 'not_connected', message: 'Tyro isn’t connected.' });
+      // EFTPOS sales switched off (e.g. real estate), or no machine paired yet: nothing to bring in.
+      const { data: rows } = await db.from('tyro_terminals').select('tid, name').eq('business_id', businessId);
+      const terminals = new Map<string, string>((rows ?? []).map((r) => [String(r.tid), String(r.name ?? '')]));
+      if (!conn.terminal_sales || !terminals.size) return reply(200, { done: true, imported: 0, lastSaleAt: null });
+      const timeZone = (biz?.timezone as string) || 'Australia/Brisbane';
+      const today = todayIn(timeZone);
+      // Tyro's report is by day: the cursor is "YYYY-MM-DD|page".
+      page = async (from, cursor) => {
+        const [day, pageNo] = cursor ? [cursor.split('|')[0], Number(cursor.split('|')[1])] : [todayIn(timeZone, Date.parse(from)), 1];
+        if (day > today) return { imported: 0, cursor: null };
+        const p = await transactionsPage(db, conn.mid as string, day, pageNo);
+        const imported = await importTransactions(db, businessId!, p.transactions, timeZone, terminals);
+        const next = p.more ? `${day}|${pageNo + 1}` : nextDay(day) > today ? null : `${nextDay(day)}|1`;
+        return { imported, cursor: next };
       };
     } else {
       const account = biz?.stripe_account_id as string | null;
@@ -92,7 +115,11 @@ Deno.serve(async (req) => {
     const message = e instanceof Error ? e.message : String(e);
     console.error('sales-sync:', source, message);
     if (businessId) await noteSync(db, businessId, source, { last_error: message.slice(0, 300) }).catch(() => {});
-    const reconnect = e instanceof ReconnectNeeded || (e instanceof StripeError && (e.status === 401 || e.status === 403));
+    if (e instanceof TyroError && e.code === 'not_set_up') {
+      return reply(503, { error: 'tyro_not_set_up', message: 'Tyro isn’t switched on in NexGain yet. Please try again later.' });
+    }
+    const reconnect =
+      e instanceof ReconnectNeeded || ((e instanceof StripeError || e instanceof TyroError) && (e.status === 401 || e.status === 403));
     if (reconnect) {
       return reply(401, { error: 'reconnect', message: `${NAMES[source]} needs connecting again (to allow NexGain to read your sales). Tap Connect.` });
     }
