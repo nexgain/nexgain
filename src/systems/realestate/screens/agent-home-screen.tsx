@@ -19,6 +19,7 @@ import { employeeInitials, useCurrentEmployee } from '@/data/current-employee';
 import { isContractor } from '@/data/employees';
 import { employeeNotifications, useNotifications } from '@/data/notifications';
 import { formatMoney, hoursInPeriod, usePayslipRecords } from '@/data/payroll';
+import { useShifts } from '@/data/shifts';
 import { router } from '@/lib/nav';
 
 import { agentStats } from '../data/agent-stats';
@@ -26,7 +27,8 @@ import { dayKey, financialYearRange } from '../data/numbers';
 import { commissionApproved } from '../data/pay-period';
 import { PAY_TYPE_LABEL, useRealEstate } from '../data/realestate';
 import { calendarItems } from './event-screens';
-import { agentMissingText, useMyAgent } from './listing-edit-screen';
+import { agentMissingText, useMyAgent, useMyRecord } from './listing-edit-screen';
+import { scheduleOf, ShiftCard } from './my-shifts-screen';
 
 const BELL = { ios: 'bell.fill', android: 'notifications', web: 'notifications' } as const;
 const go = (kind: string, range?: string) => () => router.push({ pathname: '/realestate/agent-list', params: range ? { kind, range } : { kind } } as never);
@@ -40,6 +42,8 @@ export function AgentHomeScreen() {
   const re = useRealEstate();
   const me = useCurrentEmployee();
   const agent = useMyAgent();
+  const record = useMyRecord();
+  const shifts = useShifts();
   const business = useBusiness();
   usePayslipRecords();
   const unread = employeeNotifications(useNotifications(), me?.id ?? null).filter((n) => !n.read).length;
@@ -69,6 +73,41 @@ export function AgentHomeScreen() {
       </Pressable>
     </View>
   );
+
+  // Staff (Group B): their shifts instead of listings and commission.
+  if (record && record.workerGroup === 'staff' && me) {
+    const sched = scheduleOf(shifts, me.id, now);
+    const next = sched.week[0] ?? sched.later[0];
+    const hourlyStaff = record.payType === 'casual' || me.payType === 'hourly';
+    return (
+      <EmployeeScreen>
+        {header}
+        <Text style={styles.role}>
+          {record.role} · {PAY_TYPE_LABEL[record.payType]}
+        </Text>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>Today’s shifts</Text>
+          <Pressable onPress={() => router.navigate('/realestate/my-shifts' as never)} accessibilityRole="button" hitSlop={8}>
+            <Text style={styles.link}>My Schedule</Text>
+          </Pressable>
+        </View>
+        {sched.today.length === 0 ? (
+          <Card style={styles.pad}>
+            <Text style={styles.muted}>No shifts today.</Text>
+          </Card>
+        ) : (
+          sched.today.map((sh) => <ShiftCard key={sh.id} shift={sh} />)
+        )}
+        {next ? (
+          <>
+            <Text style={styles.cardTitle}>Next shift</Text>
+            <ShiftCard shift={next} showDay />
+          </>
+        ) : null}
+        {hourlyStaff ? <ClockCard employeeId={me.id} /> : null}
+      </EmployeeScreen>
+    );
+  }
 
   if (!agent) {
     return (

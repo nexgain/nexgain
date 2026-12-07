@@ -301,7 +301,7 @@ Deno.serve(async (req) => {
                   runRealEstateTool(realEstate, snapshot, 'realestate_money', { period: input.period }, now)
               : realEstate && name === 'get_business_insights'
                 ? // Only the general checks that fit, plus leads, listings, arrears and commission.
-                  { result: healthCheckResult(realEstateHealthCheck(runHealthCheck(snapshot, now), realEstate, now), snapshot.transactionsConnected) }
+                  { result: healthCheckResult(realEstateHealthCheck(runHealthCheck(snapshot, now), realEstate, now, snapshot), snapshot.transactionsConnected) }
               : booking && name.startsWith('booking_')
               ? runBookingTool(booking, snapshot, name, input, now)
               : booking && name === 'get_revenue_and_profit'

@@ -22,12 +22,25 @@ import { realEstateStore, type Agent, type Commission, type Listing } from './re
 const round = (n: number) => Math.round(n * 100) / 100;
 const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** Pay types that are paid through payroll. */
-export const ON_PAYROLL = ['retainer', 'wage', 'commission'] as const;
+/** Pay types that are paid through payroll (everyone except ABN contractors). */
+export const ON_PAYROLL = ['commission', 'retainer', 'salary_commission', 'wage', 'casual', 'trainee'] as const;
+/** These are paid their retainer / salary and commission here, not an hourly wage as well. Staff keep their usual pay. */
+const REPLACES_WAGE = ['commission', 'retainer', 'salary_commission'];
 
 /** The agent record linked to this employee, if they're an agent paid through payroll. */
 export function payrollAgentOf(employeeId: string, agents: Agent[] = realEstateStore.get().agents): Agent | null {
   return agents.find((a) => a.employeeId === employeeId && a.active && (ON_PAYROLL as readonly string[]).includes(a.payType)) ?? null;
+}
+
+/**
+ * Agencies: is this staff member paid by invoice, not payroll? True for agents
+ * set up as commission-only ABN contractors (even if their staff profile isn't
+ * marked "Contractor"), so they never appear in payroll or super.
+ */
+export function paidByInvoice(employeeId: string): boolean {
+  const st = realEstateStore.get();
+  if (st.settings.mode !== 'agency') return false;
+  return st.agents.some((a) => a.employeeId === employeeId && a.active && a.payType === 'contractor');
 }
 
 /** Commission (and bonuses) approved into the pay period [start, end) for this agent. */
@@ -53,9 +66,12 @@ export function agentPay(
   addressOf: (c: Commission) => string = () => 'Sale',
 ) {
   const lines: ExtraLine[] = [];
-  const retainer = agent.payType === 'retainer' ? round(agent.retainerWeekly * weeks) : 0;
+  // Retainer: a weekly base. Salary + commission: their yearly salary, paid each week.
+  const retainer =
+    agent.payType === 'retainer' ? round(agent.retainerWeekly * weeks) : agent.payType === 'salary_commission' ? round((agent.baseSalaryAnnual / 52) * weeks) : 0;
   if (retainer > 0) {
-    lines.push({ kind: 'retainer', label: `Retainer (${weeks === 1 ? '1 week' : `${weeks} weeks`})`, hours: 0, percent: null, amount: retainer });
+    const what = agent.payType === 'salary_commission' ? 'Salary' : 'Retainer';
+    lines.push({ kind: 'retainer', label: `${what} (${weeks === 1 ? '1 week' : `${weeks} weeks`})`, hours: 0, percent: null, amount: retainer });
   }
   const items = commissionsInPeriod(agent.id, period, commissions);
   for (const c of items) {
@@ -72,8 +88,8 @@ export function agentPay(
     sales: items.filter((c) => c.kind === 'sale').length,
     total: round(retainer + commission - offset),
     lines,
-    /** Commission-only and retainer agents aren't paid an hourly wage as well; wage-only staff keep their usual pay. */
-    replacesWage: agent.payType !== 'wage',
+    /** Agents on commission, a retainer or salary + commission aren't paid an hourly wage as well; staff keep their usual pay. */
+    replacesWage: REPLACES_WAGE.includes(agent.payType),
   };
 }
 

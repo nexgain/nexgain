@@ -2,12 +2,15 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { buildSampleSnapshot } from '@/data/ai-sample-data';
 
-import { feesFor, moneyFor, rentStatusOf, runRealEstateTool, type RealEstateData, type ReListing } from '../../../../supabase/functions/_shared/ai/realestate';
+import { feesFor, moneyFor, realEstateInsights, rentStatusOf, runRealEstateTool, type RealEstateData, type ReListing } from '../../../../supabase/functions/_shared/ai/realestate';
 import { agentPay, commissionsInPeriod, minimumEarningsCheck } from '../data/agent-pay';
 import { agentStats, commissionState } from '../data/agent-stats';
 import { calendarItems } from '../screens/event-screens';
-import { agencyShareIn, feeFor, feesIn, filterListings, financialYearRange, gstInFee, leadsToCall, rentStatus, splitFee } from '../data/numbers';
-import type { Agent, Commission, Lead, Listing, Rental } from '../data/realestate';
+import { listingsFor } from '../screens/listing-list-screen';
+import { agencyShareIn, feeFor, feesIn, filterListings, financialYearRange, gstInFee, isActive, leadsToCall, rentStatus, splitFee } from '../data/numbers';
+import { commissionOnlyProblem, needsAgent, workerGroupOf, type Agent, type Commission, type Lead, type Listing, type Rental } from '../data/realestate';
+import { scheduleOf } from '../screens/my-shifts-screen';
+import type { RosterShift } from '@/data/shifts';
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 const listing = (over: Partial<Listing>): Listing => ({
@@ -15,9 +18,11 @@ const listing = (over: Partial<Listing>): Listing => ({
   beds: 4, baths: 2, cars: 2, priceText: '', priceLow: null, priceHigh: null, stage: 'listed', vendorName: 'Jo Vendor', vendorPhone: '', vendorEmail: '',
   enquiries: 0, offers: 0, note: '', listedOn: null, financeDate: null, settlementDate: null, salePrice: null, feePercent: 2.2, feeAmount: null, gstAmount: null,
   settledAt: null, createdAt: '2026-11-01T00:00:00Z', listingType: 'sale', landSize: '', description: '', photos: [], contractDate: null, weeklyRent: null,
-  leaseStart: null, leaseEnd: null, feeType: 'percent', feeFlat: null, secondAgentId: null, secondAgentShare: 50, ...over,
+  leaseStart: null, leaseEnd: null, feeType: 'percent', feeFlat: null, secondAgentId: null, secondAgentShare: 50,
+  approvalStatus: 'approved', rejectionReason: '', submittedAt: null, history: [], ...over,
 });
 const agent = (over: Partial<Agent>): Agent => ({ id: 'a1', employeeId: 'e1', name: 'Sam Agent', email: '', phone: '', role: 'Sales agent', payType: 'commission', splitPercent: 40, retainerWeekly: 0,
+  workerGroup: 'agent', licenceNumber: 'L1', experienceMonths: 24, baseSalaryAnnual: 0,
   retainerMode: 'on_top', tiers: [], leaseBonus: 0, managementBonus: 0, coLicenceOk: true, coExperienceOk: true, coAgreementOk: true, coAgreementPath: null, needsReview: false, active: true, ...over });
 const commission = (over: Partial<Commission>): Commission => ({
   id: 'c1', listingId: 'l1', rentalId: null, kind: 'sale', agentRole: 'listing', payableOn: '2026-12-03', agentId: 'a1', payType: 'commission', salePrice: 1_120_000, feeAmount: 24_640, splitPercent: 40, agentAmount: 9_856, agencyAmount: 14_784,
@@ -197,5 +202,114 @@ describe('schedule', () => {
     expect(items.map((x) => [x.day, x.title])).toEqual([['2027-01-20', 'Settlement – 12 Smith St']]);
     const booked = calendarItems([{ id: 'e', agentId: null, listingId: 's1', kind: 'settlement', title: '', startsAt: new Date(2027, 0, 20, 10).toISOString(), endsAt: null, notes: '', done: false, groupsCount: null }], [sold], () => '12 Smith St');
     expect(booked).toHaveLength(1);
+  });
+});
+
+describe('Home tiles open only their own listings', () => {
+  const today = new Date(2026, 11, 15);
+  const all = [
+    listing({ id: 'forSale', stage: 'listed' }),
+    listing({ id: 'offer', stage: 'under_offer' }),
+    listing({ id: 'contract', stage: 'settling' }),
+    listing({ id: 'soldDec', stage: 'settled', contractDate: '2026-12-03', salePrice: 900_000, feeAmount: 19_800 }),
+    listing({ id: 'soldNov', stage: 'settled', contractDate: '2026-11-20', salePrice: 700_000, feeAmount: 15_400 }),
+    listing({ id: 'soldLastFy', stage: 'settled', contractDate: '2026-05-01' }),
+    listing({ id: 'rent', listingType: 'lease', stage: 'for_lease' }),
+    listing({ id: 'let', listingType: 'lease', stage: 'leased' }),
+  ];
+  const ids = (k: Parameters<typeof listingsFor>[0]) => listingsFor(k, all, today).map((l) => l.id);
+  it('sold this month only shows what sold this month; this year only this financial year', () => {
+    expect(ids('sold_month')).toEqual(['soldDec']);
+    expect(ids('sold_year')).toEqual(['soldDec', 'soldNov']);
+  });
+  it('active, under offer, under contract, for lease and leased each show only theirs', () => {
+    expect(ids('active')).toEqual(['forSale', 'offer', 'contract']);
+    expect(ids('under_offer')).toEqual(['offer']);
+    expect(ids('contract')).toEqual(['contract']);
+    expect(ids('for_lease')).toEqual(['rent']);
+    expect(ids('leased')).toEqual(['let']);
+  });
+});
+
+describe('AI insights for a real estate business', () => {
+  const now = new Date('2026-12-15T00:00:00Z');
+  const base: RealEstateData = { businessId: 'b', gstRegistered: true, mode: 'solo', defaultFeePercent: 2.2, defaultSplitPercent: 40, listings: [], leads: [], events: [], rentals: [], agents: [], commissions: [] };
+  const L = (over: Partial<ReListing>) => ({ ...listing({}), photos: undefined, ...over }) as unknown as ReListing;
+  it('finds settlements this week, contracts past finance, old appraisals and listings without photos', () => {
+    const found = realEstateInsights({
+      ...base,
+      listings: [
+        L({ id: 's', stage: 'settled', feeAmount: 20_000, settlementDate: '2026-12-18' }),
+        L({ id: 'c', stage: 'settling', financeDate: '2026-12-01' }),
+        L({ id: 'a1', stage: 'appraisal', createdAt: '2026-10-01T00:00:00Z' }),
+        L({ id: 'a2', stage: 'appraisal', createdAt: '2026-10-05T00:00:00Z' }),
+        L({ id: 'p', stage: 'listed', photoCount: 0 }),
+      ],
+    }, now).map((i) => i.check);
+    expect(found).toEqual(expect.arrayContaining(['re_settling_soon', 're_finance_due', 're_appraisals', 're_no_photos']));
+  });
+  it('fees down a lot on last month', () => {
+    const found = realEstateInsights({
+      ...base,
+      listings: [
+        L({ id: 'now', stage: 'settled', feeAmount: 2_000, settlementDate: '2026-12-05' }),
+        L({ id: 'before', stage: 'settled', feeAmount: 20_000, settlementDate: '2026-11-05' }),
+      ],
+    }, now);
+    expect(found.find((i) => i.check === 're_fees_down')?.severity).toBe('high');
+  });
+});
+
+describe('agents and staff (how they work with the agency)', () => {
+  it('the 7 options fall into agents (list and sell) and staff', () => {
+    expect(['commission', 'retainer', 'salary_commission', 'contractor'].map((p) => workerGroupOf(p as never))).toEqual(['agent', 'agent', 'agent', 'agent']);
+    expect(['wage', 'casual', 'trainee'].map((p) => workerGroupOf(p as never))).toEqual(['staff', 'staff', 'staff']);
+  });
+  it('commission only needs 21+, 12 months’ experience and a licence number', () => {
+    const today = new Date(2026, 11, 7);
+    const ok = { dateOfBirth: new Date(1990, 0, 1), experienceMonths: 24, licenceNumber: 'L1' };
+    expect(commissionOnlyProblem(ok, today)).toBeNull();
+    expect(commissionOnlyProblem({ ...ok, dateOfBirth: new Date(2006, 0, 1) }, today)).toMatch(/21 or over/);
+    expect(commissionOnlyProblem({ ...ok, experienceMonths: 6 }, today)).toMatch(/12 months/);
+    expect(commissionOnlyProblem({ ...ok, licenceNumber: ' ' }, today)).toMatch(/licence/);
+    expect(commissionOnlyProblem({ ...ok, experienceMonths: 3 }, today)).toMatch("Choose Retainer + commission instead.");
+  });
+  it('salary + commission pays the salary each week plus commission; staff keep their usual pay', () => {
+    const week = { start: new Date(2026, 11, 7), end: new Date(2026, 11, 14) };
+    const c = commission({ status: 'in_payroll', payPeriodStart: '2026-12-07' });
+    const pay = agentPay(agent({ payType: 'salary_commission', baseSalaryAnnual: 52_000 }), week, 1, [c]);
+    expect(pay.retainer).toBe(1_000);
+    expect(pay.total).toBe(10_856);
+    expect(pay.lines[0]!.label).toBe('Salary (1 week)');
+    expect(agentPay(agent({ payType: 'casual', workerGroup: 'staff' }), week, 1, []).replacesWage).toBe(false);
+  });
+});
+
+describe('listing approval and agents', () => {
+  it('only approved listings are live (Active)', () => {
+    expect(isActive(listing({ stage: 'listed' }))).toBe(true);
+    expect(isActive(listing({ stage: 'listed', approvalStatus: 'pending' }))).toBe(false);
+    expect(isActive(listing({ stage: 'listed', approvalStatus: 'changes_needed' }))).toBe(false);
+  });
+  it('needs agent: no agent, or the agent left or moved to staff (sold and leased ones stay put)', () => {
+    const agents = [agent({ id: 'a1' }), agent({ id: 'gone', active: false }), agent({ id: 'staff', workerGroup: 'staff', payType: 'wage' })];
+    const list = [
+      listing({ id: 'ok', agentId: 'a1' }),
+      listing({ id: 'none', agentId: null }),
+      listing({ id: 'left', agentId: 'gone' }),
+      listing({ id: 'moved', agentId: 'staff' }),
+      listing({ id: 'sold', agentId: null, stage: 'settled' }),
+    ];
+    expect(needsAgent(list, agents).map((l) => l.id)).toEqual(['none', 'left', 'moved']);
+  });
+});
+
+describe('staff My Schedule', () => {
+  const sh = (id: string, date: string, start = '09:00'): RosterShift => ({ id, date, start, end: '17:00', employeeIds: ['e1'], jobType: 'Shift', location: '', tasks: ['Office'], notes: '' });
+  it('today’s shifts, the rest of this week, and later (only their own)', () => {
+    const shifts = [sh('t', '2026-12-07'), sh('w', '2026-12-10'), sh('l', '2026-12-20'), sh('past', '2026-12-01'), { ...sh('other', '2026-12-07'), employeeIds: ['e2'] }];
+    const s = scheduleOf(shifts, 'e1', new Date(2026, 11, 7, 8));
+    expect([s.today.map((x) => x.id), s.week.map((x) => x.id), s.later.map((x) => x.id)]).toEqual([['t'], ['w'], ['l']]);
+    expect(scheduleOf([], 'e1', new Date(2026, 11, 7)).today).toEqual([]);
   });
 });

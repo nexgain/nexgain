@@ -126,7 +126,16 @@ export default function EmployeeSignupScreen() {
       // NexGain Bookings chair renters and commission workers: "Are you working under an ABN?"
       const abnProblem = asksAboutAbn(data.employmentType) && data.hasAbn !== null ? await saveSignupAbn(data.hasAbn, data.abn) : null;
       // NexGain Real Estate agencies: their role and how they're paid (the owner confirms it on the Agents page).
-      const agentProblem = data.business?.systemType === 'realestate' && data.rePayType ? await registerAsAgent(data.position.trim(), data.rePayType) : null;
+      const num = (t: string) => (t.trim() === '' || !Number.isFinite(Number(t)) ? null : Number(t));
+      const agentProblem =
+        data.business?.systemType === 'realestate' && data.rePayType
+          ? await registerAsAgent(data.position.trim(), data.rePayType, {
+              licence: data.reLicence,
+              experienceMonths: num(data.reExperience),
+              splitPercent: num(data.reSplit),
+              basePay: num(data.reBasePay),
+            })
+          : null;
       const failed = [
         ...(await saveQualifications(saved, data.qualifications)),
         // Contractors only (nobody else is asked for insurance).

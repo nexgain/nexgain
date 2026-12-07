@@ -16,10 +16,12 @@ import { businessUsesGst } from '@/data/super-rules';
 import { router } from '@/lib/nav';
 import { StpBanner } from '@/modules/stp';
 
-import { Hero, InsightsCard, QuickAction, ReIcons, reStyles as s, ScheduleRow, Tile, Tiles } from '../components/re-ui';
+import { AttentionCard } from '../components/attention-card';
+import { Hero, QuickAction, ReIcons, reStyles as s, ScheduleRow, Tile, Tiles } from '../components/re-ui';
+import { useRealEstateInsightsRefresh } from '../data/insights-refresh';
 import { agencyShareIn, dayKey, eventsOn, feesIn, homeInsights, isActive, leadsToCall, monthRange, rentStatus } from '../data/numbers';
 import { soldDay } from '../data/agent-stats';
-import { EVENT_KIND_LABEL, useRealEstate } from '../data/realestate';
+import { EVENT_KIND_LABEL, needsAgent, useRealEstate } from '../data/realestate';
 
 const greeting = (d: Date) => (d.getHours() < 12 ? 'Good morning' : d.getHours() < 17 ? 'Good afternoon' : 'Good evening');
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
@@ -35,6 +37,10 @@ export function RealEstateHomeScreen() {
   const gst = useGstQuarter(quarter);
   const gstToSetAside = businessUsesGst(business) && gst.status === 'ready' ? gstTotals(gst.items).toPay : null;
   const firstName = (business?.ownerName ?? '').split(' ')[0];
+  // The AI's "Needs attention" stays up to date as listings, leads and commission change.
+  useRealEstateInsightsRefresh();
+  /** Each tile opens just its own listings (e.g. Sold this month: only what sold this month). */
+  const openList = (show: string) => () => router.push({ pathname: '/realestate/listing-list', params: { show } } as never);
 
   if (!re.loaded) {
     return (
@@ -74,8 +80,8 @@ export function RealEstateHomeScreen() {
         {notReady}
         <Hero label="Fees earned this month" value={formatMoney(fees.total, { cents: false })} sub={`All yours · ${settling} sale${settling === 1 ? '' : 's'} settling`} />
         <Tiles columns={3}>
-          <Tile label="Active listings" value={String(active)} onPress={() => router.navigate('/realestate/listings' as never)} />
-          <Tile label="Under offer" value={String(underOffer)} onPress={() => router.navigate({ pathname: '/realestate/listings', params: { stage: 'under_offer' } } as never)} />
+          <Tile label="Active listings" value={String(active)} onPress={openList('active')} />
+          <Tile label="Under offer" value={String(underOffer)} onPress={openList('under_offer')} />
           <Tile label="Leads to call" value={String(toCall.length)} warn={toCall.length > 0} onPress={() => router.navigate('/realestate/leads' as never)} />
         </Tiles>
         <View style={[s.row, styles.sectionRow]}>
@@ -100,7 +106,7 @@ export function RealEstateHomeScreen() {
             ))
           )}
         </View>
-        <InsightsCard items={insights} title={insights.length === 1 ? 'AI insight' : 'AI insights'} />
+        <AttentionCard fallback={insights} />
         <GstTile />
       </OwnerScreen>
     );
@@ -115,6 +121,8 @@ export function RealEstateHomeScreen() {
   const forLease = re.listings.filter((l) => l.stage === 'for_lease').length;
   const leased = re.listings.filter((l) => l.stage === 'leased').length;
   const payable = re.commissions.filter((c) => c.status === 'ready');
+  const toApprove = re.listings.filter((l) => l.approvalStatus === 'pending').length;
+  const orphans = needsAgent(re.listings, re.agents).length;
   return (
     <OwnerScreen>
       {header}
@@ -127,27 +135,35 @@ export function RealEstateHomeScreen() {
         sub={`${settling} sale${settling === 1 ? '' : 's'} settling · ${underOffer} under offer`}
       />
       <Tiles columns={2}>
-        <Tile label="Active listings" value={String(active)} onPress={() => router.navigate('/realestate/listings' as never)} />
-        <Tile label="Rent roll" value={`${rentRoll} home${rentRoll === 1 ? '' : 's'}`} onPress={() => router.navigate('/realestate/rentals' as never)} />
-        <Tile label="Rent in arrears" value={String(arrears)} warn={arrears > 0} onPress={() => router.navigate({ pathname: '/realestate/rentals', params: { filter: 'arrears' } } as never)} />
-        <Tile label="Sold this month" value={String(soldMonth)} onPress={() => router.navigate({ pathname: '/realestate/listings', params: { stage: 'settled' } } as never)} />
-        <Tile label="For lease" value={String(forLease)} onPress={() => router.navigate({ pathname: '/realestate/listings', params: { stage: 'for_lease' } } as never)} />
-        <Tile label="Leased" value={String(leased)} onPress={() => router.navigate({ pathname: '/realestate/listings', params: { stage: 'leased' } } as never)} />
+        <Tile label="Active listings" value={String(active)} onPress={openList('active')} />
+        <Tile label="Rent roll" value={`${rentRoll} home${rentRoll === 1 ? '' : 's'}`} onPress={() => router.push({ pathname: '/realestate/rentals', params: { filter: 'all' } } as never)} />
+        <Tile label="Rent in arrears" value={String(arrears)} warn={arrears > 0} onPress={() => router.push({ pathname: '/realestate/rentals', params: { filter: 'arrears' } } as never)} />
+        <Tile label="Sold this month" value={String(soldMonth)} onPress={openList('sold_month')} />
+        <Tile label="For lease" value={String(forLease)} onPress={openList('for_lease')} />
+        <Tile label="Leased" value={String(leased)} onPress={openList('leased')} />
       </Tiles>
+      {toApprove > 0 || orphans > 0 ? (
+        <Pressable onPress={() => router.navigate('/realestate/listings' as never)} accessibilityRole="button" style={({ pressed }) => [s.card, pressed && s.pressed]}>
+          <Text style={s.title}>
+            {[toApprove > 0 ? `${toApprove} listing${toApprove === 1 ? '' : 's'} to approve` : null, orphans > 0 ? `${orphans} need${orphans === 1 ? 's' : ''} an agent` : null].filter(Boolean).join(' · ')}
+          </Text>
+          <Text style={s.muted}>Open Listings to approve agents’ new listings and reassign listings without an agent.</Text>
+        </Pressable>
+      ) : null}
       {payable.length > 0 ? (
-        <Pressable onPress={() => router.navigate('/realestate/agents' as never)} accessibilityRole="button" style={({ pressed }) => [s.card, pressed && s.pressed]}>
+        <Pressable onPress={() => router.navigate('/realestate/payroll-super' as never)} accessibilityRole="button" style={({ pressed }) => [s.card, pressed && s.pressed]}>
           <Text style={s.title}>
             {payable.length} commission{payable.length === 1 ? '' : 's'} payable ({formatMoney(payable.reduce((t, c) => t + c.agentAmount, 0), { cents: false })})
           </Text>
-          <Text style={s.muted}>Settled sales: approve them for this pay run on the Payroll or Agents page.</Text>
+          <Text style={s.muted}>Settled sales: approve them for this pay run on the Payroll page.</Text>
         </Pressable>
       ) : null}
-      <InsightsCard items={insights} />
+      <AttentionCard fallback={insights} />
       <View style={styles.quick}>
         <QuickAction icon={ReIcons.plus} label="New listing" onPress={() => router.push({ pathname: '/realestate/listing/[id]', params: { id: 'new' } } as never)} />
         <QuickAction icon={ReIcons.person} label="Agents" onPress={() => router.navigate('/realestate/agents' as never)} />
         <QuickAction icon={ReIcons.key} label="Rentals" onPress={() => router.navigate('/realestate/rentals' as never)} />
-        <QuickAction icon={ReIcons.money} label="Payroll" onPress={() => router.navigate('/realestate/payroll' as never)} />
+        <QuickAction icon={ReIcons.money} label="Payroll" onPress={() => router.navigate('/realestate/payroll-super' as never)} />
       </View>
       {toCall.length > 0 && (
         <Pressable onPress={() => router.navigate('/realestate/leads' as never)} accessibilityRole="button" style={({ pressed }) => [s.card, pressed && s.pressed]}>

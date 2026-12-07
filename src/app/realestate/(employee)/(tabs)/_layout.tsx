@@ -7,12 +7,17 @@ import { useCurrentEmployee } from '@/data/current-employee';
 import { isContractor } from '@/data/employees';
 import { useIsDesktop } from '@/hooks/use-desktop';
 import { useRealEstateSync } from '@/systems/realestate/data/realestate';
+import { useMyRecord } from '@/systems/realestate/screens/listing-edit-screen';
 
 function TabIcon({ name, color, size }: { name: SymbolViewProps['name']; color: ColorValue; size: number }) {
   return <SymbolView name={name} tintColor={color} size={size} />;
 }
 
 // NexGain Real Estate staff (the agent app): the same bottom-tab layout and
+// colours as the other systems. Agents (Group A) and staff (Group B) differ:
+//   Agents: Home, Listings, Schedule (appointments), Payslips, Profile
+//   Staff:  Home, My Schedule (shifts from the owner), Payslips, Profile
+// (earlier note)
 // colours as the other systems' staff side, with real estate tabs:
 //   Home, Listings, Schedule, Payslips, Profile
 //   ABN contractors: Invoices and Paid (their paid invoices) instead of Payslips.
@@ -23,6 +28,9 @@ export default function RealEstateEmployeeTabsLayout() {
   useRealEstateSync();
   const me = useCurrentEmployee();
   const contractor = isContractor(me);
+  // Staff (Group B: salary only, casual, trainee) get My Schedule (shifts) where agents have
+  // Listings and their appointment Schedule. Changes straight away if the owner changes their pay type.
+  const staff = useMyRecord()?.workerGroup === 'staff';
   // On a computer the side menu (EmployeeDesktopShell) replaces the tab bar.
   const desktop = useIsDesktop();
   const hidden = { href: null } as const;
@@ -36,8 +44,9 @@ export default function RealEstateEmployeeTabsLayout() {
         tabBarStyle: desktop ? { display: 'none' } : { backgroundColor: C.card, borderTopColor: C.border },
       }}>
       <Tabs.Screen name="home" options={{ title: 'Home', tabBarIcon: (p) => <TabIcon name={{ ios: 'house.fill', android: 'home', web: 'home' }} {...p} /> }} />
-      <Tabs.Screen name="my-listings" options={{ title: 'Listings', tabBarIcon: (p) => <TabIcon name={{ ios: 'building.2.fill', android: 'apartment', web: 'apartment' }} {...p} /> }} />
-      <Tabs.Screen name="my-schedule" options={{ title: 'Schedule', tabBarIcon: (p) => <TabIcon name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} {...p} /> }} />
+      <Tabs.Screen name="my-shifts" options={{ title: 'My Schedule', href: staff ? undefined : null, tabBarIcon: (p) => <TabIcon name={{ ios: 'calendar.badge.clock', android: 'event_available', web: 'event_available' }} {...p} /> }} />
+      <Tabs.Screen name="my-listings" options={{ title: 'Listings', href: staff ? null : undefined, tabBarIcon: (p) => <TabIcon name={{ ios: 'building.2.fill', android: 'apartment', web: 'apartment' }} {...p} /> }} />
+      <Tabs.Screen name="my-schedule" options={{ title: 'Schedule', href: staff ? null : undefined, tabBarIcon: (p) => <TabIcon name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} {...p} /> }} />
       <Tabs.Screen
         name="payslips"
         options={{ title: 'Payslips', href: contractor ? null : undefined, tabBarIcon: (p) => <TabIcon name={{ ios: 'doc.text.fill', android: 'receipt_long', web: 'receipt_long' }} {...p} /> }}

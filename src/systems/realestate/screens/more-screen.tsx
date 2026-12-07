@@ -46,6 +46,7 @@ export function RealEstateMoreScreen() {
           {agency ? <ActionRow icon={icon('person.crop.circle.badge.plus', 'person_add')} label="Leads" onPress={go('/realestate/leads')} showDivider /> : null}
           {agency ? <ActionRow icon={icon('key.fill', 'key')} label="Rentals" onPress={go('/realestate/rentals')} showDivider /> : null}
           {agency ? <ActionRow icon={icon('chart.pie.fill', 'account_balance_wallet')} label="Money" onPress={go('/realestate/money')} showDivider /> : null}
+          <ActionRow icon={icon('lightbulb.fill', 'lightbulb')} label="AI Insights" onPress={go('/realestate/insights')} showDivider />
           <ActionRow icon={OwnerIcons.card} label="Transactions" onPress={go('/transactions')} showDivider />
           {usesGst ? <ActionRow icon={OwnerIcons.receipt} label="GST" onPress={go('/gst')} showDivider /> : null}
         </View>
@@ -53,7 +54,7 @@ export function RealEstateMoreScreen() {
       {agency ? (
         <Card>
           <View>
-            <ActionRow icon={OwnerIcons.money} label="Payroll" onPress={go('/realestate/payroll')} />
+            <ActionRow icon={OwnerIcons.money} label="Payroll & Super" onPress={go('/realestate/payroll-super')} />
             <ActionRow icon={icon('person.2.fill', 'group')} label="Employees" onPress={go('/employees')} showDivider />
             <ActionRow
               icon={icon('person.text.rectangle.fill', 'badge')}

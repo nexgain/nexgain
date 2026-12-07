@@ -66,6 +66,9 @@ export const STAGE_HELP: Record<Stage, string> = {
 /** Listed, under offer or under contract: still being worked on. */
 export const ACTIVE: Stage[] = ['listed', 'under_offer', 'settling'];
 
+export type ApprovalStatus = 'pending' | 'changes_needed' | 'approved';
+export const APPROVAL_LABEL: Record<ApprovalStatus, string> = { pending: 'Pending approval', changes_needed: 'Changes needed', approved: 'Active' };
+
 /** A photo on a listing: its storage path and a short-lived link to show it. */
 export type ListingPhoto = { path: string; uri: string | null };
 
@@ -97,6 +100,12 @@ export type Listing = {
   /** A second (selling) agent sharing the sale, and their % of the agents' commission. */
   secondAgentId: string | null;
   secondAgentShare: number;
+  /** approved = live ("Active"); pending = waiting for the owner; changes_needed = sent back with a reason. */
+  approvalStatus: ApprovalStatus;
+  rejectionReason: string;
+  submittedAt: string | null;
+  /** e.g. "Reassigned from Sam to Jess by the owner", oldest first. */
+  history: { at: string; text: string }[];
   vendorName: string;
   vendorPhone: string;
   vendorEmail: string;
@@ -187,20 +196,64 @@ export type Rental = {
  *   commission commission-only EMPLOYEE (Real Estate Industry Award): payroll, super, leave
  *   contractor commission-only ABN contractor: invoices, no payroll, super or leave
  */
-export type PayType = 'retainer' | 'wage' | 'commission' | 'contractor';
-export const PAY_TYPES: PayType[] = ['retainer', 'wage', 'commission', 'contractor'];
+/**
+ * How someone works with the agency (chosen at sign-up; the owner can change it).
+ *   GROUP A, AGENTS (list and sell their own properties):
+ *     commission         commission only (an employee: payroll, super, leave on commission)
+ *     retainer           retainer (base wage) + commission
+ *     salary_commission  salary + commission / bonus
+ *     contractor         independent contractor (own ABN): invoices, no payroll or super
+ *   GROUP B, STAFF (work for the agency; no listings; shifts instead):
+ *     wage               salary only (full-time / part-time)
+ *     casual             casual (hourly)
+ *     trainee            trainee / junior / learning
+ * The rest of the app only checks the group (workerGroupOf), as the database does.
+ */
+export type PayType = 'commission' | 'retainer' | 'salary_commission' | 'contractor' | 'wage' | 'casual' | 'trainee';
+export type WorkerGroup = 'agent' | 'staff';
+export const AGENT_PAY_TYPES: PayType[] = ['commission', 'retainer', 'salary_commission', 'contractor'];
+export const STAFF_PAY_TYPES: PayType[] = ['wage', 'casual', 'trainee'];
+export const PAY_TYPES: PayType[] = [...AGENT_PAY_TYPES, ...STAFF_PAY_TYPES];
+export const workerGroupOf = (p: PayType): WorkerGroup => (AGENT_PAY_TYPES.includes(p) ? 'agent' : 'staff');
 export const PAY_TYPE_LABEL: Record<PayType, string> = {
-  retainer: 'Salary / wage + commission',
-  wage: 'Salary / wage only',
-  commission: 'Commission-only employee',
-  contractor: 'Commission-only contractor (ABN)',
+  commission: 'Commission only',
+  retainer: 'Retainer + commission',
+  salary_commission: 'Salary + commission / bonus',
+  contractor: 'Independent contractor (own ABN)',
+  wage: 'Salary only (full-time or part-time)',
+  casual: 'Casual (hourly)',
+  trainee: 'Trainee / junior / learning',
 };
+/** The short description under each option (sign-up and the owner's agent page). */
 export const PAY_TYPE_HELP: Record<PayType, string> = {
-  retainer: 'On payroll: a weekly base plus commission when it’s due. Super on both.',
-  wage: 'On payroll, like the other systems: hourly, part-time, casual or salary, with clock in/out, overtime and leave.',
-  commission: 'Still an employee, so on payroll: paid commission when it’s payable, with super and leave. Allowed under the Real Estate Industry Award.',
-  contractor: 'Works under their own ABN: not on payroll, no super or leave. They invoice the agency.',
+  commission: 'You earn a share of the commission on every sale. No base wage.',
+  retainer: 'You get a base wage (retainer) plus commission on your sales.',
+  salary_commission: 'You get a regular salary plus commission or bonuses for sales.',
+  contractor: 'You run your own business under the agency’s brand and pay a desk fee or commission split.',
+  wage: 'You get a regular wage for set hours, e.g. sales associate, assistant agent, admin or property management support.',
+  casual: 'You’re paid by the hour for shifts you’re given.',
+  trainee: 'You’re new and learning on the job.',
 };
+/** How it's paid, for the owner (payroll and super). */
+export const PAY_TYPE_PAYROLL: Record<PayType, string> = {
+  commission: 'Payroll: commission when it’s payable, with super and leave (Real Estate Industry Award).',
+  retainer: 'Payroll: a weekly retainer plus commission when it’s due. Super on both.',
+  salary_commission: 'Payroll: their salary each pay plus commission or bonuses when due. Super on both.',
+  contractor: 'Not on payroll: no super or leave. They invoice the agency.',
+  wage: 'Payroll, like the other systems: their wage for set hours, leave and overtime.',
+  casual: 'Payroll: paid by the hour for the shifts they work (clock in / out, casual loading in their rate).',
+  trainee: 'Payroll: their wage, like other staff, while they learn.',
+};
+/** Commission only needs 21+, 12+ months' sales experience and a licence number (also checked by the database). */
+export function commissionOnlyProblem(p: { dateOfBirth: Date | null; experienceMonths: number | null; licenceNumber: string }, today = new Date()) {
+  if (p.dateOfBirth) {
+    const age21 = new Date(p.dateOfBirth.getFullYear() + 21, p.dateOfBirth.getMonth(), p.dateOfBirth.getDate());
+    if (age21 > today) return 'Commission only is for agents aged 21 or over. Choose Retainer + commission instead.';
+  }
+  if ((p.experienceMonths ?? 0) < 12) return 'Commission only needs at least 12 months of real estate sales experience. Choose Retainer + commission instead.';
+  if (!p.licenceNumber.trim()) return 'Commission only needs your licence or registration number. Choose Retainer + commission instead.';
+  return null;
+}
 export const AGENT_ROLES = ['Sales Agent', 'Property Manager', 'Sales Associate / Assistant', 'Admin'] as const;
 /** A higher split once the agent's agency fees this financial year pass "from". */
 export type SplitTier = { from: number; percent: number };
@@ -215,6 +268,12 @@ export type Agent = {
   payType: PayType;
   splitPercent: number;
   retainerWeekly: number;
+  /** Agents (Group A) list and sell; staff (Group B) have shifts. Worked out from the pay type. */
+  workerGroup: WorkerGroup;
+  licenceNumber: string;
+  experienceMonths: number | null;
+  /** Salary + commission: their yearly base salary. */
+  baseSalaryAnnual: number;
   /** Retainer agents: commission on top of the retainer, or the retainer offset against it (a draw). */
   retainerMode: 'on_top' | 'draw';
   tiers: SplitTier[];
@@ -291,6 +350,10 @@ const listingFrom = (r: Row): Listing => ({
   feeFlat: n(r.fee_flat),
   secondAgentId: sn(r.second_agent_id),
   secondAgentShare: n(r.second_agent_share) ?? 50,
+  approvalStatus: r.approval_status === 'pending' || r.approval_status === 'changes_needed' ? r.approval_status : 'approved',
+  rejectionReason: s(r.rejection_reason),
+  submittedAt: sn(r.submitted_at),
+  history: (Array.isArray(r.history) ? (r.history as Row[]) : []).map((h) => ({ at: s(h.at), text: s(h.text) })),
   vendorName: s(r.vendor_name),
   vendorPhone: s(r.vendor_phone),
   vendorEmail: s(r.vendor_email),
@@ -365,6 +428,10 @@ const agentFrom = (r: Row): Agent => ({
   payType: (s(r.pay_type) || 'commission') as PayType,
   splitPercent: n(r.split_percent) ?? 0,
   retainerWeekly: n(r.retainer_weekly) ?? 0,
+  workerGroup: r.worker_group === 'staff' || r.worker_group === 'agent' ? r.worker_group : workerGroupOf((s(r.pay_type) || 'commission') as PayType),
+  licenceNumber: s(r.licence_number),
+  experienceMonths: n(r.experience_months),
+  baseSalaryAnnual: n(r.base_salary_annual) ?? 0,
   retainerMode: r.retainer_mode === 'draw' ? 'draw' : 'on_top',
   tiers: (Array.isArray(r.tiers) ? (r.tiers as Row[]) : [])
     .map((x) => ({ from: Number(x.from), percent: Number(x.percent) }))
@@ -496,6 +563,8 @@ const friendly = (m: string, what: string) =>
     ? 'Real estate isn’t switched on yet (the database update hasn’t been run).'
     : /sale price/i.test(m)
       ? 'Enter the sale price to mark it as sold.'
+      : /commission only|only agents can|only be given to agents|waiting for the owner|licence or registration/i.test(m)
+        ? m.replace(/^.*?ERROR:\s*/i, '')
       : /already being paid/i.test(m)
         ? m.replace(/^.*?ERROR:\s*/i, '')
         : /network|fetch/i.test(m)
@@ -534,7 +603,7 @@ export async function saveSignupReSettings(id: string, settings: ReSettings): Pr
   return error ? friendly(error.message, 'settings') : null;
 }
 
-export type ListingDraft = Omit<Listing, 'id' | 'feeAmount' | 'gstAmount' | 'settledAt' | 'createdAt'> & { id: string | null };
+export type ListingDraft = Omit<Listing, 'id' | 'feeAmount' | 'gstAmount' | 'settledAt' | 'createdAt' | 'approvalStatus' | 'rejectionReason' | 'submittedAt' | 'history'> & { id: string | null };
 
 export async function saveListing(d: ListingDraft): Promise<{ listing: Listing | null; error: string | null }> {
   const id = businessId();
@@ -717,7 +786,7 @@ export async function deleteRental(rentalId: string): Promise<string | null> {
   return null;
 }
 
-export type AgentDraft = Omit<Agent, 'id'> & { id: string | null };
+export type AgentDraft = Omit<Agent, 'id' | 'workerGroup'> & { id: string | null };
 
 export async function saveAgent(d: AgentDraft): Promise<{ agent: Agent | null; error: string | null }> {
   const id = businessId();
@@ -733,6 +802,9 @@ export async function saveAgent(d: AgentDraft): Promise<{ agent: Agent | null; e
     split_percent: d.splitPercent,
     retainer_weekly: d.payType === 'retainer' ? d.retainerWeekly : 0,
     retainer_mode: d.retainerMode,
+    licence_number: d.licenceNumber.trim(),
+    experience_months: d.experienceMonths,
+    base_salary_annual: d.payType === 'salary_commission' ? d.baseSalaryAnnual : 0,
     tiers: d.tiers,
     lease_bonus: d.leaseBonus,
     management_bonus: d.managementBonus,
@@ -816,8 +888,19 @@ export async function removeListingPhoto(path: string) {
 // ---------------------------------------------------------------------------
 
 /** Agent sign-up: their role and how they're paid (the owner checks and confirms it). */
-export async function registerAsAgent(role: string, payType: PayType): Promise<string | null> {
-  const { error } = await supabase.rpc('re_register_me', { p_role: role, p_pay_type: payType });
+export async function registerAsAgent(
+  role: string,
+  payType: PayType,
+  extra: { licence: string; experienceMonths: number | null; splitPercent: number | null; basePay: number | null } = { licence: '', experienceMonths: null, splitPercent: null, basePay: null },
+): Promise<string | null> {
+  const { error } = await supabase.rpc('re_register_me', {
+    p_role: role,
+    p_pay_type: payType,
+    p_licence: extra.licence.trim(),
+    p_experience_months: extra.experienceMonths,
+    p_split: extra.splitPercent,
+    p_base: extra.basePay,
+  });
   if (!error) return null;
   console.warn('Agent setup was not saved at sign-up:', error.message);
   return 'your role and pay type (ask your agency to set them on the Agents page)';
@@ -830,4 +913,37 @@ export async function markMyCommissionInvoiced(ids: string[]): Promise<string | 
   if (error) return friendly(error.message, 'commission');
   realEstateStore.set((st) => ({ ...st, commissions: st.commissions.map((c) => (ids.includes(c.id) && c.status === 'ready' ? { ...c, status: 'invoiced' } : c)) }));
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Listing approval and reassigning (owner only; the database checks it too)
+// ---------------------------------------------------------------------------
+
+async function updateListing(listingId: string, cols: Record<string, unknown>, what: string): Promise<string | null> {
+  const { data, error } = await supabase.from('re_listings').update(cols).eq('id', listingId).select('*').single();
+  if (error) return friendly(error.message, what);
+  const saved = listingFrom(data as Row);
+  realEstateStore.set((st) => ({
+    ...st,
+    listings: st.listings.map((l) => (l.id === saved.id ? { ...saved, photos: l.photos } : l)),
+  }));
+  return null;
+}
+
+/** Owner: approve an agent's listing (it goes live, "Active"). */
+export const approveListing = (listingId: string) => updateListing(listingId, { approval_status: 'approved', rejection_reason: '' }, 'listing');
+
+/** Owner: send a listing back to the agent with a reason ("Changes needed"). */
+export function sendBackListing(listingId: string, reason: string) {
+  if (!reason.trim()) return Promise.resolve('Type the reason so the agent knows what to fix.');
+  return updateListing(listingId, { approval_status: 'changes_needed', rejection_reason: reason.trim().slice(0, 1000) }, 'listing');
+}
+
+/** Owner: give a listing to another agent (Group A only), or take it off its agent (null). Kept in its history. */
+export const reassignListing = (listingId: string, agentId: string | null) => updateListing(listingId, { agent_id: agentId }, 'listing');
+
+/** Listings that need a new agent: current ones with no agent, or whose agent left / moved to staff. */
+export function needsAgent(listings: Listing[], agents: Agent[]) {
+  const ok = new Set(agents.filter((a) => a.active && a.workerGroup === 'agent').map((a) => a.id));
+  return listings.filter((l) => !['settled', 'leased', 'withdrawn'].includes(l.stage) && (!l.agentId || !ok.has(l.agentId)));
 }

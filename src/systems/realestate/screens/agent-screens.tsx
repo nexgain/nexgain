@@ -39,8 +39,12 @@ import {
   EVENT_KIND_LABEL,
   PAY_TYPE_HELP,
   PAY_TYPE_LABEL,
-  PAY_TYPES,
+  AGENT_PAY_TYPES,
+  commissionOnlyProblem,
+  PAY_TYPE_PAYROLL,
   saveAgent,
+  STAFF_PAY_TYPES,
+  workerGroupOf,
   useRealEstate,
   type Agent,
   type AgentDraft,
@@ -50,7 +54,7 @@ import {
 
 /** An agent's deal in a few words, e.g. "Commission-only employee · 40%". */
 export function dealText(a: Agent) {
-  const split = a.payType === 'wage' ? '' : ` · ${a.splitPercent}%${a.tiers.length ? '+' : ''}`;
+  const split = a.workerGroup === 'staff' ? '' : ` · ${a.splitPercent}% split${a.tiers.length ? '+' : ''}`;
   return a.payType === 'retainer'
     ? `${formatMoney(a.retainerWeekly, { cents: false })}/wk + commission${a.retainerMode === 'draw' ? ' (draw)' : ''}${split}`
     : `${PAY_TYPE_LABEL[a.payType]}${split}`;
@@ -279,6 +283,9 @@ function AgentForm({ existing }: { existing: Agent | null }) {
           coExperienceOk: false,
           coAgreementOk: false,
           coAgreementPath: null,
+          licenceNumber: '',
+          experienceMonths: null,
+          baseSalaryAnnual: 0,
           needsReview: false,
           active: true,
         },
@@ -288,6 +295,8 @@ function AgentForm({ existing }: { existing: Agent | null }) {
     retainer: d.retainerWeekly ? String(d.retainerWeekly) : '',
     leaseBonus: d.leaseBonus ? String(d.leaseBonus) : '',
     managementBonus: d.managementBonus ? String(d.managementBonus) : '',
+    experience: d.experienceMonths != null ? String(d.experienceMonths) : '',
+    salary: d.baseSalaryAnnual ? String(d.baseSalaryAnnual) : '',
   });
   const [tiers, setTiers] = useState(d.tiers.map((t) => ({ from: String(t.from), percent: String(t.percent) })));
   const [busy, setBusy] = useState(false);
@@ -303,7 +312,9 @@ function AgentForm({ existing }: { existing: Agent | null }) {
     const e = employees.find((x) => x.id === eid);
     return e ? `${e.firstName} ${e.lastName}`.trim() : 'Staff member';
   };
-  const commissionPaid = d.payType !== 'wage';
+  // Agents (Group A) have a commission split; staff (Group B) don't.
+  const commissionPaid = workerGroupOf(d.payType) === 'agent';
+  const wasAgent = existing ? existing.workerGroup === 'agent' : null;
 
   async function uploadAgreement() {
     setError(null);
@@ -328,6 +339,16 @@ function AgentForm({ existing }: { existing: Agent | null }) {
     if (commissionPaid && (!text.split.trim() || !Number.isFinite(sp) || sp < 0 || sp > 100)) return setError('The commission split is a % from 0 to 100.');
     const r = d.payType === 'retainer' ? money(text.retainer) : 0;
     if (d.payType === 'retainer' && (!Number.isFinite(r) || r <= 0)) return setError('Enter the weekly retainer (their base pay).');
+    const salary = d.payType === 'salary_commission' ? money(text.salary) : 0;
+    if (d.payType === 'salary_commission' && (!Number.isFinite(salary) || salary <= 0)) return setError('Enter their yearly base salary.');
+    const exp = text.experience.trim() === '' ? null : Number(text.experience);
+    if (exp !== null && (!Number.isInteger(exp) || exp < 0 || exp > 1200)) return setError('Check the months of sales experience (a whole number).');
+    if (commissionPaid && !d.licenceNumber.trim()) return setError('Enter their licence or registration number (agents need one).');
+    if (d.payType === 'commission') {
+      const linkedDob = employees.find((e) => e.id === d.employeeId)?.dateOfBirth ?? null;
+      const problem = commissionOnlyProblem({ dateOfBirth: linkedDob ? new Date(`${linkedDob}T00:00:00`) : null, experienceMonths: exp, licenceNumber: d.licenceNumber });
+      if (problem) return setError(problem.replace('Choose Retainer + commission instead.', 'Choose Retainer + commission for them instead.'));
+    }
     const lb = money(text.leaseBonus);
     const mb = money(text.managementBonus);
     if (!Number.isFinite(lb) || lb < 0 || !Number.isFinite(mb) || mb < 0) return setError('Check the bonus amounts.');
@@ -347,6 +368,8 @@ function AgentForm({ existing }: { existing: Agent | null }) {
       ...d,
       splitPercent: commissionPaid ? Math.round(sp * 100) / 100 : d.splitPercent,
       retainerWeekly: Math.round(r * 100) / 100,
+      baseSalaryAnnual: Math.round(salary * 100) / 100,
+      experienceMonths: exp,
       leaseBonus: Math.round(lb * 100) / 100,
       managementBonus: Math.round(mb * 100) / 100,
       tiers: cleanTiers.sort((a, b) => a.from - b.from),
@@ -381,15 +404,42 @@ function AgentForm({ existing }: { existing: Agent | null }) {
         </View>
       </Card>
 
-      <Card title="Pay type" icon={OwnerIcons.money}>
-        <View style={styles.options}>
-          {PAY_TYPES.map((p) => (
-            <Pressable key={p} onPress={() => set({ payType: p })} accessibilityRole="radio" accessibilityState={{ selected: d.payType === p }} style={[styles.option, d.payType === p && styles.optionOn]}>
-              <Text style={s.title}>{PAY_TYPE_LABEL[p]}</Text>
-              <Text style={s.small}>{PAY_TYPE_HELP[p]}</Text>
-            </Pressable>
-          ))}
+      <Card title="How they work with the agency" icon={OwnerIcons.money}>
+        {[
+          { title: 'Agents: list and sell their own properties', types: AGENT_PAY_TYPES },
+          { title: 'Staff: work for the agency, no listings (shifts instead)', types: STAFF_PAY_TYPES },
+        ].map((g) => (
+          <View key={g.title} style={styles.options}>
+            <Text style={styles.label}>{g.title}</Text>
+            {g.types.map((p) => (
+              <Pressable key={p} onPress={() => set({ payType: p })} accessibilityRole="radio" accessibilityState={{ selected: d.payType === p }} style={[styles.option, d.payType === p && styles.optionOn]}>
+                <Text style={s.title}>{PAY_TYPE_LABEL[p]}</Text>
+                <Text style={s.small}>{PAY_TYPE_PAYROLL[p]}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ))}
+        {wasAgent !== null && wasAgent !== commissionPaid ? (
+          <Text style={s.warn}>
+            {commissionPaid
+              ? 'Moving them to an agent: when you save they can add and manage listings in their app (instead of shifts).'
+              : 'Moving them to staff: when you save they can’t add listings any more and get My Schedule (shifts) instead. Their current listings stay with the agency and show as “Needs agent” for you to reassign.'}
+          </Text>
+        ) : null}
+        <View style={styles.pair}>
+          <FormField label={commissionPaid ? 'Licence / registration no.' : 'Licence no. (optional)'} style={s.flex}>
+            <TextField value={d.licenceNumber} onChangeText={(v) => set({ licenceNumber: v })} autoCapitalize="characters" accessibilityLabel="Licence or registration number" />
+          </FormField>
+          <FormField label="Months of sales experience" style={s.flex}>
+            <TextField value={text.experience} onChangeText={(v) => setT('experience', v.replace(/D/g, ''))} keyboardType="number-pad" accessibilityLabel="Months of sales experience" />
+          </FormField>
         </View>
+        {d.payType === 'salary_commission' ? (
+          <FormField label="Yearly base salary ($)">
+            <TextField value={text.salary} onChangeText={(v) => setT('salary', v)} keyboardType="decimal-pad" placeholder="e.g. 65000" accessibilityLabel="Yearly base salary" />
+          </FormField>
+        ) : null}
+        {!commissionPaid ? <Text style={s.small}>Staff are paid through payroll at the pay rate on their staff record (More › Employees).</Text> : null}
         {d.payType === 'retainer' ? (
           <>
             <FormField label="Weekly base / retainer ($)">

@@ -19,6 +19,8 @@ import { HOSPITALITY_CHECKS, hospitalityInsights } from '../_shared/ai/hospitali
 import { loadHospitalityData } from '../_shared/ai/hospitality-data.ts';
 import { LEISURE_CHECKS, leisureInsights } from '../_shared/ai/leisure.ts';
 import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
+import { realEstateHealthCheck } from '../_shared/ai/realestate.ts';
+import { loadRealEstateData } from '../_shared/ai/realestate-data.ts';
 import { runHealthCheck } from '../_shared/ai/insights.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { retailInsights } from '../_shared/ai/retail-insights.ts';
@@ -78,9 +80,13 @@ async function checkBusiness(db: SupabaseClient, businessId: string, ownerId: st
   const { data: system } = await db.from('businesses').select('system_type').eq('id', businessId).maybeSingle();
   const hospitality = system?.system_type === 'hospitality';
   const leisure = system?.system_type === 'leisure';
-  const serviceChecks = runHealthCheck(snapshot).filter(
-    (i) => (!hospitality || HOSPITALITY_CHECKS.has(i.check)) && (!leisure || LEISURE_CHECKS.has(i.check)),
-  );
+  // NexGain Real Estate: the general checks that fit an agent or agency, plus its own
+  // (leads, slow listings, fees, settlements, contracts, arrears, commission, spending).
+  const realEstateData = system?.system_type === 'realestate' ? await loadRealEstateData(db, businessId) : null;
+  const allChecks = runHealthCheck(snapshot);
+  const serviceChecks = realEstateData
+    ? realEstateHealthCheck(allChecks, realEstateData, new Date(), snapshot)
+    : allChecks.filter((i) => (!hospitality || HOSPITALITY_CHECKS.has(i.check)) && (!leisure || LEISURE_CHECKS.has(i.check)));
   // Leisure venues: quiet days with high wages, best / worst sales types, spend per guest, holidays coming up.
   const leisureData = leisure ? await loadLeisureData(db, businessId, snapshot) : null;
   // Cafes and restaurants: supplier price rises, spending vs sales, best / slow sellers, margin and wages.

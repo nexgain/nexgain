@@ -21,7 +21,7 @@ import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
 
 import { PAY_TYPE_HELP, PAY_TYPE_LABEL, useRealEstate } from '../data/realestate';
-import { agentMissingText, useMyAgent } from './listing-edit-screen';
+import { agentMissingText, useMyRecord } from './listing-edit-screen';
 import { EmployeeLegalCard } from '@/components/legal/legal-link';
 
 const STATES = ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT'] as const;
@@ -32,7 +32,7 @@ const LICENCE = { ios: 'checkmark.seal.fill', android: 'verified', web: 'verifie
 
 export function AgentProfileScreen() {
   const me = useCurrentEmployee();
-  const agent = useMyAgent();
+  const agent = useMyRecord();
   const re = useRealEstate();
   const qualifications = useQualifications(me?.id);
   const [state, setState] = useState<(typeof STATES)[number]>('NSW');
@@ -96,8 +96,9 @@ export function AgentProfileScreen() {
           <>
             <Line label="Role" value={agent.role} />
             <Line label="Pay type" value={PAY_TYPE_LABEL[agent.payType]} />
+            {agent.payType === 'salary_commission' ? <Line label="Base salary" value={`${formatMoney(agent.baseSalaryAnnual)} per year`} /> : null}
             {agent.payType === 'retainer' ? <Line label="Retainer" value={`${formatMoney(agent.retainerWeekly)} per week${agent.retainerMode === 'draw' ? ' (a draw against commission)' : ''}`} /> : null}
-            {agent.payType !== 'wage' ? <Line label="Commission split" value={`${agent.splitPercent}% of the agency fee`} /> : null}
+            {agent.workerGroup === 'agent' ? <Line label="Commission split" value={`${agent.splitPercent}% of the agency fee`} /> : null}
             {agent.tiers.map((t) => (
               <Line key={t.from} label="Tier" value={`${t.percent}% after ${formatMoney(t.from, { cents: false })} in fees this year`} />
             ))}

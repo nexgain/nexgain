@@ -51,16 +51,17 @@ export function RealEstateDesktopShell({ children }: { children: ReactNode }) {
           match: ['/money', '/expenses', '/transactions', '/transaction/', '/spending', '/receipt/', '/unmatched-receipts'],
         },
         { label: 'AI', icon: { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }, href: '/realestate/ai' as Href, match: ['/ai'] },
+        { label: 'AI Insights', icon: { ios: 'lightbulb.fill', android: 'lightbulb', web: 'lightbulb' }, href: '/realestate/insights' as Href, match: ['/insights'] },
       ],
     },
     {
       title: 'Team',
       items: [
         {
-          label: 'Payroll',
+          label: 'Payroll & Super',
           icon: { ios: 'dollarsign.circle.fill', android: 'payments', web: 'payments' },
-          href: '/realestate/payroll' as Href,
-          match: ['/payroll', '/payroll-bank'],
+          href: '/realestate/payroll-super' as Href,
+          match: ['/payroll-super', '/payroll', '/payroll-bank'],
           hidden: !agency,
         },
         {
