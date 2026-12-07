@@ -15,7 +15,7 @@
 --     "Your bank payment is being processed").
 -- booking_customer_view and booking_deposit_expired are the latest versions
 -- (20261202000000_stripe_deposits.sql) with this added. Neither is replaced by a
--- later file. booking_deposit_paid is NOT here (see 20261221000000).
+-- later file. booking_deposit_paid is NOT here (see 20261225000000).
 -- Needs 20261215000000_clients_followups.sql first. Safe to run again.
 
 alter table public.bookings add column if not exists deposit_processing boolean not null default false;
@@ -85,7 +85,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- booking_deposit_paid (which also clears deposit_processing) is in
--- 20261221000000_deposit_paid_chair_renters.sql: it must keep the chair renter
+-- 20261225000000_deposit_paid_chair_renters.sql: it must keep the chair renter
 -- account check from 20261217000000_booking_pay_arrangements.sql.
 
 create or replace function public.booking_deposit_expired(p_booking uuid, p_session text)
