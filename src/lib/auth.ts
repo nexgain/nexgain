@@ -3,6 +3,7 @@
 import * as Linking from 'expo-linking';
 
 import { functionError } from '@/data/connected-accounts';
+import { unregisterPush } from '@/lib/push';
 import { endSession, startSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -84,6 +85,8 @@ export async function deleteMyAccount(): Promise<string | null> {
 }
 
 export async function logOut() {
+  // This phone stops getting the person's message notifications.
+  await unregisterPush().catch(() => {});
   await supabase.auth.signOut();
   endSession();
 }

@@ -121,6 +121,7 @@
         "npm:expo-image@~58.0.18",
         "npm:expo-linking@~58.0.15",
         "npm:expo-mail-composer@~58.0.3",
+        "npm:expo-notifications@~58.1.11",
         "npm:expo-print@~58.0.8",
         "npm:expo-router@~58.0.29",
         "npm:expo-sharing@~58.0.21",

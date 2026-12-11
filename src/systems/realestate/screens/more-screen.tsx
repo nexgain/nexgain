@@ -21,6 +21,9 @@ import { router } from '@/lib/nav';
 
 import { useIsAgency } from '../data/realestate';
 import { OwnerLegalCard } from '@/components/legal/legal-link';
+import { router as expoRouter } from 'expo-router';
+import { useUnreadMessages } from '@/data/messages';
+import { myMessagesHref } from '@/lib/messages-nav';
 
 const icon = (ios: string, material: string) => ({ ios, android: material, web: material }) as never;
 
@@ -28,6 +31,7 @@ export function RealEstateMoreScreen() {
   const agency = useIsAgency();
   const business = useBusiness();
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
+  const unreadMessages = useUnreadMessages();
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
   const contractorAlerts = useContractorAlerts();
   const usesGst = businessUsesGst(business);
@@ -41,6 +45,7 @@ export function RealEstateMoreScreen() {
       <Card>
         <View>
           <ActionRow icon={icon('bell.fill', 'notifications')} label={unread > 0 ? `Notifications (${unread} new)` : 'Notifications'} onPress={() => router.navigate({ pathname: '/alerts', params: { from: 'menu' } } as Href)} />
+          <ActionRow icon={icon('envelope.fill', 'mail')} label={unreadMessages > 0 ? `Messages (${unreadMessages} unread)` : 'Messages'} onPress={() => expoRouter.push(myMessagesHref())} showDivider />
           {/* Agency owners have no schedule: each agent has their own (read-only on their profile). */}
           {!agency ? <ActionRow icon={icon('calendar', 'calendar_month')} label="Schedule" onPress={go('/realestate/schedule')} showDivider /> : null}
           {agency ? <ActionRow icon={icon('person.crop.circle.badge.plus', 'person_add')} label="Leads" onPress={go('/realestate/leads')} showDivider /> : null}

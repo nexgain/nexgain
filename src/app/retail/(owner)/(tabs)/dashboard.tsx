@@ -40,6 +40,7 @@ import {
   type LowStockAlert,
 } from '@/systems/retail/data/stock';
 import { StpBanner } from '@/modules/stp';
+import { InboxButton } from '@/components/messages/parts';
 
 /** How many low stock alerts show on Home (the rest: See all). */
 const ALERTS_SHOWN = 5;
@@ -119,6 +120,8 @@ export default function RetailHomeScreen() {
           <Text style={retailStyles.greeting}>{firstName ? `${greetingFor(now)}, ${firstName}` : greetingFor(now)} 👋</Text>
           <Text style={styles.business}>{business?.businessName || 'Your shop'}</Text>
         </View>
+        {/* Messages: the red badge shows unread messages and replies. */}
+        <InboxButton />
         <Pressable
           onPress={() => router.navigate({ pathname: '/retail/alerts', params: { from: 'dashboard' } } as Href)}
           accessibilityRole="button"

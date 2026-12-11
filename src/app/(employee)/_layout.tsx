@@ -39,6 +39,10 @@ export default function EmployeeLayout() {
             headerBackButtonDisplayMode: 'minimal',
           }}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          {/* Inbox (Messages): each page draws its own header. */}
+          <Stack.Screen name="inbox/index" options={{ headerShown: false }} />
+          <Stack.Screen name="inbox/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="inbox/new" options={{ headerShown: false }} />
           <Stack.Screen name="job-details" options={{ title: 'Shift details' }} />
           <Stack.Screen name="account/[section]" options={{ title: '' }} />
           <Stack.Screen name="availability" options={{ title: 'My Availability', ...menuPage }} />

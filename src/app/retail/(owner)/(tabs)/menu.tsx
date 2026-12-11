@@ -14,10 +14,13 @@ import { useIsDesktop } from '@/hooks/use-desktop';
 import { logOut } from '@/lib/auth';
 import { DeleteAccountButton } from '@/components/account/delete-account';
 import { OwnerLegalCard } from '@/components/legal/legal-link';
+import { useUnreadMessages } from '@/data/messages';
+import { myMessagesHref } from '@/lib/messages-nav';
 
 // Owner screens that don't fit in the tab bar.
 export default function OwnerMoreScreen() {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
+  const unreadMessages = useUnreadMessages();
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
   // Contractors whose licence or insurance has expired or expires within 30 days.
   const contractorAlerts = useContractorAlerts();
@@ -60,6 +63,12 @@ export default function OwnerMoreScreen() {
             icon={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
             label="Customers"
             onPress={() => router.navigate('/retail/customers' as Href)}
+            showDivider
+          />
+          <ActionRow
+            icon={{ ios: 'envelope.fill', android: 'mail', web: 'mail' }}
+            label={unreadMessages > 0 ? `Messages (${unreadMessages} unread)` : 'Messages'}
+            onPress={() => router.push(myMessagesHref())}
             showDivider
           />
           <ActionRow

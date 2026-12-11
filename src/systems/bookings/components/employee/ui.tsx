@@ -16,6 +16,7 @@ import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { cardShadow, EmployeeColors as C } from '@/constants/employee-theme';
 import { Radius, Spacing } from '@/constants/theme';
 import { useDesktopPageStyle } from '@/hooks/use-desktop';
+import { InboxButton } from '@/components/messages/parts';
 
 export type IconName = SymbolViewProps['name'];
 
@@ -43,6 +44,7 @@ export function EmployeeScreen({
   scrollRef,
   onScroll,
   stickyHeaderIndices,
+  inbox = true,
 }: {
   title?: string;
   headerRight?: ReactNode;
@@ -51,6 +53,8 @@ export function EmployeeScreen({
   onScroll?: React.ComponentProps<typeof ScrollView>['onScroll'];
   /** Indexes of children to pin while scrolling (the title row, when shown, is index 0). */
   stickyHeaderIndices?: number[];
+  /** The Messages envelope (with its unread badge) next to the title: on by default. */
+  inbox?: boolean;
 }) {
   // Computer layout: a centred column instead of edge to edge (phones unchanged).
   const desktopPage = useDesktopPageStyle('form');
@@ -65,7 +69,14 @@ export function EmployeeScreen({
         {title !== undefined && (
           <View style={styles.titleRow}>
             <Text style={styles.title}>{title}</Text>
-            {headerRight}
+            {inbox ? (
+              <View style={styles.titleButtons}>
+                {headerRight}
+                <InboxButton />
+              </View>
+            ) : (
+              headerRight
+            )}
           </View>
         )}
         {children}
@@ -168,6 +179,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.five,
     gap: Spacing.three,
   },
+  titleButtons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',

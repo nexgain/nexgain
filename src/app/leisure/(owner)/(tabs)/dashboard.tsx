@@ -18,6 +18,7 @@ import { datesText, upcomingHolidays, whenText } from '@/systems/leisure/data/ho
 import { changeText, dateKey, hourLabel, staffOnAt } from '@/systems/leisure/data/sales';
 import { useLeisureNumbers } from '@/systems/leisure/data/use-numbers';
 import { StpBanner } from '@/modules/stp';
+import { InboxButton } from '@/components/messages/parts';
 
 // The Entertainment & Leisure Home screen: today's income (vs the same day
 // last week), guests, this week's profit and wages as a % of income; quick
@@ -46,7 +47,11 @@ export default function LeisureHome() {
 
   return (
     <OwnerScreen>
-      <PageHeader title={business?.businessName || 'Home'} subtitle={now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} />
+      <PageHeader
+        title={business?.businessName || 'Home'}
+        subtitle={now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+        right={<InboxButton />}
+      />
 
       {/* Single Touch Payroll reminders (Australia only). */}
       <StpBanner />

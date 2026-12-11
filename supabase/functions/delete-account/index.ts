@@ -72,6 +72,8 @@ Deno.serve(async (req) => {
     });
   }
   const result = data as { role: string; folders: Folder[] };
+  // Owners: the team's message photos go with the business (Messages).
+  if (result.role === 'owner' && business) result.folders = [...(result.folders ?? []), { bucket: 'message-images', prefix: business.id as string }];
 
   // 4. Their files (the account itself is already deleted).
   for (const folder of result.folders ?? []) {

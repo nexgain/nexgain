@@ -57,7 +57,13 @@
       "expo-font",
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-notifications",
+        {
+          "color": "#0B0D12"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false,

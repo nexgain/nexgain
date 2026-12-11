@@ -20,6 +20,7 @@ import { useRealEstate } from '../data/realestate';
 import { earnedThisMonth } from './agents-screen';
 import { agentMissingText, useMyAgent } from './listing-edit-screen';
 import { STAGE_FILTERS, type StageFilter } from './listings-screen';
+import { InboxButton } from '@/components/messages/parts';
 
 export function MyListingsScreen() {
   const re = useRealEstate();
@@ -48,9 +49,12 @@ export function MyListingsScreen() {
         title="My listings"
         subtitle={`${me.name} · ${me.splitPercent}% of each agency fee`}
         right={
-          <Pressable onPress={() => router.push({ pathname: '/realestate/my-listing/[id]', params: { id: 'new' } } as never)} accessibilityRole="button" style={({ pressed }) => [s.addButton, pressed && s.pressed]}>
-            <Text style={s.addText}>+ Add listing</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable onPress={() => router.push({ pathname: '/realestate/my-listing/[id]', params: { id: 'new' } } as never)} accessibilityRole="button" style={({ pressed }) => [s.addButton, pressed && s.pressed]}>
+              <Text style={s.addText}>+ Add listing</Text>
+            </Pressable>
+            <InboxButton />
+          </View>
         }
       />
       <Tiles columns={3}>

@@ -22,6 +22,7 @@ import { useRealEstateInsightsRefresh } from '../data/insights-refresh';
 import { agencyShareIn, dayKey, eventsOn, feesIn, homeInsights, isActive, leadsToCall, monthRange, rentStatus } from '../data/numbers';
 import { soldDay } from '../data/agent-stats';
 import { EVENT_KIND_LABEL, needsAgent, useRealEstate } from '../data/realestate';
+import { InboxButton } from '@/components/messages/parts';
 
 const greeting = (d: Date) => (d.getHours() < 12 ? 'Good morning' : d.getHours() < 17 ? 'Good afternoon' : 'Good evening');
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
@@ -68,6 +69,7 @@ export function RealEstateHomeScreen() {
     <PageHeader
       title={firstName ? `${greeting(now)}, ${firstName}` : greeting(now)}
       subtitle={business?.businessName || now.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long' })}
+      right={<InboxButton />}
     />
   );
   const notReady = re.notReady ? <Text style={s.warn}>Real estate isn’t switched on yet: the database update hasn’t been run.</Text> : null;

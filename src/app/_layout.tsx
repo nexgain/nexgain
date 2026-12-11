@@ -8,6 +8,7 @@ import { addWebGlobalStyles } from '@/components/layout/web-global-styles';
 import { Colors } from '@/constants/theme';
 // Starts listening for logins so the signed-in person's business loads automatically.
 import '@/lib/auth';
+import { usePushNavigation } from '@/lib/push';
 
 const navigationTheme = {
   ...DefaultTheme,
@@ -26,6 +27,8 @@ const navigationTheme = {
 export default function RootLayout() {
   // Web on a computer: pointer cursor and hover on clickable things (does nothing on phones).
   useEffect(addWebGlobalStyles, []);
+  // Tapping a message notification opens that conversation.
+  usePushNavigation();
   return (
     <ThemeProvider value={navigationTheme}>
       <StatusBar style="light" />

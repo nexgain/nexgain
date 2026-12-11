@@ -28,6 +28,7 @@ import { getPayPeriods, hoursInPeriod } from '@/data/payroll';
 import { useShifts } from '@/data/shifts';
 import { useIsDesktop } from '@/hooks/use-desktop';
 import { MyLeaveCard } from '@/components/leave/my-leave-card';
+import { InboxButton } from '@/components/messages/parts';
 
 function useNow() {
   const [now, setNow] = useState(() => new Date());
@@ -112,6 +113,8 @@ export default function HomeScreen() {
             {formatClockTime(now)}
           </Text>
         </View>
+        {/* Messages: the red badge shows unread messages and alerts. */}
+        <InboxButton />
         <Pressable onPress={() => router.navigate('/bookings/more')} accessibilityLabel="Open profile">
           <Avatar initials={employeeInitials(currentEmployee)} size={44} />
         </Pressable>

@@ -22,6 +22,7 @@ import { jobReportsStore } from '@/data/job-reports';
 import { clearMoneySorting, processBank } from '@/data/money-sorting';
 import { clearReceipts, loadReceipts } from '@/data/receipts';
 import { clearNotifications, loadNotifications, subscribeToNotifications } from '@/data/notifications';
+import { clearMessages, loadInbox, subscribeToMessages } from '@/data/messages';
 import { loadPayRuns, payRunsStore } from '@/data/pay-runs';
 import { loadPayslips, payslipsStore } from '@/data/payroll';
 import { qualificationsStore } from '@/data/qualifications';
@@ -30,6 +31,7 @@ import { contractorsOf, coverStore, insuranceStore, loadCover } from '@/data/con
 import { clearReminders, loadReminders } from '@/data/reminders';
 import { loadShifts, shiftsStore } from '@/data/shifts';
 import { loadSuperPayments, superPaymentsStore } from '@/data/super-payments';
+import { registerForPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 
 let stopListening: (() => void)[] = [];
@@ -194,6 +196,14 @@ async function load(userId: string) {
       });
     }
   }
+
+  // Messages (owners and current workers, every system): the inbox, live
+  // messages and read receipts, and this phone's notifications.
+  if (role === 'owner' || role === 'employee') {
+    loadInbox().catch(() => {});
+    stopListening.push(subscribeToMessages(userId));
+    registerForPush().catch((e) => console.warn('Notifications not set up:', e instanceof Error ? e.message : e));
+  }
 }
 
 export function endSession() {
@@ -233,4 +243,5 @@ export function endSession() {
   jobsStore.set([]);
   clearReminders();
   eventsStore.set([]);
+  clearMessages();
 }

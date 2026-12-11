@@ -37,6 +37,7 @@ import { formatMoney, usePayslipRecords } from '@/data/payroll';
 import { indexReceipts, receiptStatus, useReceipts } from '@/data/receipts';
 import { GstTile } from '@/components/owner/gst-tile';
 import { StpBanner } from '@/modules/stp';
+import { InboxButton } from '@/components/messages/parts';
 
 const NO_INSIGHTS = 'No insights yet — check back once you have more activity data.';
 
@@ -79,16 +80,20 @@ export default function OwnerDashboardScreen() {
           year: 'numeric',
         })}\n${business?.businessName || "Here's what's happening with your business today."}`}
         right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={business?.logo ? `${business.businessName} logo` : 'Notifications'}
-            style={({ pressed }) => [styles.bell, pressed && styles.pressed]}>
-            {business?.logo ? (
-              <Image source={{ uri: business.logo }} style={styles.logo} contentFit="cover" />
-            ) : (
-              <Icon name={OwnerIcons.bell} color={C.text} size={18} />
-            )}
-          </Pressable>
+          <View style={styles.headerButtons}>
+            {/* Messages: the red badge shows unread messages and replies. */}
+            <InboxButton />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={business?.logo ? `${business.businessName} logo` : 'Notifications'}
+              style={({ pressed }) => [styles.bell, pressed && styles.pressed]}>
+              {business?.logo ? (
+                <Image source={{ uri: business.logo }} style={styles.logo} contentFit="cover" />
+              ) : (
+                <Icon name={OwnerIcons.bell} color={C.text} size={18} />
+              )}
+            </Pressable>
+          </View>
         }
       />
 
@@ -207,6 +212,7 @@ export default function OwnerDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: {
     flex: 1,
   },

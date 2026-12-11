@@ -22,5 +22,7 @@ export function createStore<T>(initial: T) {
       listeners.forEach((listener) => listener());
     },
     use: () => useSyncExternalStore(subscribe, () => value, () => value),
+    /** Runs `listener` after every change (outside React). Returns a function that stops it. */
+    subscribe,
   };
 }

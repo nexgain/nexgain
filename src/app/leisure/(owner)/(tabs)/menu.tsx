@@ -14,11 +14,15 @@ import { logOut } from '@/lib/auth';
 import { router } from '@/lib/nav';
 import { DeleteAccountButton } from '@/components/account/delete-account';
 import { OwnerLegalCard } from '@/components/legal/legal-link';
+import { router as expoRouter } from 'expo-router';
+import { useUnreadMessages } from '@/data/messages';
+import { myMessagesHref } from '@/lib/messages-nav';
 
 // Entertainment & Leisure: everything that doesn't fit in the tab bar
 // (Home, Sales, Payroll, Money, AI). No bookings, quotes, menu or supplier ordering.
 export default function LeisureMoreScreen() {
   const unread = ownerNotifications(useNotifications()).filter((n) => !n.read).length;
+  const unreadMessages = useUnreadMessages();
   const toReview = useContractorInvoices().filter((i) => i.status === 'sent').length;
   // Contractors whose licence or insurance has expired or expires within 30 days.
   const contractorAlerts = useContractorAlerts();
@@ -38,6 +42,12 @@ export default function LeisureMoreScreen() {
             icon={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}
             label={unread > 0 ? `Notifications (${unread} new)` : 'Notifications'}
             onPress={() => router.navigate({ pathname: '/alerts', params: { from: 'menu' } } as Href)}
+          />
+          <ActionRow
+            icon={{ ios: 'envelope.fill', android: 'mail', web: 'mail' }}
+            label={unreadMessages > 0 ? `Messages (${unreadMessages} unread)` : 'Messages'}
+            onPress={() => expoRouter.push(myMessagesHref())}
+            showDivider
           />
           <ActionRow
             icon={{ ios: 'calendar.badge.clock', android: 'event_note', web: 'event_note' }}

@@ -26,6 +26,7 @@ import { ReIcons, reStyles as s, ScheduleRow } from '../components/re-ui';
 import { dayKey, fromDayKey } from '../data/numbers';
 import { deleteEvent, EVENT_KIND_LABEL, saveEvent, useRealEstate, type EventDraft, type EventKind, type Listing, type ReEvent } from '../data/realestate';
 import { agentMissingText, useMyAgent } from './listing-edit-screen';
+import { InboxButton } from '@/components/messages/parts';
 
 export type ScheduleMode = 'owner' | 'agent';
 const PATHS: Record<ScheduleMode, { list: string; edit: string }> = {
@@ -113,9 +114,13 @@ export function ScheduleScreen({ mode = 'owner' }: { mode?: ScheduleMode }) {
         subtitle="Open homes, inspections, appraisals, auctions and settlements"
         onBack={agentSide ? undefined : () => goBack('/realestate/dashboard' as never)}
         right={
-          <Pressable onPress={() => router.push({ pathname: paths.edit, params: { id: 'new', day: selected } } as never)} accessibilityRole="button" style={({ pressed }) => [s.addButton, pressed && s.pressed]}>
-            <Text style={s.addText}>+ Add</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable onPress={() => router.push({ pathname: paths.edit, params: { id: 'new', day: selected } } as never)} accessibilityRole="button" style={({ pressed }) => [s.addButton, pressed && s.pressed]}>
+              <Text style={s.addText}>+ Add</Text>
+            </Pressable>
+            {/* Agents: Messages, with the unread badge. */}
+            {agentSide ? <InboxButton /> : null}
+          </View>
         }
       />
 

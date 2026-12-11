@@ -29,6 +29,7 @@ import { PAY_TYPE_LABEL, useRealEstate } from '../data/realestate';
 import { calendarItems } from './event-screens';
 import { agentMissingText, useMyAgent, useMyRecord } from './listing-edit-screen';
 import { scheduleOf, ShiftCard } from './my-shifts-screen';
+import { InboxButton } from '@/components/messages/parts';
 
 const BELL = { ios: 'bell.fill', android: 'notifications', web: 'notifications' } as const;
 const go = (kind: string, range?: string) => () => router.push({ pathname: '/realestate/agent-list', params: range ? { kind, range } : { kind } } as never);
@@ -60,6 +61,8 @@ export function AgentHomeScreen() {
         </Text>
         <Text style={styles.sub}>{now.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
       </View>
+      {/* Messages: the red badge shows unread messages and alerts. */}
+      <InboxButton />
       <Pressable onPress={() => router.navigate('/realestate/notifications' as never)} accessibilityRole="button" accessibilityLabel={unread ? `Notifications, ${unread} new` : 'Notifications'} hitSlop={8} style={styles.bell}>
         <Icon name={BELL} color={E.text} size={20} />
         {unread > 0 ? (
