@@ -267,7 +267,9 @@ export type BankAccountInfo = {
 export type CardType = 'job' | 'invoice' | 'client' | 'team_member' | 'transaction' | 'insight';
 
 /** Changes the AI can offer to make (NexGain Hospitality). Nothing is saved until the owner taps Yes on the card. */
-export type ActionKind = 'add_menu_item' | 'change_price' | 'add_expense' | 'add_supplier' | 'add_sales_type';
+export type ActionKind = 'add_menu_item' | 'change_price' | 'add_expense' | 'add_supplier' | 'add_sales_type'
+  // NexGain Delivery & Logistics (see _shared/ai/delivery.ts).
+  | 'dl_assign_parcels' | 'dl_approve_shifts' | 'dl_rebook_failed';
 
 /** A small card with real data and buttons that open the real screens. */
 export type ResultCard =

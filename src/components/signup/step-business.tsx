@@ -11,8 +11,9 @@ import { BookingTypePicker } from '@/systems/bookings/components/signup/booking-
 import { RetailTypePicker } from '@/systems/retail/components/signup/retail-type-picker';
 import { HospitalityTypePicker } from '@/systems/hospitality/components/signup/hospitality-type-picker';
 import { LeisureTypePicker } from '@/systems/leisure/components/signup/leisure-type-picker';
+import { DeliveryTypePicker } from '@/systems/delivery/components/signup/delivery-type-picker';
 
-/** The six NexGain systems, chosen before the industry (see src/data/systems.ts). */
+/** The seven NexGain systems, chosen before the industry (see src/data/systems.ts). */
 const SYSTEMS: { id: SystemType; title: string; subtitle: string; icon: IconName }[] = [
   {
     id: 'service',
@@ -50,6 +51,12 @@ const SYSTEMS: { id: SystemType; title: string; subtitle: string; icon: IconName
     subtitle: 'Sales agents and agencies: listings, leads, open homes, commission and rentals.',
     icon: { ios: 'house.fill', android: 'real_estate_agent', web: 'real_estate_agent' },
   },
+  {
+    id: 'delivery',
+    title: 'Delivery & Logistics',
+    subtitle: 'Couriers and parcel delivery: drivers, vans, runs, scanning, fuel and tolls.',
+    icon: { ios: 'truck.box.fill', android: 'local_shipping', web: 'local_shipping' },
+  },
 ];
 
 /** Real estate businesses don't search for an industry: it's set for them. */
@@ -79,6 +86,10 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
         ? data.retailType
           ? 'Type your type of shop.'
           : 'Choose your type of business.'
+        : data.systemType === 'delivery'
+        ? data.deliveryType
+          ? 'Type your type of business.'
+          : 'Choose what kind of deliveries you do.'
         : data.systemType === 'leisure'
         ? data.leisureType
           ? 'Type your type of venue.'
@@ -193,6 +204,7 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
                         retailType: null,
                         hospitalityType: null,
                         leisureType: null,
+                        deliveryType: null,
                       })
                 }
                 accessibilityRole="radio"
@@ -227,6 +239,10 @@ export function StepBusiness({ data, update, onNext }: StepProps) {
 
       {data.systemType === 'leisure' && (
         <LeisureTypePicker data={data} update={update} hasError={tried && !!errors.industry} error={tried && errors.industry} />
+      )}
+
+      {data.systemType === 'delivery' && (
+        <DeliveryTypePicker data={data} update={update} hasError={tried && !!errors.industry} error={tried && errors.industry} />
       )}
 
       {data.systemType === 'service' && (

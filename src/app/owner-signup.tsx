@@ -45,6 +45,8 @@ import { StepSalesTypes } from '@/systems/leisure/components/signup/step-sales-t
 import { cleanSalesTypes, findLeisureType } from '@/systems/leisure/constants/leisure-types';
 import { parsePercent, StepRealEstate } from '@/systems/realestate/components/signup/step-real-estate';
 import { DEFAULT_RE_SETTINGS, saveSignupReSettings } from '@/systems/realestate/data/realestate';
+import { StepDelivery } from '@/systems/delivery/components/signup/step-delivery';
+import { saveSignupDeliverySettings } from '@/systems/delivery/data/delivery';
 
 const STEPS = [
   { title: 'Create your account', subtitle: "Let's get started. Create your NexGain owner account." },
@@ -65,6 +67,7 @@ function systemOfSignup(data: SignupData): SystemType {
   if (data.systemType === 'hospitality') return 'hospitality';
   if (data.systemType === 'leisure') return 'leisure';
   if (data.systemType === 'realestate') return 'realestate';
+  if (data.systemType === 'delivery') return 'delivery';
   if (data.systemType === 'bookings' && data.bookingTypes.length > 0) return 'bookings';
   if (data.systemType === 'retail' && data.retailType) return 'retail';
   const industry = data.industry?.category ? findIndustry(data.industry.name) : null;
@@ -200,6 +203,11 @@ export default function OwnerSignupScreen() {
         });
         if (saved) console.warn('Your real estate settings were not saved; set them in More › Real estate settings.', saved);
       }
+      // NexGain Delivery & Logistics: the depot and the usual driver pay (the start of each pay agreement).
+      if (business.id && systemOfSignup(data) === 'delivery') {
+        const saved = await saveSignupDeliverySettings(business.id, data);
+        if (saved) console.warn('Your delivery settings were not saved; set them in More › Settings.', saved);
+      }
       // New Zealand: the owner's bank decides which payroll file to make (changeable in Payroll bank details).
       if (business.id && countryNeedsBank(data.country) && data.bank) {
         await savePayrollBank({ ...EMPTY_PAYER, country: data.country, bankName: data.bank }).catch(() =>
@@ -272,6 +280,8 @@ export default function OwnerSignupScreen() {
         defaultSplitPercent: parsePercent(data.reSplitPercent, 100) ?? DEFAULT_RE_SETTINGS.defaultSplitPercent,
       }).catch(() => {});
     }
+    // Delivery: save the depot and driver pay again (they may have gone back and changed them).
+    if (businessId && systemOfSignup(data) === 'delivery') saveSignupDeliverySettings(businessId, data).catch(() => {});
     // Booking businesses open NexGain Bookings; everyone else the usual dashboard.
     router.replace(homeFor('owner', businessStore.get()));
     // Australia: Single Touch Payroll setup comes next (they can tap "Set up later").
@@ -284,11 +294,16 @@ export default function OwnerSignupScreen() {
   const hospitality = system === 'hospitality';
   const leisure = system === 'leisure';
   const realEstate = system === 'realestate';
+  const delivery = system === 'delivery';
   /** Real estate: true for "It's just me", false for an agency, null for every other system. */
   const soloAgent = realEstate ? data.reMode !== 'agency' : null;
   const subtitle =
     step === 3 && realEstate
       ? 'How you work, and your usual fee.'
+      : step === 3 && delivery
+        ? 'Your depot, and how drivers are usually paid.'
+        : step === EMAIL_STEP && delivery
+          ? 'How you send emails, and the bank account clients pay into.'
       : step === TEAM_STEP && soloAgent
         ? 'Your NexGain Real Estate account is ready.'
         : step === EMAIL_STEP && realEstate
@@ -316,6 +331,8 @@ export default function OwnerSignupScreen() {
             ? STEP_NAMES.map((n) => (n === 'Services' ? 'Sales types' : n))
             : realEstate
               ? STEP_NAMES.map((n) => (n === 'Services' ? 'How you work' : soloAgent && n === 'Team & Payroll' ? 'Finish' : n))
+              : delivery
+                ? STEP_NAMES.map((n) => (n === 'Services' ? 'Delivery setup' : n === 'Team & Payroll' ? 'Invite drivers' : n))
               : STEP_NAMES
       }
       step={step}
@@ -328,6 +345,8 @@ export default function OwnerSignupScreen() {
               ? 'Product categories'
               : step === 3 && realEstate
                 ? 'How you work'
+                : step === 3 && delivery
+                  ? 'Your delivery setup'
                 : step === TEAM_STEP && soloAgent
                   ? 'You’re all set'
                   : STEPS[step].title
@@ -360,6 +379,8 @@ export default function OwnerSignupScreen() {
           <StepSalesTypes {...stepProps} />
         ) : realEstate ? (
           <StepRealEstate {...stepProps} />
+        ) : delivery ? (
+          <StepDelivery {...stepProps} />
         ) : (
           <StepServices {...stepProps} />
         ))}

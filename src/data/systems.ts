@@ -1,4 +1,4 @@
-// NexGain has five systems. Each business uses one (businesses.system_type):
+// NexGain has seven systems. Each business uses one (businesses.system_type):
 //   'service'     = System 1: trades and service businesses (jobs, quotes, invoices)
 //   'bookings'    = System 2, NexGain Bookings: customers book appointments
 //                   (barbers, salons...). Its screens live under /bookings/.
@@ -16,14 +16,19 @@
 //                   with staff (listings, leads, rentals, agents' commission).
 //                   Its screens live under /realestate/ and also reuse the
 //                   shared System 1 screens (Payroll, Transactions, GST...).
+//   'delivery'    = System 7, NexGain Delivery & Logistics: parcel / courier
+//                   businesses with drivers (employees and subcontractors),
+//                   vans, runs, scanning, fuel and tolls. Its screens live
+//                   under /delivery/ and reuse the shared System 1 screens
+//                   (Payroll, Contractors, Transactions, Messages...).
 // Employees always use their business's system.
 import type { Href } from 'expo-router';
 
-export type SystemType = 'service' | 'bookings' | 'retail' | 'hospitality' | 'leisure' | 'realestate';
+export type SystemType = 'service' | 'bookings' | 'retail' | 'hospitality' | 'leisure' | 'realestate' | 'delivery';
 
 /** Turns a saved value into a system; anything unknown or missing is System 1. */
 export function toSystemType(value: unknown): SystemType {
-  return value === 'bookings' || value === 'retail' || value === 'hospitality' || value === 'leisure' || value === 'realestate' ? value : 'service';
+  return value === 'bookings' || value === 'retail' || value === 'hospitality' || value === 'leisure' || value === 'realestate' || value === 'delivery' ? value : 'service';
 }
 
 /** The business's system; anything unknown or missing is System 1. */
@@ -44,7 +49,7 @@ export function isVenueSystem(system: SystemType) {
  * ones, kept under the system's own folder by src/lib/nav.ts.
  */
 export function usesSharedScreens(system: SystemType) {
-  return isVenueSystem(system) || system === 'realestate';
+  return isVenueSystem(system) || system === 'realestate' || system === 'delivery';
 }
 
 /** The first screen after logging in or signing up. */
@@ -55,5 +60,6 @@ export function homeFor(role: 'owner' | 'employee', business: { systemType?: Sys
   if (system === 'hospitality') return role === 'owner' ? '/hospitality/dashboard' : '/hospitality/home';
   if (system === 'leisure') return role === 'owner' ? '/leisure/dashboard' : '/leisure/home';
   if (system === 'realestate') return role === 'owner' ? '/realestate/dashboard' : '/realestate/home';
+  if (system === 'delivery') return role === 'owner' ? '/delivery/dashboard' : '/delivery/home';
   return role === 'owner' ? '/dashboard' : '/home';
 }

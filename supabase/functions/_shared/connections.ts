@@ -14,12 +14,13 @@
 //   MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET,
 //   SQUARE_APPLICATION_ID, SQUARE_APPLICATION_SECRET,
 //   SQUARE_ENVIRONMENT ("sandbox" while testing, "production" for real sellers),
+//   LIGHTSPEED_CLIENT_ID, LIGHTSPEED_CLIENT_SECRET (Lightspeed Retail X-Series developer app),
 //   TOKEN_ENCRYPTION_KEY (32 random bytes, base64; see the setup steps),
 //   REMINDERS_CRON_SECRET (send-reminders only: the password the reminders timer sends).
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-export type ProviderId = 'google' | 'microsoft' | 'square';
+export type ProviderId = 'google' | 'microsoft' | 'square' | 'lightspeed';
 
 /** Who is connected: what the app shows (an email address or business name) and the provider's own id. */
 type AccountInfo = { label: string; externalId?: string };
@@ -46,8 +47,13 @@ type Provider = {
   tokenFormat?: 'form' | 'json';
   /** Extra fields sent when refreshing an access token. */
   refreshParams?: Record<string, string>;
-  /** Who is connected. */
-  account: (accessToken: string) => Promise<AccountInfo>;
+  /**
+   * Providers whose token address is per account (Lightspeed: each store has its
+   * own, from the domain_prefix it sends back after login, saved as external_id).
+   */
+  tokenUrlFor?: (externalId: string) => string;
+  /** Who is connected. externalId: the account's id when known before this call (Lightspeed's domain prefix). */
+  account: (accessToken: string, externalId?: string) => Promise<AccountInfo>;
   /** Cancels NexGain's access, where the provider allows it. */
   revoke?: (saved: SavedConnection) => Promise<void>;
 };
@@ -143,7 +149,52 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
       if (!res.ok) throw new Error(`Square revoke ${res.status}: ${await res.text()}`);
     },
   },
+  lightspeed: {
+    name: 'Lightspeed Retail',
+    kind: 'app',
+    // Lightspeed Retail X-Series (formerly Vend). Docs: https://x-series-api.lightspeedhq.com/docs/authorization
+    authUrl: 'https://secure.retail.lightspeed.app/connect',
+    // Each store has its own token address (see tokenUrlFor).
+    tokenUrl: '',
+    tokenUrlFor: (domainPrefix) => `${lightspeedBase(domainPrefix)}/api/1.0/token`,
+    // Read only (https://x-series-api.lightspeedhq.com/docs/scopes): sales and payments,
+    // products (not costs), outlets, registers, payment types, and managing NexGain's own
+    // webhooks. NexGain can never change sales, products or stock in Lightspeed.
+    scopes: 'sales:read products:read outlets:read registers:read payment_types:read webhooks',
+    authParams: {},
+    clientIdEnv: 'LIGHTSPEED_CLIENT_ID',
+    clientSecretEnv: 'LIGHTSPEED_CLIENT_SECRET',
+    // Lightspeed only supports the plain authorization code flow (no PKCE).
+    pkce: false,
+    async account(accessToken, domainPrefix) {
+      if (!domainPrefix) throw new Error('Lightspeed didn’t say which store this is.');
+      // The store's name: its first outlet (shown as "Connected: <name>").
+      const res = await fetch(`${lightspeedApi(domainPrefix)}/outlets?page_size=1`, { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) throw new Error('Lightspeed didn’t allow NexGain to read the store.');
+      const outlet = Array.isArray(body?.data) ? body.data[0] : null;
+      return { label: (typeof outlet?.name === 'string' && outlet.name) || `${domainPrefix}.retail.lightspeed.app`, externalId: domainPrefix };
+    },
+    // Lightspeed has no "revoke" call in its docs: disconnecting removes NexGain's
+    // webhooks from the store (best effort) and deletes the saved connection.
+    async revoke({ accessToken, externalId }) {
+      if (!accessToken || !externalId) return;
+      const headers = { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' };
+      const res = await fetch(`${lightspeedApi(externalId)}/webhooks`, { headers });
+      const body = await res.json().catch(() => ({}));
+      const mine = (Array.isArray(body?.data) ? body.data : []).filter((w: { url?: string }) => typeof w.url === 'string' && w.url.includes('/functions/v1/lightspeed-webhook'));
+      for (const w of mine) await fetch(`${lightspeedApi(externalId)}/webhooks/${w.id}`, { method: 'DELETE', headers });
+    },
+  },
 };
+
+/** A Lightspeed store's own address, from its domain prefix (e.g. "mystore"). */
+export const lightspeedBase = (domainPrefix: string) => `https://${domainPrefix}.retail.lightspeed.app`;
+/** The API version NexGain uses (date-based, supported at least 12 months: https://x-series-api.lightspeedhq.com/docs/versioning-strategy). */
+export const LIGHTSPEED_API_VERSION = '2026-10';
+export const lightspeedApi = (domainPrefix: string) => `${lightspeedBase(domainPrefix)}/api/${LIGHTSPEED_API_VERSION}`;
+/** Lightspeed domain prefixes: letters, numbers and dashes only (never trust it into a URL otherwise). */
+export const isDomainPrefix = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/i.test(value);
 
 /**
  * Read-only inbox access, asked for only when a NexGain Retail owner turns on
@@ -274,11 +325,14 @@ export type TokenResponse = {
 };
 
 /** Posts to the provider's token address (code swap or refresh). */
-export async function requestTokens(provider: ProviderId, params: Record<string, string>): Promise<TokenResponse> {
+export async function requestTokens(provider: ProviderId, params: Record<string, string>, externalId?: string | null): Promise<TokenResponse> {
   const p = PROVIDERS[provider];
   const fields = { client_id: env(p.clientIdEnv), client_secret: env(p.clientSecretEnv), ...params };
   const json = p.tokenFormat === 'json';
-  const res = await fetch(p.tokenUrl, {
+  // Per-account token address (Lightspeed): only ever a checked domain prefix.
+  if (p.tokenUrlFor && !isDomainPrefix(externalId)) throw new Error(`${p.name}: the store address is missing.`);
+  const tokenUrl = p.tokenUrlFor ? p.tokenUrlFor(externalId as string) : p.tokenUrl;
+  const res = await fetch(tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': json ? 'application/json' : 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: json ? JSON.stringify(fields) : new URLSearchParams(fields),
@@ -310,25 +364,39 @@ export type AccountRow = {
   id: string;
   provider: ProviderId;
   account_email: string;
+  /** The provider's id for the account (Square: merchant id; Lightspeed: the store's domain prefix). */
+  external_id?: string | null;
   refresh_token_encrypted: string;
   access_token_encrypted: string | null;
   access_token_expires_at: string | null;
 };
 
 export const ACCOUNT_COLUMNS =
-  'id, provider, account_email, refresh_token_encrypted, access_token_encrypted, access_token_expires_at';
+  'id, provider, account_email, external_id, refresh_token_encrypted, access_token_encrypted, access_token_expires_at';
 
 /** A working access token, refreshed (and saved) when the old one has run out. */
 export async function workingAccessToken(db: SupabaseClient, row: AccountRow) {
   const stillValid = row.access_token_expires_at && new Date(row.access_token_expires_at) > new Date();
   if (stillValid && row.access_token_encrypted) return decrypt(row.access_token_encrypted);
 
-  const tokens = await requestTokens(row.provider, {
-    grant_type: 'refresh_token',
-    refresh_token: await decrypt(row.refresh_token_encrypted),
-    ...PROVIDERS[row.provider].refreshParams,
-  });
+  const tokens = await requestTokens(
+    row.provider,
+    {
+      grant_type: 'refresh_token',
+      refresh_token: await decrypt(row.refresh_token_encrypted),
+      ...PROVIDERS[row.provider].refreshParams,
+    },
+    row.external_id,
+  );
   if (tokens.error === 'invalid_grant' || tokens.error === 'unauthorized_client') {
+    // Rotating refresh tokens (Lightspeed): another run (a webhook and the timer at the
+    // same moment) may have just refreshed and saved a new one, which cancels the one
+    // we used. Then that run's fresh access token is the one to use, not a disconnect.
+    const { data: latest } = await db.from('connected_accounts').select(ACCOUNT_COLUMNS).eq('id', row.id).maybeSingle();
+    if (latest && latest.refresh_token_encrypted !== row.refresh_token_encrypted && latest.access_token_encrypted) {
+      Object.assign(row, latest);
+      return decrypt(latest.access_token_encrypted);
+    }
     // Access removed (or Google's 7-day test limit): the connection no longer works,
     // so remove it and the app stops showing "Connected".
     await db.from('connected_accounts').delete().eq('id', row.id);
@@ -339,7 +407,8 @@ export async function workingAccessToken(db: SupabaseClient, row: AccountRow) {
   const update = {
     access_token_encrypted: await encrypt(tokens.access_token),
     access_token_expires_at: expiresAt(tokens),
-    // Microsoft hands out a new refresh token each time; keep the latest.
+    // Microsoft and Lightspeed hand out a new refresh token each time (Lightspeed's old
+    // one stops working at once), so keep the latest.
     ...(tokens.refresh_token ? { refresh_token_encrypted: await encrypt(tokens.refresh_token) } : {}),
   };
   await db.from('connected_accounts').update(update).eq('id', row.id);

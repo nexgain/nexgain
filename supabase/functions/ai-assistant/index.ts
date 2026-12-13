@@ -26,6 +26,8 @@ import { LEISURE_PROMPT, LEISURE_TOOL_DEFINITIONS, leisureHealthCheck, NOT_FOR_L
 import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
 import { NOT_FOR_REAL_ESTATE, realEstateHealthCheck, realEstatePrompt, realEstateTools, runRealEstateTool } from '../_shared/ai/realestate.ts';
 import { loadRealEstateData } from '../_shared/ai/realestate-data.ts';
+import { DELIVERY_PROMPT, DELIVERY_TOOL_DEFINITIONS, deliveryHealthCheck, NOT_FOR_DELIVERY, runDeliveryTool } from '../_shared/ai/delivery.ts';
+import { loadDeliveryData } from '../_shared/ai/delivery-data.ts';
 import { SYSTEM_PROMPT, withToday } from '../_shared/ai/prompt.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { RETAIL_PROMPT, RETAIL_TOOL_DEFINITIONS, runRetailTool } from '../_shared/ai/retail-insights.ts';
@@ -208,8 +210,12 @@ Deno.serve(async (req) => {
   const booking = retail || hospitality || leisure ? null : await loadBookingData(db, business.id as string);
   // NexGain Real Estate: listings, fees, leads, schedule, rentals, agents and commission (null for anyone else).
   const realEstate = retail || hospitality || leisure || booking ? null : await loadRealEstateData(db, business.id as string);
+  // NexGain Delivery & Logistics: drivers, shifts, parcels, clients, fuel, tolls and fines (null for anyone else).
+  const delivery = retail || hospitality || leisure || booking || realEstate ? null : await loadDeliveryData(db, business.id as string);
   const toolDefs = [
-    ...((realEstate
+    ...((delivery
+      ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_DELIVERY.has(t.name)), ...DELIVERY_TOOL_DEFINITIONS]
+      : realEstate
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_REAL_ESTATE.has(t.name)), ...realEstateTools(realEstate.mode)]
       : retail
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_RETAIL.has(t.name)), ...RETAIL_TOOL_DEFINITIONS]
@@ -224,7 +230,11 @@ Deno.serve(async (req) => {
     WEB_SEARCH_TOOL as ToolDefinition,
   ];
   const tools = toGroqTools(toolDefs);
-  const system = realEstate
+  const system = delivery
+    ? `${SYSTEM_PROMPT}
+
+${DELIVERY_PROMPT}`
+    : realEstate
     ? `${SYSTEM_PROMPT}\n\n${realEstatePrompt(realEstate)}`
     : retail
     ? `${SYSTEM_PROMPT}\n\n${RETAIL_PROMPT}`
@@ -294,7 +304,13 @@ Deno.serve(async (req) => {
         }
         try {
           const outcome: { result: unknown; cards?: ResultCard[]; actions?: ActionCard[] } =
-            realEstate && name.startsWith('realestate_')
+            delivery && name.startsWith('delivery_')
+              ? runDeliveryTool(delivery, name, input, now)
+              : delivery && name === 'get_revenue_and_profit'
+                ? runDeliveryTool(delivery, 'delivery_money', { period: input.period }, now)
+              : delivery && name === 'get_business_insights'
+                ? { result: healthCheckResult(deliveryHealthCheck(runHealthCheck(snapshot, now), delivery, now), snapshot.transactionsConnected) }
+              : realEstate && name.startsWith('realestate_')
               ? runRealEstateTool(realEstate, snapshot, name, input, now)
               : realEstate && name === 'get_revenue_and_profit'
                 ? // Real estate: income is the FEES on settled sales, never only paid invoices.

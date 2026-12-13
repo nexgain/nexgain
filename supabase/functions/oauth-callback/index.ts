@@ -1,6 +1,7 @@
-// Supabase Edge Function: where Google / Microsoft / Square send the owner after they log in.
+// Supabase Edge Function: where Google / Microsoft / Square / Lightspeed send the owner after they log in.
 //
 // GET ?code=...&state=...   (or ?error=...&state=... if they cancelled)
+//     Lightspeed also sends &domain_prefix=<store> (its token address is per store).
 //
 // Checks the one-time state code, swaps the login code for tokens, reads who
 // is connected (email address, or business name for apps), saves the connection (encrypted, replacing any old
@@ -18,11 +19,13 @@ import {
   callbackUrl,
   encrypt,
   expiresAt,
+  isDomainPrefix,
   isProvider,
   PROVIDERS,
   requestTokens,
   type ProviderId,
 } from '../_shared/connections.ts';
+import { ensureLightspeedWebhook } from '../_shared/sales/lightspeed.ts';
 
 function backToApp(appRedirect: string, params: Record<string, string>) {
   const url = new URL(appRedirect);
@@ -59,13 +62,23 @@ Deno.serve(async (req) => {
     return backToApp(appRedirect, { status: 'error', message: `${provider.name} didn't finish the login. Please try again.` });
   }
 
+  // Lightspeed: which store (its own address, e.g. "mystore" for mystore.retail.lightspeed.app).
+  const storePrefix = provider.tokenUrlFor ? params.get('domain_prefix') : null;
+  if (provider.tokenUrlFor && !isDomainPrefix(storePrefix)) {
+    return backToApp(appRedirect, { status: 'error', message: `${provider.name} didn’t say which store to connect. Please try again.` });
+  }
+
   try {
-    const tokens = await requestTokens(providerId, {
-      grant_type: 'authorization_code',
-      code: params.get('code') ?? '',
-      redirect_uri: callbackUrl(),
-      ...(provider.pkce === false ? {} : { code_verifier: saved.code_verifier }),
-    });
+    const tokens = await requestTokens(
+      providerId,
+      {
+        grant_type: 'authorization_code',
+        code: params.get('code') ?? '',
+        redirect_uri: callbackUrl(),
+        ...(provider.pkce === false ? {} : { code_verifier: saved.code_verifier }),
+      },
+      storePrefix,
+    );
     if (tokens.error || !tokens.access_token) {
       console.error('oauth-callback token error:', tokens.error, tokens.error_description);
       // While testing with Square's Sandbox, show Square's own reason (it never contains a secret).
@@ -90,8 +103,8 @@ Deno.serve(async (req) => {
       });
     }
 
-    const account = await provider.account(tokens.access_token);
-    const { error } = await db.from('connected_accounts').upsert(
+    const account = await provider.account(tokens.access_token, storePrefix ?? undefined);
+    const { data: savedRow, error } = await db.from('connected_accounts').upsert(
       {
         business_id: saved.business_id,
         provider: providerId,
@@ -104,8 +117,16 @@ Deno.serve(async (req) => {
         connected_at: new Date().toISOString(),
       },
       { onConflict: 'business_id,provider' },
-    );
+    ).select('id').single();
     if (error) throw error;
+
+    // Lightspeed: ask it to tell NexGain about each sale as it happens (best effort:
+    // the 5-minute catch-up brings sales in anyway if this doesn't work).
+    if (providerId === 'lightspeed' && storePrefix && savedRow) {
+      await ensureLightspeedWebhook(savedRow.id as string, storePrefix, tokens.access_token).catch((e) =>
+        console.warn('oauth-callback: Lightspeed webhook not set up:', e instanceof Error ? e.message : e),
+      );
+    }
 
     return backToApp(appRedirect, { status: 'connected', provider: providerId, email: account.label });
   } catch (e) {

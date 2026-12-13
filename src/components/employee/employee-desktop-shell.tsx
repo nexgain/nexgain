@@ -19,6 +19,8 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
   const unread = employeeNotifications(useNotifications(), me?.id ?? null).filter((n) => !n.read).length;
   const contractor = isContractor(me);
   const realEstate = systemOf(useBusiness()) === 'realestate';
+  // NexGain Delivery & Logistics drivers: Today, Scan, Fuel & tolls and their Profile.
+  const delivery = systemOf(useBusiness()) === 'delivery';
   // NexGain Real Estate staff (not agents): My Schedule (shifts) instead of Listings.
   const realEstateStaff = useMyRecord()?.workerGroup === 'staff';
 
@@ -26,11 +28,13 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
     {
       items: [
         {
-          label: 'Home',
+          label: delivery ? 'Today' : 'Home',
           icon: { ios: 'house.fill', android: 'home', web: 'home' },
           href: '/home',
-          match: ['/home'],
+          match: ['/home', '/stop/', '/van-check', '/driver-eod'],
         },
+        { label: 'Scan', icon: { ios: 'barcode.viewfinder', android: 'barcode_scanner', web: 'barcode_scanner' }, href: '/delivery/scan', match: ['/scan'], hidden: !delivery },
+        { label: 'Fuel & tolls', icon: { ios: 'fuelpump.fill', android: 'local_gas_station', web: 'local_gas_station' }, href: '/delivery/fuel-tolls', match: ['/fuel-tolls'], hidden: !delivery },
         // NexGain Real Estate staff only: their own listings.
         {
           label: 'Listings',
@@ -44,8 +48,8 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
           href: '/my-roster',
           match: ['/my-roster', '/job-details', '/job-report'],
-          // NexGain Real Estate staff book their own schedule instead.
-          hidden: realEstate,
+          // NexGain Real Estate staff book their own schedule instead; delivery drivers have runs.
+          hidden: realEstate || delivery,
         },
         // NexGain Real Estate staff only: their schedule (open homes, inspections...).
         {
@@ -99,7 +103,7 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
           icon: { ios: 'calendar.badge.clock', android: 'event_available', web: 'event_available' },
           href: '/availability',
           match: ['/availability'],
-          hidden: realEstate,
+          hidden: realEstate || delivery,
         },
         {
           label: 'Qualifications',
@@ -109,11 +113,11 @@ export function EmployeeDesktopShell({ children }: { children: ReactNode }) {
         },
         {
           // Payment, tax, employment, help and contact pages.
-          label: realEstate ? 'Licence & pay' : 'More',
+          label: realEstate ? 'Licence & pay' : delivery ? 'Profile & pay' : 'More',
           icon: { ios: 'ellipsis.circle.fill', android: 'more_horiz', web: 'more_horiz' },
           // NexGain Real Estate: their Profile tab (licence, how they're paid, the account pages).
-          href: realEstate ? '/realestate/me' : '/more',
-          match: realEstate ? ['/me', '/account/'] : ['/more', '/account/'],
+          href: realEstate ? '/realestate/me' : delivery ? '/delivery/me' : '/more',
+          match: realEstate || delivery ? ['/me', '/account/', '/report-incident'] : ['/more', '/account/'],
         },
       ],
     },

@@ -56,6 +56,14 @@ const REAL_ESTATE_SUGGESTIONS: { label: string; question: string; icon: IconName
   { label: 'How much GST do I owe?', question: 'How much GST is in my fees this quarter?', icon: OwnerIcons.receipt },
 ];
 
+/** NexGain Delivery & Logistics. */
+const DELIVERY_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
+  { label: 'How are today’s deliveries going?', question: 'How are today’s deliveries going? Who’s behind?', icon: OwnerIcons.trendingUp },
+  { label: 'What’s my profit per drop?', question: 'What was my revenue, costs and profit per drop last week?', icon: OwnerIcons.money },
+  { label: 'Which driver fails the most?', question: 'Which drivers had the most failed deliveries this month, and why?', icon: OwnerIcons.bell },
+  { label: 'Approve this week’s timesheets', question: 'Approve the finished timesheets waiting for approval.', icon: OwnerIcons.calendar },
+];
+
 /** Agencies with staff: agents, commission and rentals too. */
 const AGENCY_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
   { label: 'How is the agency going?', question: 'How much agency commission have we kept this month, and what’s our profit?', icon: OwnerIcons.money },
@@ -102,6 +110,8 @@ export default function AiAssistantScreen() {
       ? HOSPITALITY_SUGGESTIONS
       : system === 'leisure'
         ? LEISURE_SUGGESTIONS
+        : system === 'delivery'
+          ? DELIVERY_SUGGESTIONS
         : system === 'realestate'
           ? agency
             ? AGENCY_SUGGESTIONS

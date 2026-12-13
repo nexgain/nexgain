@@ -21,6 +21,8 @@ import { LEISURE_CHECKS, leisureInsights } from '../_shared/ai/leisure.ts';
 import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
 import { realEstateHealthCheck } from '../_shared/ai/realestate.ts';
 import { loadRealEstateData } from '../_shared/ai/realestate-data.ts';
+import { deliveryHealthCheck } from '../_shared/ai/delivery.ts';
+import { loadDeliveryData } from '../_shared/ai/delivery-data.ts';
 import { runHealthCheck } from '../_shared/ai/insights.ts';
 import { loadRetailData } from '../_shared/ai/retail-data.ts';
 import { retailInsights } from '../_shared/ai/retail-insights.ts';
@@ -83,8 +85,12 @@ async function checkBusiness(db: SupabaseClient, businessId: string, ownerId: st
   // NexGain Real Estate: the general checks that fit an agent or agency, plus its own
   // (leads, slow listings, fees, settlements, contracts, arrears, commission, spending).
   const realEstateData = system?.system_type === 'realestate' ? await loadRealEstateData(db, businessId) : null;
+  // NexGain Delivery & Logistics: failed deliveries, loss-making clients, fuel per drop, timesheets, fleet, fines.
+  const deliveryData = system?.system_type === 'delivery' ? await loadDeliveryData(db, businessId) : null;
   const allChecks = runHealthCheck(snapshot);
-  const serviceChecks = realEstateData
+  const serviceChecks = deliveryData
+    ? deliveryHealthCheck(allChecks, deliveryData, new Date())
+    : realEstateData
     ? realEstateHealthCheck(allChecks, realEstateData, new Date(), snapshot)
     : allChecks.filter((i) => (!hospitality || HOSPITALITY_CHECKS.has(i.check)) && (!leisure || LEISURE_CHECKS.has(i.check)));
   // Leisure venues: quiet days with high wages, best / worst sales types, spend per guest, holidays coming up.

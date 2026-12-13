@@ -386,6 +386,11 @@ export async function createBusinessOnline(profile: Omit<BusinessProfile, 'id' |
     const { error: systemError } = await supabase.from('businesses').update({ system_type: 'realestate' }).eq('id', created.id);
     if (systemError) console.warn('Could not save the real estate system:', systemError.message);
   }
+  // NexGain Delivery & Logistics (System 7).
+  if (profile.systemType === 'delivery') {
+    const { error: systemError } = await supabase.from('businesses').update({ system_type: 'delivery' }).eq('id', created.id);
+    if (systemError) console.warn('Could not save the delivery system:', systemError.message);
+  }
   const saved = {
     ...created,
     emailApp: profile.emailApp,

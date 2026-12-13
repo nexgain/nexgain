@@ -49,9 +49,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow $(PRODUCT_NAME) to use your camera to scan product barcodes.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use your camera to scan product and parcel barcodes.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow $(PRODUCT_NAME) to use your location while you're clocked in, so your shift and deliveries show where they happened."
         }
       ],
       "expo-font",

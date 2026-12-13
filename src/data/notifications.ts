@@ -83,6 +83,13 @@ export const OWNER_TYPES = {
   // morning "leads to call" reminder (20261221000000_real_estate.sql).
   re_listing: { category: 'Jobs', icon: ICONS.flag, tone: 'blue', actions: [] },
   re_lead_follow_up: { category: 'Jobs', icon: ICONS.clock, tone: 'amber', actions: [] },
+  // NexGain Delivery & Logistics only (sent by the database, see 20261230000000_delivery.sql).
+  dl_agreement: { category: 'Employees', icon: ICONS.document, tone: 'blue', actions: [] },
+  dl_check_failed: { category: 'Incidents', icon: ICONS.warning, tone: 'red', actions: [] },
+  dl_parcel_failed: { category: 'Jobs', icon: ICONS.box, tone: 'amber', actions: [] },
+  dl_incident: { category: 'Incidents', icon: ICONS.warning, tone: 'red', actions: [] },
+  dl_missed_clock_out: { category: 'Employees', icon: ICONS.clock, tone: 'red', actions: [] },
+  dl_fleet: { category: 'System', icon: ICONS.car, tone: 'amber', actions: [] },
 } satisfies Record<string, TypeInfo>;
 
 /** Employee notification types. */
@@ -101,6 +108,9 @@ export const EMPLOYEE_TYPES = {
   booking_changed: { category: 'Roster', icon: ICONS.calendar, tone: 'blue', actions: ['Open Schedule'] },
   booking_cancelled: { category: 'Roster', icon: ICONS.calendar, tone: 'red', actions: ['Open Schedule'] },
   booking_request_answer: { category: 'Roster', icon: ICONS.clock, tone: 'blue', actions: ['Open My Days Off'] },
+  // NexGain Delivery & Logistics drivers (sent by the database, see 20261230000000_delivery.sql).
+  dl_agreement: { category: 'Pay', icon: ICONS.document, tone: 'blue', actions: [] },
+  dl_invoice_ready: { category: 'Pay', icon: ICONS.document, tone: 'green', actions: ['Open invoice'] },
 } satisfies Record<string, TypeInfo>;
 
 export type OwnerNotificationType = keyof typeof OWNER_TYPES;

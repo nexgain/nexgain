@@ -14,6 +14,7 @@ import { systemOf } from '@/data/systems';
 import { addCategory, menuCategoriesStore, menuItemsStore, saveItem } from '@/systems/hospitality/data/menu';
 import { saveSupplier } from '@/systems/hospitality/data/ordering';
 import { gstOf } from '@/systems/hospitality/data/profit';
+import { performDeliveryAction } from '@/systems/delivery/data/ai-actions';
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const amount = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -81,6 +82,11 @@ export async function performAction(action: ActionCard): Promise<string> {
       const saved = await addCategory(text(p.name));
       return `Done! “${saved.name}” is now one of your sales types. You’ll see it on Record sale, End of day and Sales.`;
     }
+    // NexGain Delivery & Logistics (assign parcels, approve timesheets, re-book failed parcels).
+    case 'dl_assign_parcels':
+    case 'dl_approve_shifts':
+    case 'dl_rebook_failed':
+      return performDeliveryAction(action);
     default:
       throw new Error('I can’t make that change from here.');
   }

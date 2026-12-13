@@ -19,6 +19,8 @@ import { signUp } from '@/lib/auth';
 import { acceptTerms } from '@/lib/legal';
 import { completeEmployeeSignup, findInvite, saveQualifications, saveSignupAbn, saveSignupInsurance } from '@/lib/employee-signup';
 import { registerAsAgent } from '@/systems/realestate/data/realestate';
+import { StepDriver } from '@/systems/delivery/components/signup/step-driver';
+import { registerDriver } from '@/systems/delivery/data/delivery';
 import { reloadSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -142,12 +144,14 @@ export default function EmployeeSignupScreen() {
         ...(data.employmentType === 'Contractor' ? await saveSignupInsurance(saved, data.insurance) : []),
         ...(abnProblem ? [abnProblem] : []),
         ...(agentProblem ? [agentProblem] : []),
+        // NexGain Delivery & Logistics drivers: licence, e-tag and fuel card (encrypted by the database).
+        ...(data.business?.systemType === 'delivery' ? await registerDriver(saved, data) : []),
       ];
       await reloadSession();
       setFailedUploads(failed);
       setJoinedBusiness(data.business?.name ?? 'your employer');
       // Don't keep sensitive details in memory once they're saved.
-      setData((d) => ({ ...d, password: '', bsb: '', accountNumber: '', iban: '', bic: '', tfn: '' }));
+      setData((d) => ({ ...d, password: '', bsb: '', accountNumber: '', iban: '', bic: '', tfn: '', dlFuelCardNumber: '' }));
       setStep(SUCCESS);
     } catch (e) {
       const message = e instanceof Error ? e.message : '';
@@ -197,6 +201,7 @@ export default function EmployeeSignupScreen() {
       {current === 'bank' && <StepBank {...stepProps} />}
       {current === 'super' && <StepSuper {...stepProps} />}
       {current === 'additional' && <StepAdditional {...stepProps} />}
+      {current === 'driver' && <StepDriver {...stepProps} />}
       {current === 'review' && (
         <StepReview
           data={data}

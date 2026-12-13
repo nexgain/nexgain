@@ -17,6 +17,7 @@ import {
   OwnerScreen,
   ownerStyles,
   PageHeader,
+  goBack,
   IconBadge,
   RangeSelect,
   StatCard,
@@ -129,6 +130,8 @@ export default function PayrollScreen() {
   // NexGain Real Estate only: approved commission changes agents' pay, so redraw when it changes.
   useRealEstate();
   const realEstate = systemOf(business) === 'realestate';
+  // NexGain Delivery & Logistics: Payroll is a tab there too, with a back arrow (to where they came from, or Home).
+  const delivery = systemOf(business) === 'delivery';
   const lines = calculatePayLines(employees, sessions, period, statuses, now, payslips);
   const totals = payTotals(lines);
 
@@ -183,6 +186,7 @@ export default function PayrollScreen() {
     <PayrollSessionTimeout enabled={business?.country === 'AU'}>
     <OwnerScreen scrollRef={scrollRef}>
       <PageHeader
+        onBack={delivery ? () => goBack('/delivery/dashboard' as never) : undefined}
         title="Payroll"
         subtitle="Review hours, approve payments and manage your payroll."
         right={

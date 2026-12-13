@@ -21,6 +21,8 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
   const [tried, setTried] = useState(false);
   // NexGain Real Estate agencies: agent roles and "How are you paid?" (Australian real estate pay arrangements).
   const realEstate = data.business?.systemType === 'realestate';
+  // NexGain Delivery & Logistics: contractors are called subcontractors (their own ABN, invoiced weekly).
+  const delivery = data.business?.systemType === 'delivery';
   const agentChoice = !!data.rePayType && workerGroupOf(data.rePayType) === 'agent';
   const roles = realEstate ? [...AGENT_ROLES] : suggestRoles(data.business?.industry ?? null, data.business?.industryCategory ?? null);
   const today = new Date();
@@ -151,12 +153,20 @@ export function StepPersonal({ data, update, onNext, nextLabel }: EmployeeStepPr
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 style={[styles.type, selected && styles.typeSelected]}>
-                <Text style={[styles.typeText, selected && styles.typeTextSelected]}>{type}</Text>
+                <Text style={[styles.typeText, selected && styles.typeTextSelected]}>{delivery && type === 'Contractor' ? 'Subcontractor' : type}</Text>
               </Pressable>
             );
           })}
         </View>
-        {data.employmentType && WORKER_TYPE_HINT[data.employmentType] ? <Text style={styles.typeHint}>{WORKER_TYPE_HINT[data.employmentType]}</Text> : null}
+        {delivery && data.employmentType ? (
+          <Text style={styles.typeHint}>
+            {data.employmentType === 'Contractor'
+              ? 'You have your own ABN. You’re paid per drop and send a weekly invoice (made for you automatically). No payroll or super.'
+              : 'You’re paid by the hour through payroll, with tax and super.'}
+          </Text>
+        ) : data.employmentType && WORKER_TYPE_HINT[data.employmentType] ? (
+          <Text style={styles.typeHint}>{WORKER_TYPE_HINT[data.employmentType]}</Text>
+        ) : null}
       </Field>
 
       {realEstate && (
