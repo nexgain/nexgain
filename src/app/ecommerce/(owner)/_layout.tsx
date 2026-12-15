@@ -7,7 +7,9 @@ import { useCurrentEmployee } from '@/data/current-employee';
 import { useTillSalesSync } from '@/data/sales-connections';
 import { homeFor, systemOf } from '@/data/systems';
 import { EcommerceDesktopShell } from '@/systems/ecommerce/components/ec-desktop-shell';
+import { useEcStockSync } from '@/systems/ecommerce/data/catalog';
 import { useEcommerceSync } from '@/systems/ecommerce/data/ecommerce';
+import { usePurchasingSync } from '@/systems/ecommerce/data/purchasing';
 
 // E-commerce owner section: the tab bar ((tabs)/_layout.tsx) with every other
 // owner page opening on top of it.
@@ -20,6 +22,9 @@ export default function EcommerceOwnerLayout() {
   const me = useCurrentEmployee();
   // Settings from sign-up (staff, contractors, selling in person) and the sales channels.
   useEcommerceSync();
+  // Products, stock (live), materials, packaging, batches; suppliers and purchase orders.
+  useEcStockSync();
+  usePurchasingSync();
   // Card machine sales at markets (Square / Stripe / Tyro, when connected) for Transactions.
   useTillSalesSync();
 

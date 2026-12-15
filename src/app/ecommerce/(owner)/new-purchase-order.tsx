@@ -1,6 +1,6 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+import { Redirect } from 'expo-router';
 
+// Home's "New purchase order" quick action: the purchase order form.
 export default function Screen() {
-  return <EcSectionScreen id="new-purchase-order" />;
+  return <Redirect href={{ pathname: '/ecommerce/purchase-order/[id]', params: { id: 'new' } } as never} />;
 }

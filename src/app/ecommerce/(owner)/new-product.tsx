@@ -1,6 +1,6 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+import { Redirect } from 'expo-router';
 
+// Home's "Add product" quick action: the product form.
 export default function Screen() {
-  return <EcSectionScreen id="new-product" />;
+  return <Redirect href={{ pathname: '/ecommerce/product/[id]', params: { id: 'new' } } as never} />;
 }

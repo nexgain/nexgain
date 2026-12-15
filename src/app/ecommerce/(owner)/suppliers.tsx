@@ -1,6 +1,4 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+// NexGain E-commerce: Suppliers & Purchase Orders.
+import { EcommerceSuppliersScreen } from '@/systems/ecommerce/screens/suppliers-screen';
 
-export default function Screen() {
-  return <EcSectionScreen id="suppliers" />;
-}
+export default EcommerceSuppliersScreen;
