@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 
-// NexGain E-commerce (System 7): businesses that mainly sell online (Shopify,
+// NexGain E-commerce (System 8): businesses that mainly sell online (Shopify,
 // Etsy, Amazon, dropshipping, print-on-demand...). Everything lives under
 // /ecommerce/. E-commerce screens (Home, Orders, Products, More, Settings...)
 // are in (owner)/ here and src/systems/ecommerce; the rest (Payroll,

@@ -1,4 +1,4 @@
-# NexGain E-commerce (System 7) — build rules
+# NexGain E-commerce (System 8) — build rules
 
 These rules apply to every E-commerce prompt (there are 8, starting with prompt 1).
 

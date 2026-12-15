@@ -21,7 +21,7 @@
 //                   vans, runs, scanning, fuel and tolls. Its screens live
 //                   under /delivery/ and reuse the shared System 1 screens
 //                   (Payroll, Contractors, Transactions, Messages...).
-//   'ecommerce'   = System 7, NexGain E-commerce: businesses that mainly sell
+//   'ecommerce'   = System 8, NexGain E-commerce: businesses that mainly sell
 //                   online (Shopify, Etsy, Amazon, dropshipping...). Its screens
 //                   live under /ecommerce/ and reuse the shared System 1
 //                   screens; rules in docs/ecommerce/RULES.md.

@@ -1,4 +1,4 @@
-// NexGain E-commerce (System 7), prompt 1: sign-up answers, routing, the
+// NexGain E-commerce (System 8), prompt 1: sign-up answers, routing, the
 // dashboard numbers and order filters. FAKE businesses and orders only.
 import { describe, expect, it, jest } from '@jest/globals';
 

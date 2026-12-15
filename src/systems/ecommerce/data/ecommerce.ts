@@ -1,5 +1,5 @@
 // =============================================================================
-//  NexGain E-commerce (System 7): the business's settings, sales channels,
+//  NexGain E-commerce (System 8): the business's settings, sales channels,
 //  dashboard totals, and the Orders / Products lists.
 //
 //  Tables: supabase/migrations/20261231000000_ecommerce.sql

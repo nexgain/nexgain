@@ -1,5 +1,5 @@
 -- =====================================================================
--- NexGain E-commerce (System 7), prompt 1: the business, its sales channels,
+-- NexGain E-commerce (System 8), prompt 1: the business, its sales channels,
 -- orders, and the dashboard. Rules: docs/ecommerce/RULES.md.
 --
 --   * businesses.system_type can now be 'ecommerce'.

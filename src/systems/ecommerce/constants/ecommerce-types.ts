@@ -1,5 +1,5 @@
 // =============================================================================
-//  NexGain E-commerce (System 7): business types, where they sell, how they
+//  NexGain E-commerce (System 8): business types, where they sell, how they
 //  fulfil orders. The ONE place to add or change these. Sign-up, Settings and
 //  the dashboard read them. Ids are saved in ec_settings and must never change.
 // =============================================================================

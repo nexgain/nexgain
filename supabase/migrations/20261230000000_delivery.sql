@@ -41,7 +41,7 @@
 
 alter table public.businesses drop constraint if exists businesses_system_type_check;
 alter table public.businesses add constraint businesses_system_type_check
-  check (system_type in ('service', 'bookings', 'retail', 'hospitality', 'leisure', 'realestate', 'delivery'));
+  check (system_type in ('service', 'bookings', 'retail', 'hospitality', 'leisure', 'realestate', 'delivery', 'ecommerce'));
 
 -- Is this person (the signed-in user) the owner of, or a driver at, this business?
 create or replace function private.dl_member(p_business uuid)
