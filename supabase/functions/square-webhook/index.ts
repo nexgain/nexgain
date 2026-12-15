@@ -27,7 +27,7 @@ type SquareEvent = {
 };
 
 /** Business types that take sales from Square (all five systems). */
-const SUPPORTED_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure'];
+const SUPPORTED_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure', 'ecommerce'];
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 

@@ -26,6 +26,7 @@ import {
 } from '@/data/sales-connections';
 import { disconnectStripe } from '@/data/stripe';
 import { useTyro } from '@/data/tyro';
+import { useEcSettings } from '@/systems/ecommerce/data/ecommerce';
 
 type Note = { tone: 'ok' | 'error'; text: string } | null;
 
@@ -46,6 +47,7 @@ const confirm = (title: string, message: string) =>
 export function SalesConnections() {
   const business = useBusiness();
   const system = salesSystemOf(business?.systemType);
+  const ecInPerson = useEcSettings().sellsInPerson;
   const connected = useConnectedSales();
   const states = useSyncStates();
   const syncing = useSyncing();
@@ -65,7 +67,8 @@ export function SalesConnections() {
     }, []),
   );
 
-  if (!system) return null;
+  // Online stores: card machines only when they sell in person (More › Settings).
+  if (!system || (system === 'ecommerce' && !ecInPerson)) return null;
   const options = salesOptionsFor(system, business?.country);
   // Tyro's own set-up screen (it has no "log in with Tyro" page).
   const tyroRoute = system === 'bookings' ? '/bookings/tyro' : system === 'retail' ? '/retail/tyro' : `/${system === 'service' ? '' : `${system}/`}tyro`;

@@ -72,6 +72,24 @@ export type SignupData = {
   reFeePercent: string;
   /** NexGain Real Estate agencies only: the default commission split (agent's %), as typed. */
   reSplitPercent: string;
+  /** NexGain E-commerce only: the business type (src/systems/ecommerce/constants/ecommerce-types.ts). */
+  ecType: string | null;
+  /** NexGain E-commerce: where they sell (SELLING_CHANNELS ids). */
+  ecChannels: string[];
+  /** NexGain E-commerce: how they fulfil orders (FULFILMENT_METHODS ids). */
+  ecFulfilment: string[];
+  /** The business type the fulfilment methods were suggested for. */
+  ecFulfilmentFor: string | null;
+  /** NexGain E-commerce: "Do you have staff?" (null until answered). No = payroll etc. hidden. */
+  ecHasStaff: boolean | null;
+  /** NexGain E-commerce: "Do you use contractors?" (VAs, photographers...). */
+  ecContractors: boolean | null;
+  /** NexGain E-commerce: "Do you also sell in person?" (markets / pop-ups: card machine connections). */
+  ecInPerson: boolean | null;
+  /** NexGain E-commerce: the product categories they start with. */
+  ecCategories: { key: string; name: string }[];
+  /** The business type the categories were suggested for. */
+  ecCategoriesFor: string | null;
   // Step 6
   financialYearStartMonth: number;
   gstRegistered: boolean;
@@ -131,6 +149,15 @@ export const EMPTY_SIGNUP: SignupData = {
   reMode: null,
   reFeePercent: '2.2',
   reSplitPercent: '40',
+  ecType: null,
+  ecChannels: [],
+  ecFulfilment: [],
+  ecFulfilmentFor: null,
+  ecHasStaff: null,
+  ecContractors: null,
+  ecInPerson: null,
+  ecCategories: [],
+  ecCategoriesFor: null,
   financialYearStartMonth: 7,
   gstRegistered: true,
   currency: 'AUD – Australian Dollar',

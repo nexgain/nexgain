@@ -45,6 +45,9 @@ import { StepSalesTypes } from '@/systems/leisure/components/signup/step-sales-t
 import { cleanSalesTypes, findLeisureType } from '@/systems/leisure/constants/leisure-types';
 import { parsePercent, StepRealEstate } from '@/systems/realestate/components/signup/step-real-estate';
 import { DEFAULT_RE_SETTINGS, saveSignupReSettings } from '@/systems/realestate/data/realestate';
+import { StepEcommerce } from '@/systems/ecommerce/components/signup/step-ecommerce';
+import { cleanEcCategories } from '@/systems/ecommerce/constants/ecommerce-types';
+import { saveEcommerceSignup } from '@/systems/ecommerce/data/ecommerce';
 
 const STEPS = [
   { title: 'Create your account', subtitle: "Let's get started. Create your NexGain owner account." },
@@ -65,6 +68,7 @@ function systemOfSignup(data: SignupData): SystemType {
   if (data.systemType === 'hospitality') return 'hospitality';
   if (data.systemType === 'leisure') return 'leisure';
   if (data.systemType === 'realestate') return 'realestate';
+  if (data.systemType === 'ecommerce' && data.ecType) return 'ecommerce';
   if (data.systemType === 'bookings' && data.bookingTypes.length > 0) return 'bookings';
   if (data.systemType === 'retail' && data.retailType) return 'retail';
   const industry = data.industry?.category ? findIndustry(data.industry.name) : null;
@@ -100,6 +104,19 @@ function toProfile(data: SignupData): Omit<BusinessProfile, 'id' | 'inviteCode' 
     phone: '',
     reminders: DEFAULT_REMINDER_SETTINGS,
     systemType: systemOfSignup(data),
+  };
+}
+
+/** NexGain E-commerce: the sign-up answers, saved with ec_save_signup. */
+function ecommerceSignup(data: SignupData) {
+  return {
+    type: data.ecType ?? 'other',
+    channels: data.ecChannels,
+    fulfilment: data.ecFulfilment,
+    hasStaff: data.ecHasStaff === true,
+    contractors: data.ecContractors === true,
+    inPerson: data.ecInPerson === true,
+    categories: cleanEcCategories(data.ecCategories),
   };
 }
 
@@ -200,14 +217,20 @@ export default function OwnerSignupScreen() {
         });
         if (saved) console.warn('Your real estate settings were not saved; set them in More › Real estate settings.', saved);
       }
+      // NexGain E-commerce: where they sell, fulfilment, staff / contractors / in person, categories.
+      if (business.id && systemOfSignup(data) === 'ecommerce') {
+        const saved = await saveEcommerceSignup(ecommerceSignup(data));
+        if (saved) console.warn('Your store details were not saved; set them in More › Settings.', saved);
+      }
       // New Zealand: the owner's bank decides which payroll file to make (changeable in Payroll bank details).
       if (business.id && countryNeedsBank(data.country) && data.bank) {
         await savePayrollBank({ ...EMPTY_PAYER, country: data.country, bankName: data.bank }).catch(() =>
           console.warn('Your bank was not saved; it can be chosen in Payroll bank details.'),
         );
       }
-      // Australian businesses: the default super fund, saved against the business.
-      if (business.id && businessUsesSuper({ country: data.country })) {
+      // Australian businesses: the default super fund, saved against the business
+      // (not online stores with no staff: none was asked for).
+      if (business.id && businessUsesSuper({ country: data.country }) && !noStaffStore) {
         const saved = await saveDefaultFund(business.id, { name: data.superFundName, usi: data.superFundUsi, abn: data.superFundAbn });
         if (!saved) console.warn('The default super fund was not saved; it can be added in Business Profile.');
       }
@@ -272,11 +295,13 @@ export default function OwnerSignupScreen() {
         defaultSplitPercent: parsePercent(data.reSplitPercent, 100) ?? DEFAULT_RE_SETTINGS.defaultSplitPercent,
       }).catch(() => {});
     }
+    // E-commerce: save the answers again (they may have gone back and changed them).
+    if (businessId && system === 'ecommerce') saveEcommerceSignup(ecommerceSignup(data)).catch(() => {});
     // Booking businesses open NexGain Bookings; everyone else the usual dashboard.
     router.replace(homeFor('owner', businessStore.get()));
     // Australia: Single Touch Payroll setup comes next (they can tap "Set up later").
-    // Solo real estate agents have no employees, so no STP.
-    if (businessStore.get()?.country === 'AU' && !soloAgent) setTimeout(() => router.push(systemPath(systemLink('/stp/setup')) as never), 0);
+    // Solo real estate agents and online stores with no staff have no employees, so no STP.
+    if (businessStore.get()?.country === 'AU' && !soloAgent && !noStaffStore) setTimeout(() => router.push(systemPath(systemLink('/stp/setup')) as never), 0);
   }
 
   const stepProps = { data, update, onNext: goNext };
@@ -286,8 +311,15 @@ export default function OwnerSignupScreen() {
   const realEstate = system === 'realestate';
   /** Real estate: true for "It's just me", false for an agency, null for every other system. */
   const soloAgent = realEstate ? data.reMode !== 'agency' : null;
+  const ecommerce = system === 'ecommerce';
+  /** E-commerce "No, just me": no staff to invite, no payroll. */
+  const noStaffStore = ecommerce && data.ecHasStaff === false;
   const subtitle =
-    step === 3 && realEstate
+    step === 3 && ecommerce
+      ? 'Where you sell, how orders go out, and your team.'
+      : step === TEAM_STEP && noStaffStore
+        ? 'Your NexGain E-commerce account is ready.'
+      : step === 3 && realEstate
       ? 'How you work, and your usual fee.'
       : step === TEAM_STEP && soloAgent
         ? 'Your NexGain Real Estate account is ready.'
@@ -316,7 +348,9 @@ export default function OwnerSignupScreen() {
             ? STEP_NAMES.map((n) => (n === 'Services' ? 'Sales types' : n))
             : realEstate
               ? STEP_NAMES.map((n) => (n === 'Services' ? 'How you work' : soloAgent && n === 'Team & Payroll' ? 'Finish' : n))
-              : STEP_NAMES
+              : ecommerce
+                ? STEP_NAMES.map((n) => (n === 'Services' ? 'Your store' : noStaffStore && n === 'Team & Payroll' ? 'Finish' : n))
+                : STEP_NAMES
       }
       step={step}
       title={
@@ -328,7 +362,9 @@ export default function OwnerSignupScreen() {
               ? 'Product categories'
               : step === 3 && realEstate
                 ? 'How you work'
-                : step === TEAM_STEP && soloAgent
+                : step === 3 && ecommerce
+                  ? 'Your online store'
+                : step === TEAM_STEP && (soloAgent || noStaffStore)
                   ? 'You’re all set'
                   : STEPS[step].title
       }
@@ -360,6 +396,8 @@ export default function OwnerSignupScreen() {
           <StepSalesTypes {...stepProps} />
         ) : realEstate ? (
           <StepRealEstate {...stepProps} />
+        ) : ecommerce ? (
+          <StepEcommerce {...stepProps} />
         ) : (
           <StepServices {...stepProps} />
         ))}
@@ -372,7 +410,18 @@ export default function OwnerSignupScreen() {
           <Text style={styles.note}>Creating your account and business…</Text>
         </View>
       )}
-      {step === TEAM_STEP && inviteCode && <StepTeam inviteCode={inviteCode} onFinish={finish} solo={soloAgent === true} />}
+      {step === TEAM_STEP && inviteCode && (
+        <StepTeam
+          inviteCode={inviteCode}
+          onFinish={finish}
+          solo={soloAgent === true || noStaffStore}
+          soloMessage={
+            noStaffStore
+              ? 'It’s just you for now, so there’s no payroll or staff to set up. If you hire staff later, switch on “I have staff” in More › Settings.'
+              : undefined
+          }
+        />
+      )}
     </SignupShell>
   );
 }

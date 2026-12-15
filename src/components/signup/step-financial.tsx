@@ -37,8 +37,9 @@ export function financialErrors(data: StepProps['data']) {
   const e: Record<string, string | null> = { country: data.country ? null : 'Choose the country your business is in.' };
   // New Zealand: each bank has its own payroll file, so ask which one.
   if (countryNeedsBank(data.country) && !NZ_BANKS.some((b) => b.id === data.bank)) e.bank = 'Choose your bank.';
-  // Australian businesses: a default super fund for staff who choose "use my employer's fund".
-  if (data.country && businessUsesSuper({ country: data.country })) {
+  // Australian businesses: a default super fund for staff who choose "use my employer's fund"
+  // (not online stores with no staff: they add one in Business Profile if they hire).
+  if (data.country && businessUsesSuper({ country: data.country }) && !noStaffStore(data)) {
     e.superFundName = requiredError(data.superFundName, 'the fund’s name');
     e.superFundUsi = usiError(data.superFundUsi);
     e.superFundAbn = abnError(data.superFundAbn);
@@ -46,11 +47,15 @@ export function financialErrors(data: StepProps['data']) {
   return Object.fromEntries(Object.entries(e).filter((x): x is [string, string] => !!x[1]));
 }
 
+/** NexGain E-commerce "No, just me": no staff, so no default super fund. */
+const noStaffStore = (data: StepProps['data']) => data.systemType === 'ecommerce' && data.ecHasStaff === false;
+
 export function StepFinancial({ data, update, onNext }: StepProps) {
   const [tried, setTried] = useState(false);
   const errors = financialErrors(data);
   const err = (key: string) => (tried ? errors[key] : undefined);
   const usesSuper = !!data.country && businessUsesSuper({ country: data.country });
+  const askSuper = usesSuper && !noStaffStore(data);
 
   return (
     <>
@@ -79,7 +84,7 @@ export function StepFinancial({ data, update, onNext }: StepProps) {
         </Field>
       )}
 
-      {usesSuper && (
+      {askSuper && (
         <>
           <Text style={styles.heading}>Default super fund</Text>
           <Note>
@@ -118,7 +123,7 @@ export function StepFinancial({ data, update, onNext }: StepProps) {
               ? data.gstRegistered
                 ? 'NexGain works out the GST in your agency fees and spending each quarter.'
                 : "NexGain won't work out GST for you."
-              : data.systemType === 'hospitality' || data.systemType === 'leisure'
+              : data.systemType === 'hospitality' || data.systemType === 'leisure' || data.systemType === 'ecommerce'
               ? data.gstRegistered
                 ? 'NexGain tracks the GST in your sales and spending each quarter.'
                 : "NexGain won't work out GST for you."

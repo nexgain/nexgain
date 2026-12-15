@@ -32,7 +32,7 @@ import { fetchCharge, importCharges } from '../_shared/sales/stripe.ts';
 import { verifyStripeSignature, type CheckoutSession } from '../_shared/stripe.ts';
 
 /** Business types that take sales (all five systems). */
-const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure'];
+const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure', 'ecommerce'];
 type Db = ReturnType<typeof adminDb>;
 
 /**

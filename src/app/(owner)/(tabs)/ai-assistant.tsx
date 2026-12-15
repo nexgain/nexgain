@@ -56,6 +56,14 @@ const REAL_ESTATE_SUGGESTIONS: { label: string; question: string; icon: IconName
   { label: 'How much GST do I owe?', question: 'How much GST is in my fees this quarter?', icon: OwnerIcons.receipt },
 ];
 
+/** NexGain E-commerce: online sales, profit, spending and GST. */
+const ECOMMERCE_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
+  { label: 'How’s my profit this month?', question: 'What’s my profit this month after expenses?', icon: OwnerIcons.money },
+  { label: 'Where is my money going?', question: 'What are my biggest expenses this month?', icon: OwnerIcons.trendingUp },
+  { label: 'How much GST do I owe?', question: 'How much GST do I owe this quarter?', icon: OwnerIcons.receipt },
+  { label: 'Ideas to sell more', question: 'Give me three practical ideas to sell more online this month.', icon: OwnerIcons.lightbulb },
+];
+
 /** Agencies with staff: agents, commission and rentals too. */
 const AGENCY_SUGGESTIONS: { label: string; question: string; icon: IconName }[] = [
   { label: 'How is the agency going?', question: 'How much agency commission have we kept this month, and what’s our profit?', icon: OwnerIcons.money },
@@ -102,6 +110,8 @@ export default function AiAssistantScreen() {
       ? HOSPITALITY_SUGGESTIONS
       : system === 'leisure'
         ? LEISURE_SUGGESTIONS
+        : system === 'ecommerce'
+          ? ECOMMERCE_SUGGESTIONS
         : system === 'realestate'
           ? agency
             ? AGENCY_SUGGESTIONS

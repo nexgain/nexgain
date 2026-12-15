@@ -24,7 +24,7 @@ import { TyroError } from '../_shared/tyro.ts';
 
 const BACKFILL_DAYS = 90;
 const TIME_BUDGET_MS = 45_000;
-const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure'];
+const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure', 'ecommerce'];
 const NAMES: Record<string, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro' };
 
 /** One page of sales from `from` (ISO), continuing at `cursor`: how many were saved and where to carry on. */

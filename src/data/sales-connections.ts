@@ -47,7 +47,7 @@ export const CHANNEL_FILTERS: { value: ChannelFilter; label: string }[] = [
 export const channelMatches = (filter: ChannelFilter, channel: string | null | undefined) =>
   filter === 'all' || (filter === 'online' ? isOnline(channel) : !isOnline(channel));
 
-type SystemType = 'service' | 'hospitality' | 'leisure' | 'retail' | 'bookings' | 'realestate';
+type SystemType = 'service' | 'hospitality' | 'leisure' | 'retail' | 'bookings' | 'realestate' | 'ecommerce';
 
 const STRIPE_SUB = 'Payments on your Stripe account: website, QR ordering, payment links, Stripe invoices and card readers';
 
@@ -85,6 +85,12 @@ export const SALES_OPTIONS: Record<SystemType, { source: SalesSource; sub: strin
   ],
   // Real estate: only Tyro (its EFTPOS sales are off until the owner turns them on).
   realestate: [{ source: 'tyro', sub: 'Card payments on a Tyro EFTPOS machine (optional)' }],
+  // E-commerce: card machines at markets and pop-ups (shown only when they sell in person).
+  ecommerce: [
+    { source: 'square', sub: 'Card payments at markets and pop-ups on your Square reader' },
+    { source: 'stripe', sub: 'Card payments at markets on your Stripe reader' },
+    { source: 'tyro', sub: 'Card payments at markets on your Tyro EFTPOS machine' },
+  ],
 };
 
 /** The options to show a business: Tyro only for Australian businesses. */
@@ -97,7 +103,8 @@ export const salesSystemOf = (systemType: string | null | undefined): SystemType
   systemType === 'leisure' ||
   systemType === 'retail' ||
   systemType === 'bookings' ||
-  systemType === 'realestate'
+  systemType === 'realestate' ||
+  systemType === 'ecommerce'
     ? systemType
     : null;
 

@@ -33,13 +33,20 @@ const under = (path: string, list: string[]) => list.some((p) => path === p || p
 export function systemPath(path: string, system = systemOf(businessStore.get())): string {
   if (!usesSharedScreens(system)) return path;
   const folder = `/${system}`;
-  const name = system === 'leisure' ? 'NexGain Entertainment & Leisure' : system === 'realestate' ? 'NexGain Real Estate' : 'NexGain Hospitality';
+  const name =
+    system === 'leisure'
+      ? 'NexGain Entertainment & Leisure'
+      : system === 'realestate'
+        ? 'NexGain Real Estate'
+        : system === 'ecommerce'
+          ? 'NexGain E-commerce'
+          : 'NexGain Hospitality';
   // Relative links, the start page, login pages and already-prefixed links stay as they are.
-  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure', '/realestate'])) return path;
+  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure', '/realestate', '/ecommerce'])) return path;
   const [pathname, query = ''] = path.split('?');
   // A shared screen opening one invoice (e.g. from GST): the venue's own invoice page
   // (NexGain Real Estate has no customer invoices: its home page).
-  if (pathname === '/invoices/[id]') return system === 'realestate' ? `${folder}/dashboard` : `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
+  if (pathname === '/invoices/[id]') return system === 'realestate' || system === 'ecommerce' ? `${folder}/dashboard` : `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
   // The AI Assistant is the venue's AI tab.
   if (pathname === '/ai-assistant') return `${folder}/ai${query ? `?${query}` : ''}`;
   if (under(pathname, NOT_IN_HOSPITALITY)) {
@@ -60,12 +67,12 @@ export function systemHref<T extends Href>(href: T): T {
 
 /** True when the path is an employee page (used by the hospitality employee layout). */
 export function isEmployeePath(path: string) {
-  return under(path.replace(/^\/(hospitality|leisure|realestate)/, ''), EMPLOYEE_PAGES);
+  return under(path.replace(/^\/(hospitality|leisure|realestate|ecommerce)/, ''), EMPLOYEE_PAGES);
 }
 
 /** The path without "/hospitality", "/leisure" or "/realestate" in front, e.g. for matching the side menu. */
 export function withoutSystemPrefix(path: string) {
-  return path.replace(/^\/(hospitality|leisure|realestate)(?=\/|$)/, '') || '/';
+  return path.replace(/^\/(hospitality|leisure|realestate|ecommerce)(?=\/|$)/, '') || '/';
 }
 
 /** expo-router's router, with links kept inside the business's own system. */
