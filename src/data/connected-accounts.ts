@@ -14,7 +14,7 @@ import { createStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 
 /** Providers the server knows (supabase/functions/_shared/connections.ts). */
-export type Provider = 'google' | 'microsoft' | 'square';
+export type Provider = 'google' | 'microsoft' | 'square' | 'lightspeed';
 
 /** The ones quotes, invoices and reminders can send from. */
 export const EMAIL_PROVIDERS: Provider[] = ['google', 'microsoft'];
@@ -36,7 +36,7 @@ type AccountRow = { provider: Provider; account_email: string; connected_at: str
 /** The email app each provider sends as. */
 export const EMAIL_PROVIDER: Partial<Record<EmailApp, Provider>> = { gmail: 'google', outlook: 'microsoft' };
 
-export const PROVIDER_NAME: Record<Provider, string> = { google: 'Google', microsoft: 'Microsoft', square: 'Square' };
+export const PROVIDER_NAME: Record<Provider, string> = { google: 'Google', microsoft: 'Microsoft', square: 'Square', lightspeed: 'Lightspeed Retail' };
 
 export const connectedAccountsStore = createStore<ConnectedAccount[]>([]);
 

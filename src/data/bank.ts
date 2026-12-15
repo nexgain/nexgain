@@ -74,7 +74,7 @@ export const PAYOUTS_CATEGORY = 'Payouts';
 export const isMovedMoney = (category: string | null | undefined) => category === TRANSFERS_CATEGORY || category === PAYOUTS_CATEGORY;
 
 /** Where sales money can come from (a connected till, online shop or Stripe). */
-export type PayoutSource = 'square' | 'shopify' | 'stripe' | 'tyro';
+export type PayoutSource = 'square' | 'shopify' | 'stripe' | 'tyro' | 'lightspeed';
 
 /** Which connected service paid this money into the bank, going by its description. */
 export function payoutSourceOf(t: Pick<BankTransaction, 'amount' | 'merchant' | 'description'>): PayoutSource | null {
@@ -84,6 +84,8 @@ export function payoutSourceOf(t: Pick<BankTransaction, 'amount' | 'merchant' | 
   if (/shopify/.test(text)) return 'shopify';
   if (/stripe/.test(text)) return 'stripe';
   if (/\btyro\b/.test(text)) return 'tyro';
+  // Lightspeed Payments: the till's card money paid into the bank (only a payout once Lightspeed is connected).
+  if (/lightspeed/.test(text)) return 'lightspeed';
   return null;
 }
 

@@ -5,7 +5,8 @@
 // Tyro (Australian businesses): the EFTPOS machines' sales, amount only (the
 // machines don't know the items); connected in 4 steps (src/data/tyro.ts), and
 // read from Tyro by sales-sync whenever the app opens (Tyro doesn't send them).
-// Coming next: Shopify, WooCommerce, CSV upload (and later Lightspeed, Zeller:
+// Lightspeed Retail (X-Series till): shops and entertainment & leisure venues only.
+// Coming next: Shopify, WooCommerce, CSV upload (and later Zeller, Doshii:
 // add them to SALES_OPTIONS below once their server side is built; see
 // supabase/functions/_shared/sales/import.ts).
 //
@@ -23,10 +24,10 @@ import { isAustralia, loadTyro, tyroStore, useTyro } from '@/data/tyro';
 import { supabase } from '@/lib/supabase';
 import { matchPayouts, payoutText, type MoneyIn } from '@/systems/hospitality/data/money';
 
-export type SalesSource = 'square' | 'stripe' | 'tyro';
+export type SalesSource = 'square' | 'stripe' | 'tyro' | 'lightspeed';
 export type Channel = 'in_person' | 'online' | 'qr_table' | 'pickup_delivery';
 
-export const SOURCE_NAME: Record<SalesSource, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro' };
+export const SOURCE_NAME: Record<SalesSource, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro', lightspeed: 'Lightspeed Retail' };
 
 export const CHANNEL_NAME: Record<Channel, string> = {
   in_person: 'In person',
@@ -69,11 +70,15 @@ export const SALES_OPTIONS: Record<SystemType, { source: SalesSource; sub: strin
     { source: 'tyro', sub: TYRO_SUB },
   ],
   leisure: [
+    // Lightspeed Retail (X-Series): what was sold at the till (drinks, snacks, games, entry passes...).
+    { source: 'lightspeed', sub: 'Your Lightspeed till: every item sold, for sales and best sellers' },
     { source: 'square', sub: 'Your till and Square Online bookings' },
     { source: 'stripe', sub: 'Memberships, classes and passes paid on your Stripe account' },
     { source: 'tyro', sub: TYRO_SUB },
   ],
   retail: [
+    // Lightspeed Retail (X-Series): items matched to your products by SKU / barcode; stock goes down.
+    { source: 'lightspeed', sub: 'Your Lightspeed till: every item sold, matched to your products (stock goes down)' },
     { source: 'square', sub: 'Your till and Square Online shop' },
     { source: 'stripe', sub: STRIPE_SUB },
     { source: 'tyro', sub: TYRO_SUB },
@@ -281,6 +286,7 @@ export function useConnectedSales(): Set<SalesSource> {
   const tyro = useTyro();
   const set = new Set<SalesSource>();
   if (accounts.some((a) => a.provider === 'square')) set.add('square');
+  if (accounts.some((a) => a.provider === 'lightspeed')) set.add('lightspeed');
   if (stripe?.connected) set.add('stripe');
   if (tyro?.connection) set.add('tyro');
   return set;

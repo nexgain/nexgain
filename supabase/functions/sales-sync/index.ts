@@ -1,7 +1,9 @@
 // Supabase Edge Function: brings in sales from the owner's connected till /
 // online shop / Stripe account ("Sync now", and the first import of the last 90 days).
 //
-// POST { source: "square" | "stripe" | "tyro" }   (signed in as the business owner)
+// POST { source: "square" | "stripe" | "tyro" | "lightspeed" }   (signed in as the business owner)
+//   Lightspeed (retail and leisure only): products first, then the last 90 days of
+//   sales, then everything changed since (see _shared/sales/lightspeed.ts).
 //   -> { done, imported, lastSaleAt }
 //   The first import can be big, so each call does about 45 seconds of work and
 //   remembers where it got to; the app calls again until done is true. After
@@ -19,13 +21,16 @@ import { noteSync, type SaleSource } from '../_shared/sales/import.ts';
 import { importPayments, SquareClient } from '../_shared/sales/square.ts';
 import { chargesPage, importCharges } from '../_shared/sales/stripe.ts';
 import { importTransactions, nextDay, todayIn, transactionsPage } from '../_shared/sales/tyro.ts';
+import { LightspeedClient, LightspeedError, runLightspeedSync } from '../_shared/sales/lightspeed.ts';
 import { StripeError } from '../_shared/stripe.ts';
 import { TyroError } from '../_shared/tyro.ts';
 
 const BACKFILL_DAYS = 90;
 const TIME_BUDGET_MS = 45_000;
 const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure', 'ecommerce'];
-const NAMES: Record<string, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro' };
+const NAMES: Record<string, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro', lightspeed: 'Lightspeed' };
+/** Lightspeed Retail is offered to shops and entertainment & leisure venues only. */
+const LIGHTSPEED_TYPES = ['retail', 'leisure'];
 
 /** One page of sales from `from` (ISO), continuing at `cursor`: how many were saved and where to carry on. */
 type Pager = (from: string, cursor: string | null) => Promise<{ imported: number; cursor: string | null }>;
@@ -39,13 +44,23 @@ Deno.serve(async (req) => {
   let source: SaleSource = 'square';
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.source !== 'square' && body.source !== 'stripe' && body.source !== 'tyro') return reply(400, { error: 'source', message: 'That isn’t connected yet.' });
+    if (body.source !== 'square' && body.source !== 'stripe' && body.source !== 'tyro' && body.source !== 'lightspeed') return reply(400, { error: 'source', message: 'That isn’t connected yet.' });
     source = body.source;
     businessId = await ownerBusinessId(req, db);
     if (!businessId) return reply(403, { error: 'owner_only', message: 'Only the business owner can sync sales.' });
     const { data: biz } = await db.from('businesses').select('system_type, stripe_account_id, timezone').eq('id', businessId).maybeSingle();
     const types = source === 'tyro' ? [...SALES_TYPES, 'realestate'] : SALES_TYPES;
     if (!types.includes(biz?.system_type ?? '')) return reply(400, { error: 'type', message: 'Sales syncing isn’t available for this business.' });
+
+    // Lightspeed: its own change feed (products, then sales), resumable.
+    if (source === 'lightspeed') {
+      if (!LIGHTSPEED_TYPES.includes(biz?.system_type ?? '')) return reply(400, { error: 'type', message: 'Lightspeed Retail is for shops and entertainment venues.' });
+      const client = await LightspeedClient.forBusiness(db, businessId);
+      if (!client) return reply(404, { error: 'not_connected', message: 'Lightspeed isn’t connected.' });
+      const r = await runLightspeedSync(db, client, TIME_BUDGET_MS);
+      const { data: after } = await db.from('pos_sync_state').select('last_sale_at').eq('business_id', businessId).eq('source', source).maybeSingle();
+      return reply(200, { done: r.done, imported: r.imported, products: r.products, lastSaleAt: after?.last_sale_at ?? null });
+    }
 
     // How to read one page of sales for this source.
     let page: Pager;
@@ -120,6 +135,9 @@ Deno.serve(async (req) => {
     }
     const reconnect =
       e instanceof ReconnectNeeded || ((e instanceof StripeError || e instanceof TyroError) && (e.status === 401 || e.status === 403));
+    if (e instanceof LightspeedError && e.status === 429) {
+      return reply(429, { error: 'busy', message: 'Lightspeed is busy right now. NexGain keeps syncing in the background; try again in a few minutes.' });
+    }
     if (reconnect) {
       return reply(401, { error: 'reconnect', message: `${NAMES[source]} needs connecting again (to allow NexGain to read your sales). Tap Connect.` });
     }

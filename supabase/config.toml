@@ -98,6 +98,15 @@ verify_jwt = true
 [functions.square-webhook]
 verify_jwt = false
 
+# lightspeed-webhook: Lightspeed Retail isn't signed in; every message's X-Signature
+# (HMAC-SHA256 with LIGHTSPEED_CLIENT_SECRET) is checked.
+[functions.lightspeed-webhook]
+verify_jwt = false
+
+# lightspeed-poll: the 5-minute timer (no login; its x-cron-secret password is checked).
+[functions.lightspeed-poll]
+verify_jwt = false
+
 # unsubscribe: the link in reminder / offer emails (people aren't signed in; the
 # secret code in the link is the check).
 [functions.unsubscribe]
@@ -107,3 +116,8 @@ verify_jwt = false
 # Tyro-Connect-Signature is checked. tyro-connect stays signed in (owner only).
 [functions.tyro-webhook]
 verify_jwt = false
+
+# NexGain Delivery & Logistics: reads a fuel docket photo (the owner, or the
+# driver whose folder the photo is in). Secret: ANTHROPIC_API_KEY.
+[functions.delivery-fuel-receipt]
+verify_jwt = true

@@ -8,7 +8,9 @@
 //  (public.pos_apply_sale) puts it into the business type's own tables:
 //    café -> menu_sales, retail -> sales (stock goes down), bookings -> booking paid.
 //
-//  ADDING ANOTHER PLATFORM LATER (Tyro, Lightspeed, Zeller...):
+//  Lightspeed Retail X-Series: lightspeed.ts (returns are their own sales, voids reverse).
+//
+//  ADDING ANOTHER PLATFORM LATER (Shopify, Doshii, Tyro, Zeller...):
 //    1. supabase/functions/_shared/sales/<platform>.ts: fetch its sales and turn
 //       each one into a SaleIn (see square.ts as the example).
 //    2. Its login in _shared/connections.ts (PROVIDERS) if it uses one.
@@ -39,6 +41,8 @@ export type SaleLineIn = {
   gst: number;
   /** A payment with no items (saved with its description; never "matched"). */
   oneOff?: boolean;
+  /** The discount given on this line (dollars), where the platform says (Lightspeed). */
+  discount?: number;
 };
 
 export type SaleIn = {
@@ -70,6 +74,16 @@ export type SaleIn = {
    * consent = they ticked the checkout's own "send me offers" box.
    */
   customer?: { name: string; email: string; phone: string; address: string; consent: boolean } | null;
+  /**
+   * Lightspeed (and later tills that work the same way): 'voided' = cancelled after
+   * it was rung up, so its revenue and stock are reversed. Left out = completed.
+   */
+  status?: 'completed' | 'voided';
+  /**
+   * A return rung up as its own sale (Lightspeed): the original sale's id on the
+   * platform. Its lines have negative quantities (the items coming back).
+   */
+  returnOfExternalId?: string | null;
   lines: SaleLineIn[];
 };
 
@@ -113,7 +127,21 @@ export async function saveSale(db: Db, businessId: string, sale: SaleIn): Promis
     description: cut(sale.description, 500),
     customer_email: cut(sale.customerEmail, 200),
     updated_at: new Date().toISOString(),
+    // Only sent by platforms that use them (needs 20261229000000_lightspeed.sql).
+    ...(sale.status ? { status: sale.status } : {}),
   };
+  if (sale.returnOfExternalId) {
+    const { data: original } = await db
+      .from('pos_sales')
+      .select('id')
+      .eq('business_id', businessId)
+      .eq('source', sale.source)
+      .eq('external_id', cut(sale.returnOfExternalId, 200))
+      .maybeSingle();
+    // The original may arrive later (the database links it then), or never (sold before
+    // the first 90 days): the return still counts on its own.
+    Object.assign(row, { return_of: original?.id ?? null, return_of_external: cut(sale.returnOfExternalId, 200) });
+  }
   const { data, error } = await db.from('pos_sales').upsert(row, { onConflict: 'business_id,source,external_id' }).select('id').single();
   if (error || !data) throw new Error(`saving the sale: ${error?.message}`);
   const saleId = data.id as string;
@@ -132,6 +160,8 @@ export async function saveSale(db: Db, businessId: string, sale: SaleIn): Promis
         total: round2(l.total),
         gst: round2(l.gst),
         one_off: !!l.oneOff,
+        // Only sent by platforms that give it (needs 20261229000000_lightspeed.sql).
+        ...(l.discount !== undefined ? { discount: round2(l.discount) } : {}),
         sort: i,
       })),
     );

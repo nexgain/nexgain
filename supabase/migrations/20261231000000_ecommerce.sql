@@ -31,7 +31,7 @@
 
 alter table public.businesses drop constraint if exists businesses_system_type_check;
 alter table public.businesses add constraint businesses_system_type_check
-  check (system_type in ('service', 'bookings', 'retail', 'hospitality', 'leisure', 'realestate', 'ecommerce'));
+  check (system_type in ('service', 'bookings', 'retail', 'hospitality', 'leisure', 'realestate', 'delivery', 'ecommerce'));
 
 -- ---------------------------------------------------------------------
 -- Settings from sign-up

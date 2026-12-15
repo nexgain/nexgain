@@ -2,7 +2,7 @@
 //  NexGain E-commerce (System 7): the business's settings, sales channels,
 //  dashboard totals, and the Orders / Products lists.
 //
-//  Tables: supabase/migrations/20261229000000_ecommerce.sql
+//  Tables: supabase/migrations/20261231000000_ecommerce.sql
 //    ec_settings, ec_channels, ec_orders (+ ec_order_items), ec_daily_totals.
 //  Products, variants, stock, suppliers and purchase orders are NexGain
 //  Retail's tables (scoped to the business), so stock works the same way.
@@ -99,7 +99,7 @@ function channelFrom(r: Row): EcChannel {
 
 export type EcommerceState = {
   loaded: boolean;
-  /** The database update (20261229000000_ecommerce.sql) hasn't been run yet. */
+  /** The database update (20261231000000_ecommerce.sql) hasn't been run yet. */
   notReady: boolean;
   settings: EcSettings;
   channels: EcChannel[];

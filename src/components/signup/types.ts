@@ -37,6 +37,8 @@ export type SignupData = {
   retailType: string | null;
   /** NexGain Entertainment & Leisure only: the venue type (an id from leisure-types.ts). */
   leisureType: string | null;
+  /** NexGain Delivery & Logistics only: the delivery business type (an id from delivery-types.ts). */
+  deliveryType: string | null;
   // Step 3
   businessType: string;
   teamSize: string;
@@ -72,6 +74,15 @@ export type SignupData = {
   reFeePercent: string;
   /** NexGain Real Estate agencies only: the default commission split (agent's %), as typed. */
   reSplitPercent: string;
+  /** NexGain Delivery & Logistics only (step 4, "Your delivery setup"), as typed. */
+  dlDepot: string;
+  /** Employee drivers' usual hourly rate. */
+  dlHourlyRate: string;
+  /** Subcontractors' usual rate per drop, and their cut of it (%). */
+  dlRatePerDrop: string;
+  dlSubbieCut: string;
+  /** Who pays for fuel by default. */
+  dlFuelPaidBy: 'business' | 'driver';
   /** NexGain E-commerce only: the business type (src/systems/ecommerce/constants/ecommerce-types.ts). */
   ecType: string | null;
   /** NexGain E-commerce: where they sell (SELLING_CHANNELS ids). */
@@ -129,6 +140,7 @@ export const EMPTY_SIGNUP: SignupData = {
   hospitalityType: null,
   retailType: null,
   leisureType: null,
+  deliveryType: null,
   // The business structure (Sole Trader, Company...): empty until the owner picks one.
   businessType: '',
   teamSize: '1–5',
@@ -149,6 +161,11 @@ export const EMPTY_SIGNUP: SignupData = {
   reMode: null,
   reFeePercent: '2.2',
   reSplitPercent: '40',
+  dlDepot: '',
+  dlHourlyRate: '32',
+  dlRatePerDrop: '2.50',
+  dlSubbieCut: '85',
+  dlFuelPaidBy: 'business',
   ecType: null,
   ecChannels: [],
   ecFulfilment: [],

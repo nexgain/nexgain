@@ -82,10 +82,17 @@ describe('every system can connect Square and Stripe', () => {
   it('offers both to all five systems', () => {
     for (const system of ['service', 'bookings', 'retail', 'hospitality', 'leisure']) {
       expect(salesSystemOf(system)).toBe(system);
-      // (Tyro too, shown to Australian businesses only: see "Tyro" below.)
-      expect(SALES_OPTIONS[salesSystemOf(system)!].map((o) => o.source)).toEqual(['square', 'stripe', 'tyro']);
+      // (Tyro too, shown to Australian businesses only: see "Tyro" below. Lightspeed: retail and leisure only, below.)
+      expect(SALES_OPTIONS[salesSystemOf(system)!].map((o) => o.source).filter((s) => s !== 'lightspeed')).toEqual(['square', 'stripe', 'tyro']);
     }
     expect(salesSystemOf('something else')).toBeNull();
+  });
+  it('offers Lightspeed Retail to shops and entertainment & leisure venues only', () => {
+    const offers = (system: string) => SALES_OPTIONS[salesSystemOf(system)!].some((o) => o.source === 'lightspeed');
+    expect(['retail', 'leisure'].map(offers)).toEqual([true, true]);
+    expect(['service', 'bookings', 'hospitality'].map(offers)).toEqual([false, false, false]);
+    // Real estate: only Tyro (see "Tyro" below), never Lightspeed.
+    expect(SALES_OPTIONS.realestate.some((o) => o.source === 'lightspeed')).toBe(false);
   });
   it('makes Stripe income lines too', () => {
     const lines = salesIncome([{ day: '2026-12-01', source: 'stripe', channel: 'online', sales: 2, total: 90, refunded: 15, fees: 1.84, gst: 0, tips: 0 }]);
@@ -95,9 +102,9 @@ describe('every system can connect Square and Stripe', () => {
 
 describe('Tyro', () => {
   it('is offered to Australian businesses only, in every system (only Tyro in real estate)', () => {
-    expect(salesOptionsFor('retail', 'AU').map((o) => o.source)).toEqual(['square', 'stripe', 'tyro']);
+    expect(salesOptionsFor('retail', 'AU').map((o) => o.source)).toEqual(['lightspeed', 'square', 'stripe', 'tyro']);
     expect(salesOptionsFor('retail', null).map((o) => o.source)).toContain('tyro');
-    expect(salesOptionsFor('retail', 'GB').map((o) => o.source)).toEqual(['square', 'stripe']);
+    expect(salesOptionsFor('retail', 'GB').map((o) => o.source)).toEqual(['lightspeed', 'square', 'stripe']);
     expect(salesOptionsFor('realestate', 'AU').map((o) => o.source)).toEqual(['tyro']);
     expect(salesOptionsFor('realestate', 'NZ')).toEqual([]);
     expect(salesSystemOf('realestate')).toBe('realestate');

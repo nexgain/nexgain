@@ -38,15 +38,18 @@ export function systemPath(path: string, system = systemOf(businessStore.get()))
       ? 'NexGain Entertainment & Leisure'
       : system === 'realestate'
         ? 'NexGain Real Estate'
-        : system === 'ecommerce'
-          ? 'NexGain E-commerce'
-          : 'NexGain Hospitality';
+        : system === 'delivery'
+          ? 'NexGain Delivery & Logistics'
+          : system === 'ecommerce'
+            ? 'NexGain E-commerce'
+            : 'NexGain Hospitality';
   // Relative links, the start page, login pages and already-prefixed links stay as they are.
-  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure', '/realestate', '/ecommerce'])) return path;
+  if (!path.startsWith('/') || path === '/' || under(path, GLOBAL) || under(path, ['/hospitality', '/bookings', '/retail', '/leisure', '/realestate', '/delivery', '/ecommerce'])) return path;
   const [pathname, query = ''] = path.split('?');
   // A shared screen opening one invoice (e.g. from GST): the venue's own invoice page
-  // (NexGain Real Estate has no customer invoices: its home page).
-  if (pathname === '/invoices/[id]') return system === 'realestate' || system === 'ecommerce' ? `${folder}/dashboard` : `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
+  // (NexGain Real Estate, Delivery and E-commerce have no customer invoices: the home page).
+  if (pathname === '/invoices/[id]')
+    return system === 'realestate' || system === 'delivery' || system === 'ecommerce' ? `${folder}/dashboard` : `${folder}/invoice/[id]${query ? `?${query}` : ''}`;
   // The AI Assistant is the venue's AI tab.
   if (pathname === '/ai-assistant') return `${folder}/ai${query ? `?${query}` : ''}`;
   if (under(pathname, NOT_IN_HOSPITALITY)) {
@@ -67,12 +70,12 @@ export function systemHref<T extends Href>(href: T): T {
 
 /** True when the path is an employee page (used by the hospitality employee layout). */
 export function isEmployeePath(path: string) {
-  return under(path.replace(/^\/(hospitality|leisure|realestate|ecommerce)/, ''), EMPLOYEE_PAGES);
+  return under(path.replace(/^\/(hospitality|leisure|realestate|delivery|ecommerce)/, ''), EMPLOYEE_PAGES);
 }
 
 /** The path without "/hospitality", "/leisure" or "/realestate" in front, e.g. for matching the side menu. */
 export function withoutSystemPrefix(path: string) {
-  return path.replace(/^\/(hospitality|leisure|realestate|ecommerce)(?=\/|$)/, '') || '/';
+  return path.replace(/^\/(hospitality|leisure|realestate|delivery|ecommerce)(?=\/|$)/, '') || '/';
 }
 
 /** expo-router's router, with links kept inside the business's own system. */
@@ -102,6 +105,11 @@ export function useIsHospitality() {
 /** True for NexGain Real Estate (solo agents and agencies). */
 export function useIsRealEstate() {
   return systemOf(useBusiness()) === 'realestate';
+}
+
+/** True for NexGain Delivery & Logistics (couriers and parcel delivery). */
+export function useIsDelivery() {
+  return systemOf(useBusiness()) === 'delivery';
 }
 
 /** True for NexGain Entertainment & Leisure venues. */

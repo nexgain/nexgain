@@ -27,18 +27,21 @@ export function StepConnect({
   const food = data.systemType === 'hospitality' || data.systemType === 'leisure';
   const leisure = data.systemType === 'leisure';
   const realEstate = data.systemType === 'realestate';
+  const delivery = data.systemType === 'delivery';
   // Online stores send supplier orders and emails to customers, not quotes.
   const ecommerce = data.systemType === 'ecommerce';
   const bsbDigits = data.bankBsb.replace(/\D/g, '');
   const errors = {
-    businessEmail: !isEmail(data.businessEmail) && (food || realEstate || ecommerce ? 'Enter your business email address.' : 'Enter the email address you send quotes and invoices from.'),
+    businessEmail: !isEmail(data.businessEmail) && (food || realEstate || delivery || ecommerce ? 'Enter your business email address.' : 'Enter the email address you send quotes and invoices from.'),
     bsb: bsbDigits.length > 0 && bsbDigits.length !== 6 && 'A BSB has 6 digits.',
   };
 
   return (
     <>
       <Text style={styles.cardText}>
-        {ecommerce
+        {delivery
+          ? 'Connect Gmail or Outlook so emails to clients and drivers come from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'
+          : ecommerce
           ? 'Connect Gmail or Outlook so purchase orders to suppliers and emails to customers come from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'
           : realEstate
           ? 'Connect Gmail or Outlook so emails to vendors, buyers and tenants come from your own email address. Or choose Mail or Other to have them open in your phone’s email app, ready to send.'

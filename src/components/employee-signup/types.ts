@@ -123,6 +123,18 @@ export type EmployeeSignupData = {
   qualifications: SignupQualification[];
   /** Contractors only. */
   insurance: SignupInsurance[];
+  /** NexGain Delivery & Logistics drivers ("Driver details" step): licence, e-tag and fuel card.
+   *  The fuel card number is sent once to the database, which encrypts it; only the last 4 are kept readable. */
+  dlLicence: string;
+  dlLicenceClass: string;
+  dlLicenceExpiry: Date | null;
+  dlEtagProvider: string;
+  dlEtagNumber: string;
+  /** "Do you have a fuel card for this work?" (null = not answered). */
+  dlHasFuelCard: boolean | null;
+  dlFuelProvider: string;
+  dlFuelCardNumber: string;
+  dlFuelExpiry: string;
 };
 
 export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
@@ -161,6 +173,15 @@ export const EMPTY_EMPLOYEE_SIGNUP: EmployeeSignupData = {
   emergencyPhone: '',
   qualifications: [],
   insurance: [],
+  dlLicence: '',
+  dlLicenceClass: '',
+  dlLicenceExpiry: null,
+  dlEtagProvider: '',
+  dlEtagNumber: '',
+  dlHasFuelCard: null,
+  dlFuelProvider: '',
+  dlFuelCardNumber: '',
+  dlFuelExpiry: '',
 };
 
 export type EmployeeStepProps = {
@@ -171,7 +192,7 @@ export type EmployeeStepProps = {
   nextLabel: string;
 };
 
-export type EmployeeStepId = 'account' | 'join' | 'personal' | 'bank' | 'super' | 'additional' | 'review';
+export type EmployeeStepId = 'account' | 'join' | 'personal' | 'bank' | 'super' | 'additional' | 'driver' | 'review';
 
 type StepInfo = { id: EmployeeStepId; name: string; title: string; subtitle: string };
 
@@ -182,6 +203,8 @@ const ALL_STEPS: StepInfo[] = [
   { id: 'bank', name: 'Bank Details', title: 'Bank details', subtitle: 'Where your pay will be sent.' },
   { id: 'super', name: 'Your Super Fund', title: 'Your super fund', subtitle: 'Where your employer pays your superannuation.' },
   { id: 'additional', name: 'Additional Info', title: 'Additional information', subtitle: 'An emergency contact and your qualifications.' },
+  // NexGain Delivery & Logistics only (see employeeSteps).
+  { id: 'driver', name: 'Driver Details', title: 'Driver details', subtitle: 'Your licence, e-tag and fuel card.' },
   { id: 'review', name: 'Review & Complete', title: 'Review & complete', subtitle: 'Check your details before creating your account.' },
 ];
 
@@ -201,7 +224,8 @@ export function employeeSteps(data: Pick<EmployeeSignupData, 'business' | 'emplo
   const contractor = data.employmentType === 'Contractor';
   // Chair renters (NexGain Bookings) aren't paid by the shop, so no super or TFN either.
   const superStep = businessUsesSuper(data.business) && !contractor && data.employmentType !== 'Chair renter';
-  return ALL_STEPS.filter((s) => s.id !== 'super' || superStep).map((s) => (contractor && s.id === 'additional' ? CONTRACTOR_ADDITIONAL : s));
+  const driverStep = data.business?.systemType === 'delivery';
+  return ALL_STEPS.filter((s) => (s.id !== 'super' || superStep) && (s.id !== 'driver' || driverStep)).map((s) => (contractor && s.id === 'additional' ? CONTRACTOR_ADDITIONAL : s));
 }
 
 export const SUPER_FUNDS = [
