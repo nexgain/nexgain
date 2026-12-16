@@ -21,6 +21,8 @@ import { LEISURE_CHECKS, leisureInsights } from '../_shared/ai/leisure.ts';
 import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
 import { realEstateHealthCheck } from '../_shared/ai/realestate.ts';
 import { loadRealEstateData } from '../_shared/ai/realestate-data.ts';
+import { ecommerceHealthCheck } from '../_shared/ai/ecommerce.ts';
+import { loadEcommerceData } from '../_shared/ai/ecommerce-data.ts';
 import { deliveryHealthCheck } from '../_shared/ai/delivery.ts';
 import { loadDeliveryData } from '../_shared/ai/delivery-data.ts';
 import { runHealthCheck } from '../_shared/ai/insights.ts';
@@ -87,8 +89,12 @@ async function checkBusiness(db: SupabaseClient, businessId: string, ownerId: st
   const realEstateData = system?.system_type === 'realestate' ? await loadRealEstateData(db, businessId) : null;
   // NexGain Delivery & Logistics: failed deliveries, loss-making clients, fuel per drop, timesheets, fleet, fines.
   const deliveryData = system?.system_type === 'delivery' ? await loadDeliveryData(db, businessId) : null;
+  // NexGain E-commerce: fast sellers, low / expiring / dead stock, supplier price rises, fees, shipping, top customers, ads.
+  const ecommerceData = system?.system_type === 'ecommerce' ? await loadEcommerceData(db, businessId) : null;
   const allChecks = runHealthCheck(snapshot);
-  const serviceChecks = deliveryData
+  const serviceChecks = ecommerceData
+    ? ecommerceHealthCheck(allChecks, ecommerceData, new Date())
+    : deliveryData
     ? deliveryHealthCheck(allChecks, deliveryData, new Date())
     : realEstateData
     ? realEstateHealthCheck(allChecks, realEstateData, new Date(), snapshot)

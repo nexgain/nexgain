@@ -15,6 +15,7 @@ import { addCategory, menuCategoriesStore, menuItemsStore, saveItem } from '@/sy
 import { saveSupplier } from '@/systems/hospitality/data/ordering';
 import { gstOf } from '@/systems/hospitality/data/profit';
 import { performDeliveryAction } from '@/systems/delivery/data/ai-actions';
+import { performEcommerceAction } from '@/systems/ecommerce/data/ai-actions';
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const amount = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -87,6 +88,11 @@ export async function performAction(action: ActionCard): Promise<string> {
     case 'dl_approve_shifts':
     case 'dl_rebook_failed':
       return performDeliveryAction(action);
+    // NexGain E-commerce (add a product, create a discount code, start a purchase order).
+    case 'ec_add_product':
+    case 'ec_create_discount':
+    case 'ec_create_po':
+      return performEcommerceAction(action);
     default:
       throw new Error('I can’t make that change from here.');
   }

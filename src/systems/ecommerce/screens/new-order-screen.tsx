@@ -3,6 +3,7 @@
 // customer, shipping and discount, gift options, express, and whether it's
 // paid. Stock comes off straight away. Unpaid orders get a "Request payment"
 // link on the order page (Stripe, the business's own account).
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -23,6 +24,7 @@ import { variantName } from './stock-screen';
 type Line = { variantId: string; label: string; quantity: number; unitPrice: number; available: number | null };
 
 export function EcommerceNewOrderScreen() {
+  const params = useLocalSearchParams<{ channel?: string }>();
   const products = useProducts();
   const catalog = useCatalog();
   const levels = useStockLevels();
@@ -32,7 +34,7 @@ export function EcommerceNewOrderScreen() {
     customerEmail: '',
     customerPhone: '',
     address: null,
-    channel: 'manual',
+    channel: params.channel === 'in_person' ? 'in_person' : 'manual',
     paid: false,
     shipping: 0,
     discount: 0,

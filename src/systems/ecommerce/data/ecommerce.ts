@@ -234,8 +234,15 @@ export function periodRange(period: DashPeriod, now = new Date()): { from: strin
 export type Dashboard = {
   orders: number;
   revenue: number;
-  /** Sales less refunds, cost of goods, fees and shipping (ad spend and expenses come later). */
+  /** Real profit: sales (less GST and refunds) less product costs, fees, shipping, packaging, write-offs, ad spend and expenses. */
   profit: number;
+  /** The same before ad spend, expenses and write-offs. */
+  grossProfit: number;
+  adSpend: number;
+  expenses: number;
+  unanswered: number;
+  overdueInvoices: number;
+  tasksDue: number;
   averageOrder: number;
   units: number;
   /** False until products have costs (profit then = sales less fees and shipping only). */
@@ -253,6 +260,12 @@ export const EMPTY_DASHBOARD: Dashboard = {
   orders: 0,
   revenue: 0,
   profit: 0,
+  grossProfit: 0,
+  adSpend: 0,
+  expenses: 0,
+  unanswered: 0,
+  overdueInvoices: 0,
+  tasksDue: 0,
   averageOrder: 0,
   units: 0,
   costsKnown: false,
@@ -271,6 +284,13 @@ export function dashboardFrom(r: Row | null | undefined): Dashboard {
     orders: num(r.orders),
     revenue: num(r.revenue),
     profit: num(r.profit),
+    // Before the part 7 database update there's no separate gross profit.
+    grossProfit: r.grossProfit == null ? num(r.profit) : num(r.grossProfit),
+    adSpend: num(r.adSpend),
+    expenses: num(r.expenses),
+    unanswered: num(r.unanswered),
+    overdueInvoices: num(r.overdueInvoices),
+    tasksDue: num(r.tasksDue),
     averageOrder: num(r.averageOrder),
     units: num(r.units),
     costsKnown: r.costsKnown === true,

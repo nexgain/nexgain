@@ -85,6 +85,41 @@ Deno.serve(async (req) => {
 
     if (body.action === 'write') {
       if (employeeId) return reply(403, { error: 'Only the owner can do this.' });
+      const kind = String(body.kind ?? '');
+      const notes = String(body.notes ?? '').slice(0, 4000);
+      const facts = async () => {
+        const { data: st } = await db.from('ec_settings').select('*').eq('business_id', businessId).maybeSingle();
+        const { data: biz } = await db.from('businesses').select('name, abn, email, phone, address, gst_registered').eq('id', businessId).maybeSingle();
+        return `Business: ${businessName}
+ABN: ${biz?.abn ?? ''}
+Email: ${biz?.email ?? ''}
+Phone: ${biz?.phone ?? ''}
+Address: ${biz?.address ?? ''}
+GST registered: ${biz?.gst_registered ? 'yes' : 'no'}
+Store settings: ${JSON.stringify(st ?? {}).slice(0, 1500)}`;
+      };
+      // Policies (returns, shipping, privacy, terms, warranty): a draft for the owner to check.
+      if (kind.startsWith('policy_')) {
+        const which = kind.slice(7);
+        const text = await aiText(
+          `You draft plain-English ${which} policies for small Australian online stores. Follow Australian Consumer Law (consumer guarantees can't be excluded: never write "no refunds"; faulty / not-as-described items get a repair, replacement or refund), the Privacy Act (for privacy policies) and the Spam Act (marketing emails). Use headings and short paragraphs, no markdown symbols except "## " headings. Use [square brackets] for anything the owner must fill in. End with: "This is a draft. Please have it checked before you publish it."`,
+          `${await facts()}
+Owner's notes: ${notes}`,
+          1800,
+        );
+        return reply(200, { text });
+      }
+      // A caption, plan or goal tips that isn't about one product.
+      if (!body.productId && ['caption', 'sale_plan', 'launch_plan', 'goal_tips'].includes(kind)) {
+        const system =
+          kind === 'caption'
+            ? `You write social media captions for ${businessName}, an Australian online store. Friendly, 2–4 short lines, a call to action, then 5–8 hashtags. No false or unprovable claims (ACCC), no health claims (TGA).`
+            : kind === 'goal_tips'
+              ? `You are a practical e-commerce coach for ${businessName}, a small Australian online store. Given their goals and numbers, give 3–5 specific, doable tips to reach the goals this period. Plain English, short bullets ("• "), no markdown, no made-up numbers.`
+              : `You help ${businessName}, a small Australian online store, plan a ${kind === 'sale_plan' ? 'sale event' : 'product launch'}. Give a short timeline (what to do 4 weeks, 2 weeks, 1 week before, on the day, after), the offer idea, emails and posts to send, and stock / packing checks. Plain English, short bullets ("• "), no markdown.`;
+        const text = await aiText(system, notes || 'Help me plan.', 900);
+        return reply(200, { text });
+      }
       const { data: p } = await db.from('products').select('name, description, brand, sell_price, product_categories (name)').eq('id', body.productId).eq('business_id', businessId).maybeSingle();
       if (!p) return reply(404, { error: 'That product wasn’t found.' });
       const caption = body.kind === 'caption';

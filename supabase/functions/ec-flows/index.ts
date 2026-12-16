@@ -7,6 +7,9 @@
 //   each with the unsubscribe link, never twice for the same thing.
 // POST { action: 'inbox' } (every 10 minutes): customers' emails into each
 //   business's Customer Inbox.
+// POST { action: 'weekly' } (Monday 7am): each owner's weekly summary (sales,
+//   profit, best product, stock warnings, ads, deliveries, to-do list) in
+//   Notifications and as a phone notification.
 //
 // Header x-cron-secret = REMINDERS_CRON_SECRET (or EC_CRON_SECRET).
 // Setup: deploy as "ec-flows" with "Verify JWT" OFF (the timer calls it).
@@ -14,6 +17,9 @@ import { adminDb } from '../_shared/connections.ts';
 import { emailAccount, flowEmail, syncEmailInbox } from '../_shared/ecommerce/inbox.ts';
 import { sameText } from '../_shared/ecommerce/shopify.ts';
 import { sendFromAccount } from '../_shared/mail.ts';
+import { weeklySummary } from '../_shared/ai/ecommerce.ts';
+import { loadEcommerceData } from '../_shared/ai/ecommerce-data.ts';
+import { pushToUsers } from '../_shared/ecommerce/push.ts';
 
 const unsubscribePage = () => (Deno.env.get('UNSUBSCRIBE_PAGE_URL')?.trim() || 'https://nexgain.github.io/nexgain/unsubscribe/').replace(/\/?$/, '/');
 
@@ -51,6 +57,25 @@ Deno.serve(async (req) => {
       }
     }
     return Response.json({ added });
+  }
+
+  if (body.action === 'weekly') {
+    const { data: biz } = await db.from('businesses').select('id, owner_id').eq('system_type', 'ecommerce').limit(300);
+    let sentWeekly = 0;
+    for (const b of biz ?? []) {
+      if (Date.now() > deadline) break;
+      try {
+        const d = await loadEcommerceData(db, b.id);
+        if (!d || d.orders.length === 0) continue;
+        const w = weeklySummary(d);
+        await db.from('notifications').insert({ business_id: b.id, recipient_id: b.owner_id, audience: 'owner', type: 'ec_weekly', title: w.title, summary: w.summary, body: w.body });
+        await pushToUsers(db, [b.owner_id], `Your week: ${w.summary}`.slice(0, 120), w.body, { kind: 'ec_weekly' });
+        sentWeekly++;
+      } catch (e) {
+        console.warn('weekly', b.id, e instanceof Error ? e.message : e);
+      }
+    }
+    return Response.json({ sent: sentWeekly });
   }
 
   // Flows

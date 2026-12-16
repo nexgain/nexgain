@@ -26,6 +26,8 @@ import { LEISURE_PROMPT, LEISURE_TOOL_DEFINITIONS, leisureHealthCheck, NOT_FOR_L
 import { loadLeisureData } from '../_shared/ai/leisure-data.ts';
 import { NOT_FOR_REAL_ESTATE, realEstateHealthCheck, realEstatePrompt, realEstateTools, runRealEstateTool } from '../_shared/ai/realestate.ts';
 import { loadRealEstateData } from '../_shared/ai/realestate-data.ts';
+import { ECOMMERCE_PROMPT, ECOMMERCE_TOOL_DEFINITIONS, ecommerceHealthCheck, NOT_FOR_ECOMMERCE, runEcommerceTool } from '../_shared/ai/ecommerce.ts';
+import { loadEcommerceData } from '../_shared/ai/ecommerce-data.ts';
 import { DELIVERY_PROMPT, DELIVERY_TOOL_DEFINITIONS, deliveryHealthCheck, NOT_FOR_DELIVERY, runDeliveryTool } from '../_shared/ai/delivery.ts';
 import { loadDeliveryData } from '../_shared/ai/delivery-data.ts';
 import { SYSTEM_PROMPT, withToday } from '../_shared/ai/prompt.ts';
@@ -212,8 +214,12 @@ Deno.serve(async (req) => {
   const realEstate = retail || hospitality || leisure || booking ? null : await loadRealEstateData(db, business.id as string);
   // NexGain Delivery & Logistics: drivers, shifts, parcels, clients, fuel, tolls and fines (null for anyone else).
   const delivery = retail || hospitality || leisure || booking || realEstate ? null : await loadDeliveryData(db, business.id as string);
+  // NexGain E-commerce: orders from every channel, products, stock, customers, ads, suppliers (null for anyone else).
+  const ecommerce = retail || hospitality || leisure || booking || realEstate || delivery ? null : await loadEcommerceData(db, business.id as string);
   const toolDefs = [
-    ...((delivery
+    ...((ecommerce
+      ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_ECOMMERCE.has(t.name)), ...ECOMMERCE_TOOL_DEFINITIONS]
+      : delivery
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_DELIVERY.has(t.name)), ...DELIVERY_TOOL_DEFINITIONS]
       : realEstate
       ? [...TOOL_DEFINITIONS.filter((t) => !NOT_FOR_REAL_ESTATE.has(t.name)), ...realEstateTools(realEstate.mode)]
@@ -230,7 +236,11 @@ Deno.serve(async (req) => {
     WEB_SEARCH_TOOL as ToolDefinition,
   ];
   const tools = toGroqTools(toolDefs);
-  const system = delivery
+  const system = ecommerce
+    ? `${SYSTEM_PROMPT}
+
+${ECOMMERCE_PROMPT}`
+    : delivery
     ? `${SYSTEM_PROMPT}
 
 ${DELIVERY_PROMPT}`
@@ -304,7 +314,14 @@ ${DELIVERY_PROMPT}`
         }
         try {
           const outcome: { result: unknown; cards?: ResultCard[]; actions?: ActionCard[] } =
-            delivery && name.startsWith('delivery_')
+            ecommerce && name.startsWith('ecommerce_')
+              ? runEcommerceTool(ecommerce, name, input, now)
+              : ecommerce && name === 'get_revenue_and_profit'
+                ? // Online stores: revenue is ORDERS from every channel, never only paid invoices.
+                  runEcommerceTool(ecommerce, 'ecommerce_money', { period: input.period }, now)
+              : ecommerce && name === 'get_business_insights'
+                ? { result: healthCheckResult(ecommerceHealthCheck(runHealthCheck(snapshot, now), ecommerce, now), snapshot.transactionsConnected) }
+              : delivery && name.startsWith('delivery_')
               ? runDeliveryTool(delivery, name, input, now)
               : delivery && name === 'get_revenue_and_profit'
                 ? runDeliveryTool(delivery, 'delivery_money', { period: input.period }, now)

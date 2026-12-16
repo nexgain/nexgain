@@ -1,6 +1,6 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+// NexGain E-commerce: Content (the Content tab of Calendar & planning).
+import { EcommerceCalendarScreen } from '@/systems/ecommerce/screens/calendar-screen';
 
 export default function Screen() {
-  return <EcSectionScreen id="content" />;
+  return <EcommerceCalendarScreen start="content" />;
 }

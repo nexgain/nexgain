@@ -1,6 +1,4 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+// NexGain E-commerce: Events & Markets.
+import { EcommerceEventsScreen } from '@/systems/ecommerce/screens/events-screen';
 
-export default function Screen() {
-  return <EcSectionScreen id="events" />;
-}
+export default EcommerceEventsScreen;

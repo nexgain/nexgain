@@ -269,7 +269,9 @@ export type CardType = 'job' | 'invoice' | 'client' | 'team_member' | 'transacti
 /** Changes the AI can offer to make (NexGain Hospitality). Nothing is saved until the owner taps Yes on the card. */
 export type ActionKind = 'add_menu_item' | 'change_price' | 'add_expense' | 'add_supplier' | 'add_sales_type'
   // NexGain Delivery & Logistics (see _shared/ai/delivery.ts).
-  | 'dl_assign_parcels' | 'dl_approve_shifts' | 'dl_rebook_failed';
+  | 'dl_assign_parcels' | 'dl_approve_shifts' | 'dl_rebook_failed'
+  // NexGain E-commerce (see _shared/ai/ecommerce.ts).
+  | 'ec_add_product' | 'ec_create_discount' | 'ec_create_po';
 
 /** A small card with real data and buttons that open the real screens. */
 export type ResultCard =

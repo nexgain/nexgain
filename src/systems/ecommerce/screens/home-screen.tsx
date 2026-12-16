@@ -1,9 +1,10 @@
 // NexGain E-commerce: the owner's Home.
 //   Today / This week / This month: revenue, real profit, orders, average
 //   order value and units sold (from cached daily totals, one database call).
-//   Cards: orders to pack & ship, late orders, low stock, supplier deliveries
-//   due, unanswered customer messages and ad spend vs profit (those two are
-//   filled in when the Customer Inbox and Ads are connected), AI insights.
+//   Real profit = after product costs, fees, shipping, packaging, write-offs,
+//   ad spend and expenses. Cards: orders to pack & ship, late orders, low
+//   stock, supplier deliveries due, unanswered customer messages, ad spend vs
+//   profit, overdue wholesale invoices, tasks due, AI insights.
 //   The team inbox button (top right) and quick actions.
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -97,7 +98,7 @@ export function EcommerceHomeScreen() {
             <Tile
               label="Real profit"
               value={formatMoney(dash.profit, { cents: false })}
-              sub={dash.costsKnown ? 'After product costs, fees & shipping' : 'Add product costs for real profit'}
+              sub={dash.costsKnown ? 'After costs, fees, shipping, ads & expenses' : 'Add product costs for real profit'}
               warn={dash.profit < 0}
               onPress={go('/ecommerce/profit')}
             />
@@ -142,14 +143,37 @@ export function EcommerceHomeScreen() {
         count={dash.deliveriesDue}
         onPress={go('/ecommerce/suppliers')}
       />
-      <InfoCard icon={EcIcons.chat} title="Unanswered customer messages" detail="Coming soon: messages from Instagram, Facebook and your marketplaces." tone="muted" onPress={go('/ecommerce/customer-inbox')} />
-      <InfoCard icon={EcIcons.ads} title="Ad spend vs profit" detail="Coming soon: connect Meta, Google or TikTok ads to compare spend with real profit." tone="muted" onPress={go('/ecommerce/ads')} />
+      <InfoCard
+        icon={EcIcons.chat}
+        title="Unanswered customer messages"
+        detail={dash.unanswered > 0 ? `${plural(dash.unanswered, 'customer')} waiting for a reply` : 'All caught up.'}
+        count={dash.unanswered}
+        tone={dash.unanswered > 0 ? 'warning' : 'accent'}
+        onPress={go('/ecommerce/customer-inbox')}
+      />
+      <InfoCard
+        icon={EcIcons.ads}
+        title="Ad spend vs profit"
+        detail={
+          dash.adSpend > 0
+            ? `${formatMoney(dash.adSpend, { cents: false })} on ads ${word}; profit before ads ${formatMoney(dash.profit + dash.adSpend, { cents: false })}`
+            : 'Connect Meta ads to compare spend with real profit.'
+        }
+        tone={dash.adSpend > 0 && dash.profit < 0 ? 'danger' : 'accent'}
+        onPress={go('/ecommerce/ads')}
+      />
+      {dash.overdueInvoices > 0 ? (
+        <InfoCard icon={EcIcons.purchase} title="Wholesale invoices overdue" detail={`${plural(dash.overdueInvoices, 'invoice')} past the due date`} count={dash.overdueInvoices} tone="danger" onPress={go('/ecommerce/wholesale', { tab: 'orders' })} />
+      ) : null}
+      {dash.tasksDue > 0 ? (
+        <InfoCard icon={EcIcons.box} title="Tasks due" detail={`${plural(dash.tasksDue, 'task')} due today or overdue`} count={dash.tasksDue} tone="warning" onPress={go('/ecommerce/tasks')} />
+      ) : null}
 
       {sellingOn.length > 0 && dash.connected === 0 ? (
         <Pressable onPress={go('/ecommerce/integrations')} accessibilityRole="button" style={({ pressed }) => [s.card, pressed && s.pressed]}>
           <Text style={s.title}>Where you sell</Text>
           <Text style={s.muted}>
-            {sellingOn.map((c) => c.name || channelName(c.kind)).join(', ')}. Connecting your stores and marketplaces is coming soon, so their orders come in by themselves. Until then, add orders by hand.
+            {sellingOn.map((c) => c.name || channelName(c.kind)).join(', ')}. Connect your Shopify store in Integrations so its orders and stock sync by themselves. Other channels: add orders by hand for now.
           </Text>
         </Pressable>
       ) : null}

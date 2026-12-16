@@ -1,7 +1,8 @@
 // NexGain E-commerce: Money (from More). Profit, Expenses, Transactions,
 // Payouts, Cash Flow and GST. Expenses, Transactions (with bank linking) and
-// GST are the shared screens every system uses; Profit, Payouts and Cash Flow
-// are filled in by a later update.
+// GST are the shared screens every system uses; Profit, Payouts (matched to the
+// bank) and Cash Flow (forecast, budget, break-even, software, loans, tax) are
+// e-commerce's own.
 import type { Href } from 'expo-router';
 import { View } from 'react-native';
 
