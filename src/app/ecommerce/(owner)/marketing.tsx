@@ -1,6 +1,4 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+// NexGain E-commerce: Marketing (discounts, follow-ups, influencers, affiliates, loyalty, gift cards).
+import { EcommerceMarketingScreen } from '@/systems/ecommerce/screens/marketing-screen';
 
-export default function Screen() {
-  return <EcSectionScreen id="marketing" />;
-}
+export default EcommerceMarketingScreen;

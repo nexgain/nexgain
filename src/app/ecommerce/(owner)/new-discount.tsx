@@ -1,6 +1,6 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+import { Redirect } from 'expo-router';
 
+// Home's "Create discount" quick action: Marketing › Discounts with a new code open.
 export default function Screen() {
-  return <EcSectionScreen id="new-discount" />;
+  return <Redirect href={{ pathname: '/ecommerce/marketing', params: { tab: 'discounts', new: '1' } } as never} />;
 }

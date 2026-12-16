@@ -153,3 +153,7 @@ verify_jwt = false
 # NexGain E-commerce: Customer Inbox replies and AI drafts (signed in).
 [functions.ec-inbox]
 verify_jwt = true
+
+# NexGain E-commerce: Meta ads, view-only (Meta's login redirect, data deletion callback and the timer call it; owner actions check the login themselves).
+[functions.ec-meta]
+verify_jwt = false
