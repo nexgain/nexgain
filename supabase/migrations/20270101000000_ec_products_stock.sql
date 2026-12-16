@@ -473,7 +473,7 @@ returns text language plpgsql security definer set search_path = '' as $$
 declare
   po public.ec_purchase_orders;
   l record;
-  line public.ec_po_lines;
+  v_line public.ec_po_lines;
   total_value numeric;
   extras numeric;
   landed numeric;
@@ -492,38 +492,38 @@ begin
   extras := po.freight + po.duty + po.insurance + po.other_fees + case when po.import_gst_claimable then 0 else po.import_gst end;
 
   for l in select * from jsonb_to_recordset(coalesce(p_lines, '[]')) as x(line uuid, received int, damaged int, batch text, expiry date) loop
-    select * into line from public.ec_po_lines where id = l.line and purchase_order_id = p_po for update;
-    if line.id is null then raise exception 'That line isn’t on this order.'; end if;
+    select * into v_line from public.ec_po_lines where id = l.line and purchase_order_id = p_po for update;
+    if v_line.id is null then raise exception 'That line isn’t on this order.'; end if;
     good := greatest(coalesce(l.received, 0), 0);
     if good = 0 and coalesce(l.damaged, 0) = 0 then continue; end if;
-    landed := round(line.unit_cost * po.fx_rate
-      + case when total_value > 0 then extras * (line.quantity * line.unit_cost / total_value) / line.quantity else extras / greatest(line.quantity, 1) end, 4);
+    landed := round(v_line.unit_cost * po.fx_rate
+      + case when total_value > 0 then extras * (v_line.quantity * v_line.unit_cost / total_value) / v_line.quantity else extras / greatest(v_line.quantity, 1) end, 4);
     update public.ec_po_lines set received_qty = received_qty + good, damaged_qty = damaged_qty + greatest(coalesce(l.damaged, 0), 0),
       landed_unit_cost = landed
-    where id = line.id;
-    if line.variant_id is not null and good > 0 then
-      perform private.apply_stock_change(po.business_id, line.variant_id, p_store, 'received', good, 'Purchase order ' || po.number, null, landed);
-      update public.product_variants set landed_cost = round(landed, 2) where id = line.variant_id;
+    where id = v_line.id;
+    if v_line.variant_id is not null and good > 0 then
+      perform private.apply_stock_change(po.business_id, v_line.variant_id, p_store, 'received', good, 'Purchase order ' || po.number, null, landed);
+      update public.product_variants set landed_cost = round(landed, 2) where id = v_line.variant_id;
       update public.products set landed_cost = round(landed, 2), updated_at = now()
-      where id = (select product_id from public.product_variants where id = line.variant_id)
-        and (select count(*) from public.product_variants where product_id = (select product_id from public.product_variants where id = line.variant_id)) = 1;
+      where id = (select product_id from public.product_variants where id = v_line.variant_id)
+        and (select count(*) from public.product_variants where product_id = (select product_id from public.product_variants where id = v_line.variant_id)) = 1;
       if coalesce(btrim(l.batch), '') <> '' or l.expiry is not null then
         insert into public.ec_batches (business_id, variant_id, store_id, batch_number, expiry_date, quantity, purchase_order_id)
-        values (po.business_id, line.variant_id, p_store, left(coalesce(btrim(l.batch), ''), 60), l.expiry, good, p_po);
+        values (po.business_id, v_line.variant_id, p_store, left(coalesce(btrim(l.batch), ''), 60), l.expiry, good, p_po);
       end if;
-    elsif line.material_id is not null and good > 0 then
-      update public.ec_materials set quantity = quantity + good, unit_cost = landed, alerted_at = null, updated_at = now() where id = line.material_id;
+    elsif v_line.material_id is not null and good > 0 then
+      update public.ec_materials set quantity = quantity + good, unit_cost = landed, alerted_at = null, updated_at = now() where id = v_line.material_id;
       insert into public.ec_material_movements (business_id, material_id, change, quantity_after, reason, note, actor_name)
       select po.business_id, id, good, quantity, 'received', 'Purchase order ' || po.number, private.stock_actor_name(po.business_id)
-      from public.ec_materials where id = line.material_id;
-    elsif line.packaging_id is not null and good > 0 then
-      update public.ec_packaging set quantity = quantity + good, unit_cost = landed, alerted_at = null, updated_at = now() where id = line.packaging_id;
+      from public.ec_materials where id = v_line.material_id;
+    elsif v_line.packaging_id is not null and good > 0 then
+      update public.ec_packaging set quantity = quantity + good, unit_cost = landed, alerted_at = null, updated_at = now() where id = v_line.packaging_id;
       insert into public.ec_packaging_movements (business_id, packaging_id, change, quantity_after, reason, note)
-      select po.business_id, id, good, quantity, 'received', 'Purchase order ' || po.number from public.ec_packaging where id = line.packaging_id;
+      select po.business_id, id, good, quantity, 'received', 'Purchase order ' || po.number from public.ec_packaging where id = v_line.packaging_id;
     end if;
     if coalesce(l.damaged, 0) > 0 then
       insert into public.ec_stock_costs (business_id, variant_id, store_id, reason, quantity, unit_cost, note)
-      values (po.business_id, line.variant_id, p_store, 'damaged', l.damaged, landed, 'Arrived damaged on ' || po.number);
+      values (po.business_id, v_line.variant_id, p_store, 'damaged', l.damaged, landed, 'Arrived damaged on ' || po.number);
     end if;
   end loop;
 

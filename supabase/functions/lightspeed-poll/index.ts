@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const left = TOTAL_BUDGET_MS - (Date.now() - started);
     if (left < 5000) break;
     const { data: biz } = await db.from('businesses').select('system_type').eq('id', row.business_id).maybeSingle();
-    if (!['retail', 'leisure'].includes(biz?.system_type ?? '')) continue;
+    if (!['retail', 'leisure', 'ecommerce'].includes(biz?.system_type ?? '')) continue;
     const client = await LightspeedClient.forConnection(db, row.id as string);
     if (!client) continue;
     try {

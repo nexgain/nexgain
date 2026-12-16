@@ -121,3 +121,23 @@ verify_jwt = false
 # driver whose folder the photo is in). Secret: ANTHROPIC_API_KEY.
 [functions.delivery-fuel-receipt]
 verify_jwt = true
+
+# NexGain E-commerce: owner actions on sales channels (signed in).
+[functions.ec-channel-connect]
+verify_jwt = true
+
+# NexGain E-commerce: Shopify sends the owner back here after approving NexGain (no login; the hmac and one-time state are checked).
+[functions.ec-shopify-callback]
+verify_jwt = false
+
+# NexGain E-commerce: Shopify webhooks (no login; every delivery's HMAC signature is checked).
+[functions.ec-shopify-webhook]
+verify_jwt = false
+
+# NexGain E-commerce: the 30-minute backup sync (no login; its x-cron-secret password is checked).
+[functions.ec-channel-sync]
+verify_jwt = false
+
+# NexGain E-commerce: payment links for manual orders (the customer's thank-you page has no login; the POST actions check the owner).
+[functions.ec-order-payment]
+verify_jwt = false

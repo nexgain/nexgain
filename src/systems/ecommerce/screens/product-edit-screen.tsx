@@ -39,6 +39,7 @@ import {
   type EcProductDraft,
   type EcVariantDraft,
 } from '../data/catalog';
+import { channelsForVariant, publishToChannel, useChannelProducts } from '../data/channels';
 import { useEcommerce } from '../data/ecommerce';
 
 const blankVariant = (): EcVariantDraft => ({
@@ -405,6 +406,8 @@ function Form({ productId }: { productId: string | null }) {
         </Card>
       ) : null}
 
+      {productId ? <ChannelsCard productId={productId} variantIds={d.variants.map((v) => v.id).filter(Boolean) as string[]} /> : null}
+
       {error ? <Text style={s.danger}>{error}</Text> : null}
       <Button label={busy ? 'Saving…' : productId ? 'Save product' : 'Add product'} onPress={save} disabled={busy || uploading} />
       {productId ? (
@@ -465,3 +468,42 @@ const styles = StyleSheet.create({
   lineRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   qty: { width: 90 },
 });
+
+/** Listing manager: publish this product to (or update it on) each connected store. */
+function ChannelsCard({ productId, variantIds }: { productId: string; variantIds: string[] }) {
+  const ec = useEcommerce();
+  const listed = useChannelProducts();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const connected = ec.channels.filter((c) => c.kind === 'shopify' && c.status === 'connected');
+  if (connected.length === 0) return null;
+  return (
+    <Card title="Sell on your channels">
+      {connected.map((c) => {
+        const on = variantIds.some((v) => channelsForVariant(listed, v).includes(c.id));
+        return (
+          <View key={c.id} style={s.row}>
+            <View style={s.flex}>
+              <Text style={s.title}>{c.name}</Text>
+              <Text style={s.small}>{on ? 'Listed. Updating sends the name, prices and options again; stock is kept in sync.' : 'Not listed yet.'}</Text>
+            </View>
+            <Pressable
+              disabled={busy !== null}
+              onPress={async () => {
+                setBusy(c.id);
+                setNote(null);
+                const e = await publishToChannel(c.id, productId);
+                setBusy(null);
+                setNote(e ? { text: e, error: true } : { text: on ? `Updated on ${c.name}.` : `Published to ${c.name}.` });
+              }}
+              accessibilityRole="button"
+              hitSlop={6}>
+              <Text style={styles.link}>{busy === c.id ? 'Sending…' : on ? 'Update' : 'Publish'}</Text>
+            </Pressable>
+          </View>
+        );
+      })}
+      {note ? <Text style={note.error ? s.danger : s.muted}>{note.text}</Text> : null}
+    </Card>
+  );
+}

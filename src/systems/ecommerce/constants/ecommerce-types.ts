@@ -153,8 +153,8 @@ export const SELLING_CHANNELS = [
   { id: 'markets', name: 'Markets / pop-ups' },
   { id: 'other', name: 'Other' },
 ] as const;
-export type ChannelKind = (typeof SELLING_CHANNELS)[number]['id'] | 'manual';
-export const channelName = (id: string) => (id === 'manual' ? 'Manual / phone' : SELLING_CHANNELS.find((c) => c.id === id)?.name ?? id);
+export type ChannelKind = (typeof SELLING_CHANNELS)[number]['id'] | 'manual' | 'in_person';
+export const channelName = (id: string) => (id === 'manual' ? 'Manual / phone' : id === 'in_person' ? 'In person' : SELLING_CHANNELS.find((c) => c.id === id)?.name ?? id);
 
 /** How they fulfil orders (ec_settings.fulfilment). */
 export const FULFILMENT_METHODS = [

@@ -30,7 +30,7 @@ const TIME_BUDGET_MS = 45_000;
 const SALES_TYPES = ['service', 'bookings', 'retail', 'hospitality', 'leisure', 'ecommerce'];
 const NAMES: Record<string, string> = { square: 'Square', stripe: 'Stripe', tyro: 'Tyro', lightspeed: 'Lightspeed' };
 /** Lightspeed Retail is offered to shops and entertainment & leisure venues only. */
-const LIGHTSPEED_TYPES = ['retail', 'leisure'];
+const LIGHTSPEED_TYPES = ['retail', 'leisure', 'ecommerce'];
 
 /** One page of sales from `from` (ISO), continuing at `cursor`: how many were saved and where to carry on. */
 type Pager = (from: string, cursor: string | null) => Promise<{ imported: number; cursor: string | null }>;

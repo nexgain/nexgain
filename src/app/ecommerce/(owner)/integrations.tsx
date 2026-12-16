@@ -1,2 +1,4 @@
-// NexGain E-commerce uses the shared System 1 screen (links stay under /ecommerce, see src/lib/nav.ts).
-export { default } from '@/app/(owner)/integrations';
+// NexGain E-commerce: Integrations (sales channels and every service).
+import { EcommerceIntegrationsScreen } from '@/systems/ecommerce/screens/integrations-screen';
+
+export default EcommerceIntegrationsScreen;

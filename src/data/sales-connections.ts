@@ -95,6 +95,7 @@ export const SALES_OPTIONS: Record<SystemType, { source: SalesSource; sub: strin
     { source: 'square', sub: 'Card payments at markets and pop-ups on your Square reader' },
     { source: 'stripe', sub: 'Card payments at markets on your Stripe reader' },
     { source: 'tyro', sub: 'Card payments at markets on your Tyro EFTPOS machine' },
+    { source: 'lightspeed', sub: 'Your Lightspeed till at markets or a pop-up shop' },
   ],
 };
 

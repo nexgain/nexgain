@@ -148,15 +148,16 @@ const STATUS_COLORS: Record<OrderStatus, [string, string]> = {
   packed: [C.accentSoft, C.accent],
   shipped: [C.successSoft, C.success],
   delivered: [C.successSoft, C.success],
+  returned: [C.warningSoft, C.warning],
   on_hold: [C.neutralSoft, C.neutral],
   cancelled: [C.neutralSoft, C.neutral],
 };
 
-export function StatusTag({ status, late }: { status: OrderStatus; late?: boolean }) {
-  const [bg, fg] = late ? [C.dangerSoft, C.danger] : STATUS_COLORS[status];
+export function StatusTag({ status, late, label }: { status: OrderStatus; late?: boolean; label?: string }) {
+  const [bg, fg] = late ? [C.dangerSoft, C.danger] : label === 'Unpaid' || label === 'Refunded' ? [C.neutralSoft, C.neutral] : STATUS_COLORS[status];
   return (
     <View style={[styles.tag, { backgroundColor: bg }]}>
-      <Text style={[styles.tagText, { color: fg }]}>{late ? 'Late' : ORDER_STATUS_LABEL[status]}</Text>
+      <Text style={[styles.tagText, { color: fg }]}>{late ? 'Late' : (label ?? ORDER_STATUS_LABEL[status])}</Text>
     </View>
   );
 }

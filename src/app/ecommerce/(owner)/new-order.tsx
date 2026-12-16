@@ -1,6 +1,4 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+// NexGain E-commerce: a manual order.
+import { EcommerceNewOrderScreen } from '@/systems/ecommerce/screens/new-order-screen';
 
-export default function Screen() {
-  return <EcSectionScreen id="new-order" />;
-}
+export default EcommerceNewOrderScreen;

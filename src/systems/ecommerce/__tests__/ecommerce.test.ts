@@ -121,9 +121,9 @@ describe('navigation is complete', () => {
 });
 
 describe('card machines at markets', () => {
-  it('offers Square, Stripe and Tyro (Tyro in Australia only)', () => {
+  it('offers Square, Stripe, Tyro and Lightspeed (Tyro in Australia only)', () => {
     expect(salesSystemOf('ecommerce')).toBe('ecommerce');
-    expect(SALES_OPTIONS.ecommerce.map((o) => o.source)).toEqual(['square', 'stripe', 'tyro']);
-    expect(salesOptionsFor('ecommerce', 'GB').map((o) => o.source)).toEqual(['square', 'stripe']);
+    expect(SALES_OPTIONS.ecommerce.map((o) => o.source)).toEqual(['square', 'stripe', 'tyro', 'lightspeed']);
+    expect(salesOptionsFor('ecommerce', 'GB').map((o) => o.source)).toEqual(['square', 'stripe', 'lightspeed']);
   });
 });

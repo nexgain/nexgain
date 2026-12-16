@@ -28,7 +28,7 @@ async function handle(connectionId: string, saleId: string) {
   // Disconnected since: nothing to do.
   if (!client) return;
   const { data: biz } = await db.from('businesses').select('system_type').eq('id', client.businessId).maybeSingle();
-  if (!['retail', 'leisure'].includes(biz?.system_type ?? '')) return;
+  if (!['retail', 'leisure', 'ecommerce'].includes(biz?.system_type ?? '')) return;
   try {
     const sale = await client.sale(saleId);
     if (sale) await importSales(db, client, [sale]);

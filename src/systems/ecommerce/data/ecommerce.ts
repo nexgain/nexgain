@@ -300,7 +300,7 @@ export async function loadDashboard(period: DashPeriod): Promise<{ data: Dashboa
 // Orders (30 at a time; new and changed orders show up live)
 // ---------------------------------------------------------------------------
 
-export type OrderStatus = 'unfulfilled' | 'packing' | 'packed' | 'shipped' | 'delivered' | 'on_hold' | 'cancelled';
+export type OrderStatus = 'unfulfilled' | 'packing' | 'packed' | 'shipped' | 'delivered' | 'returned' | 'on_hold' | 'cancelled';
 export type PaymentStatus = 'pending' | 'paid' | 'partially_refunded' | 'refunded' | 'failed';
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -309,17 +309,20 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   packed: 'Packed',
   shipped: 'Shipped',
   delivered: 'Delivered',
+  returned: 'Returned',
   on_hold: 'On hold',
   cancelled: 'Cancelled',
 };
 
 export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
-  pending: 'Payment pending',
+  pending: 'Unpaid',
   paid: 'Paid',
   partially_refunded: 'Part refunded',
   refunded: 'Refunded',
   failed: 'Payment failed',
 };
+
+export type RiskLevel = 'none' | 'low' | 'medium' | 'high';
 
 export type EcOrder = {
   id: string;
@@ -328,13 +331,22 @@ export type EcOrder = {
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   customerName: string;
+  customerEmail: string;
   total: number;
   refundedTotal: number;
   placedAt: string;
   shipBy: string | null;
+  priority: boolean;
+  shippingMethod: string;
+  riskLevel: RiskLevel;
+  riskCleared: boolean;
+  packedByName: string;
+  trackingNumber: string;
+  expectedShipDate: string | null;
 };
 
-export const ORDER_COLUMNS = 'id, channel_id, order_number, status, payment_status, customer_name, total, refunded_total, placed_at, ship_by';
+export const ORDER_COLUMNS =
+  'id, channel_id, order_number, status, payment_status, customer_name, customer_email, total, refunded_total, placed_at, ship_by, priority, shipping_method, risk_level, risk_cleared, packed_by_name, tracking_number, expected_ship_date';
 
 export function orderFrom(r: Row): EcOrder {
   return {
@@ -344,50 +356,165 @@ export function orderFrom(r: Row): EcOrder {
     status: (str(r.status) || 'unfulfilled') as OrderStatus,
     paymentStatus: (str(r.payment_status) || 'paid') as PaymentStatus,
     customerName: str(r.customer_name),
+    customerEmail: str(r.customer_email),
     total: num(r.total),
     refundedTotal: num(r.refunded_total),
     placedAt: str(r.placed_at),
     shipBy: (r.ship_by as string | null) ?? null,
+    priority: r.priority === true,
+    shippingMethod: str(r.shipping_method),
+    riskLevel: (['low', 'medium', 'high'].includes(str(r.risk_level)) ? r.risk_level : 'none') as RiskLevel,
+    riskCleared: r.risk_cleared === true,
+    packedByName: str(r.packed_by_name),
+    trackingNumber: str(r.tracking_number),
+    expectedShipDate: (r.expected_ship_date as string | null) ?? null,
   };
 }
 
-export type OrderFilter = 'all' | 'to_ship' | 'shipped' | 'late' | 'cancelled';
+/**
+ * One status to show for an order (payment and fulfilment together): New,
+ * Paid, Unpaid, On hold, Packing, Packed, Shipped, Delivered, Returned,
+ * Refunded, Partly refunded, Cancelled.
+ */
+export function orderStatusLabel(o: Pick<EcOrder, 'status' | 'paymentStatus' | 'placedAt'>, now = Date.now()) {
+  if (o.status === 'cancelled') return 'Cancelled';
+  if (o.paymentStatus === 'refunded') return 'Refunded';
+  if (o.status === 'returned') return 'Returned';
+  if (o.paymentStatus === 'partially_refunded' && (o.status === 'shipped' || o.status === 'delivered')) return 'Partly refunded';
+  if (o.status !== 'unfulfilled') return ORDER_STATUS_LABEL[o.status];
+  if (o.paymentStatus === 'pending' || o.paymentStatus === 'failed') return 'Unpaid';
+  return now - new Date(o.placedAt).getTime() < 24 * 3600_000 ? 'New' : 'Paid';
+}
+
+export type OrderFilter = 'all' | 'to_ship' | 'priority' | 'unpaid' | 'risky' | 'late' | 'shipped' | 'returned' | 'refunded' | 'cancelled';
 
 export const ORDER_FILTERS: { id: OrderFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'to_ship', label: 'To pack & ship' },
+  { id: 'priority', label: 'Express' },
+  { id: 'unpaid', label: 'Unpaid' },
+  { id: 'risky', label: 'Check first' },
   { id: 'late', label: 'Late' },
   { id: 'shipped', label: 'Shipped' },
+  { id: 'returned', label: 'Returned' },
+  { id: 'refunded', label: 'Refunded' },
   { id: 'cancelled', label: 'Cancelled' },
 ];
 
-const OPEN: OrderStatus[] = ['unfulfilled', 'packing', 'packed'];
+export const OPEN_STATUSES: OrderStatus[] = ['unfulfilled', 'packing', 'packed'];
+const OPEN = OPEN_STATUSES;
 
 /** True when an order should have shipped by now and hasn't. */
 export function isLate(o: Pick<EcOrder, 'status' | 'shipBy'>, today = todayKey()) {
   return (OPEN.includes(o.status) || o.status === 'on_hold') && !!o.shipBy && o.shipBy < today;
 }
 
+/** Orders flagged as risky that haven't been checked by the owner. */
+export const needsCheck = (o: Pick<EcOrder, 'riskLevel' | 'riskCleared'>) => (o.riskLevel === 'high' || o.riskLevel === 'medium') && !o.riskCleared;
+
 export const PAGE_SIZE = 30;
 
-/** One page of orders, newest first. */
-export async function loadOrdersPage(filter: OrderFilter, page: number): Promise<{ orders: EcOrder[]; more: boolean; error: string | null; notReady: boolean }> {
+export type OrderQuery = {
+  filter: OrderFilter;
+  channelId?: string | null;
+  /** "YYYY-MM-DD" (inclusive), in the business's time. */
+  from?: string | null;
+  to?: string | null;
+  /** Orders containing this product. */
+  productId?: string | null;
+  /** Packed by this worker (employee id). */
+  packedBy?: string | null;
+  search?: string;
+};
+
+/** One page of orders (express first when packing, otherwise newest first). */
+export async function loadOrdersPage(query: OrderQuery | OrderFilter, page: number): Promise<{ orders: EcOrder[]; more: boolean; error: string | null; notReady: boolean }> {
+  const qy: OrderQuery = typeof query === 'string' ? { filter: query } : query;
   const id = businessId();
   if (!id) return { orders: [], more: false, error: 'Please log in again.', notReady: false };
   let q = supabase.from('ec_orders').select(ORDER_COLUMNS).eq('business_id', id);
-  if (filter === 'to_ship') q = q.in('status', OPEN);
-  if (filter === 'shipped') q = q.in('status', ['shipped', 'delivered']);
-  if (filter === 'cancelled') q = q.eq('status', 'cancelled');
-  if (filter === 'late') q = q.in('status', [...OPEN, 'on_hold']).lt('ship_by', todayKey());
+  const f = qy.filter;
+  if (f === 'to_ship') q = q.in('status', OPEN).in('payment_status', ['paid', 'partially_refunded']);
+  if (f === 'priority') q = q.in('status', OPEN).eq('priority', true);
+  if (f === 'unpaid') q = q.eq('payment_status', 'pending').neq('status', 'cancelled');
+  if (f === 'risky') q = q.in('risk_level', ['medium', 'high']).eq('risk_cleared', false).neq('status', 'cancelled');
+  if (f === 'shipped') q = q.in('status', ['shipped', 'delivered']);
+  if (f === 'returned') q = q.eq('status', 'returned');
+  if (f === 'refunded') q = q.in('payment_status', ['refunded', 'partially_refunded']);
+  if (f === 'cancelled') q = q.eq('status', 'cancelled');
+  if (f === 'late') q = q.in('status', [...OPEN, 'on_hold']).lt('ship_by', todayKey());
+  if (qy.channelId) q = q.eq('channel_id', qy.channelId);
+  if (qy.from) q = q.gte('placed_at', `${qy.from}T00:00:00+10:00`);
+  if (qy.to) q = q.lt('placed_at', `${addDaysKey(qy.to, 1)}T00:00:00+10:00`);
+  if (qy.packedBy) q = q.eq('packed_by', qy.packedBy);
+  const term = (qy.search ?? '').trim().replace(/[%_,()]/g, ' ').trim();
+  if (term) q = q.or(`order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_email.ilike.%${term}%,tracking_number.ilike.%${term}%`);
+  if (qy.productId) {
+    const { data: items } = await supabase.from('ec_order_items').select('order_id').eq('business_id', id).eq('product_id', qy.productId).limit(1000);
+    const ids = [...new Set(((items ?? []) as Row[]).map((r) => str(r.order_id)))];
+    if (ids.length === 0) return { orders: [], more: false, error: null, notReady: false };
+    q = q.in('id', ids);
+  }
   const fromRow = page * PAGE_SIZE;
+  const ordered = f === 'to_ship' || f === 'priority' ? q.order('priority', { ascending: false }).order('placed_at', { ascending: true }) : q.order('placed_at', { ascending: false });
   // One extra row tells us whether there's another page.
-  const { data, error } = await q.order('placed_at', { ascending: false }).range(fromRow, fromRow + PAGE_SIZE);
+  const { data, error } = await ordered.range(fromRow, fromRow + PAGE_SIZE);
   if (error) {
     const notReady = notReadyError(error.message);
     return { orders: [], more: false, error: notReady ? null : 'Couldn’t load orders. Please try again.', notReady };
   }
   const rows = (data ?? []) as Row[];
   return { orders: rows.slice(0, PAGE_SIZE).map(orderFrom), more: rows.length > PAGE_SIZE, error: null, notReady: false };
+}
+
+/** Moves an order on (owner or a packer): packing, packed, shipped, delivered, on hold, cancelled, returned. */
+export async function setOrderStatus(orderId: string, status: OrderStatus, photo?: string): Promise<string | null> {
+  const { error } = await supabase.rpc('ec_set_order_status', { p_order: orderId, p_status: status, p_photo: photo ?? null });
+  if (!error) return null;
+  return /flagged as risky|only the owner|can’t change/i.test(error.message) ? error.message.replace(/^.*?ERROR:\s*/i, '') : 'Couldn’t update the order. Please try again.';
+}
+
+export type ManualOrder = {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  address: { address1: string; city: string; province: string; zip: string; country: string } | null;
+  channel: 'manual' | 'in_person';
+  paid: boolean;
+  shipping: number;
+  discount: number;
+  note: string;
+  giftNote: string;
+  giftWrap: boolean;
+  hidePrices: boolean;
+  priority: boolean;
+  items: { variantId: string; quantity: number; unitPrice: number }[];
+};
+
+/** A phone / DM / market order. Stock comes off straight away. Returns the order id. */
+export async function createManualOrder(o: ManualOrder): Promise<{ id: string } | { error: string }> {
+  if (o.items.length === 0) return { error: 'Add at least one product.' };
+  if (o.items.some((i) => !(i.quantity >= 1) || !(i.unitPrice >= 0))) return { error: 'Check the quantities and prices.' };
+  const { data, error } = await supabase.rpc('ec_create_manual_order', {
+    p: {
+      customer_name: o.customerName.trim(),
+      customer_email: o.customerEmail.trim(),
+      customer_phone: o.customerPhone.trim(),
+      shipping_address: o.address ? { name: o.customerName.trim(), ...o.address } : null,
+      channel: o.channel,
+      paid: o.paid,
+      shipping: o.shipping,
+      discount: o.discount,
+      note: o.note,
+      gift_note: o.giftNote,
+      gift_wrap: o.giftWrap,
+      hide_prices: o.hidePrices,
+      priority: o.priority,
+      items: o.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity, unit_price: i.unitPrice })),
+    },
+  });
+  if (error) return { error: notReadyError(error.message) ? 'E-commerce isn’t switched on yet (the database updates haven’t been run).' : 'Couldn’t save the order. Please try again.' };
+  return { id: data as string };
 }
 
 /**
@@ -403,8 +530,9 @@ export function useOrdersLive(onChange: () => void) {
       if (timer) clearTimeout(timer);
       timer = setTimeout(onChange, 500);
     };
+    // Each screen listening gets its own connection (Home and Orders can both be open).
     const channel = supabase
-      .channel(`ec-orders-${id}`)
+      .channel(`ec-orders-${id}-${Math.random().toString(36).slice(2, 8)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ec_orders', filter: `business_id=eq.${id}` }, changed)
       .subscribe();
     return () => {

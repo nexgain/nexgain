@@ -279,6 +279,8 @@ export function useEcStockSync() {
     loadRetailData().catch(() => {});
     loadStockData().catch(() => {});
     loadEcCatalog().catch(() => {});
+    // Which products are listed on which channel (listing manager, matching).
+    import('./channels').then((m) => m.loadChannelProducts()).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | null = null;
     const reload = () => {
       if (timer) clearTimeout(timer);
