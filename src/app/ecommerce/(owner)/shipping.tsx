@@ -1,6 +1,4 @@
-// NexGain E-commerce: built in a later update (see src/systems/ecommerce/constants/sections.ts).
-import { EcSectionScreen } from '@/systems/ecommerce/screens/section-screen';
+// NexGain E-commerce: Shipping (couriers, labels, tracking, dropshipping, returns, claims).
+import { EcommerceShippingScreen } from '@/systems/ecommerce/screens/shipping-screen';
 
-export default function Screen() {
-  return <EcSectionScreen id="shipping" />;
-}
+export default EcommerceShippingScreen;

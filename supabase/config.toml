@@ -141,3 +141,15 @@ verify_jwt = false
 # NexGain E-commerce: payment links for manual orders (the customer's thank-you page has no login; the POST actions check the owner).
 [functions.ec-order-payment]
 verify_jwt = false
+
+# NexGain E-commerce: the customer tracking & returns page's data (customers aren't signed in; only order number + email reveal an order).
+[functions.ec-order-page]
+verify_jwt = false
+
+# NexGain E-commerce: follow-up emails and inbox sync timers (no login; its x-cron-secret password is checked).
+[functions.ec-flows]
+verify_jwt = false
+
+# NexGain E-commerce: Customer Inbox replies and AI drafts (signed in).
+[functions.ec-inbox]
+verify_jwt = true

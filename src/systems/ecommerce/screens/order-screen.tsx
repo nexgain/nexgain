@@ -18,6 +18,7 @@ import { Colors as C, Radius, Spacing } from '@/constants/theme';
 import { useBusiness } from '@/data/business';
 import { formatMoney } from '@/data/payroll';
 import { businessUsesGst } from '@/data/super-rules';
+import { router } from '@/lib/nav';
 import { sharePdf } from '@/lib/share-pdf';
 import { supabase } from '@/lib/supabase';
 
@@ -304,6 +305,11 @@ export function EcommerceOrderScreen() {
           hitSlop={6}>
           <Text style={styles.link}>Print packing slip</Text>
         </Pressable>
+        {order.status === 'shipped' || order.status === 'delivered' ? (
+          <Pressable onPress={() => router.push({ pathname: '/ecommerce/return/new', params: { order: order.id } } as never)} accessibilityRole="button" hitSlop={6}>
+            <Text style={styles.link}>Start a return or exchange</Text>
+          </Pressable>
+        ) : null}
         {NEXT[order.status].includes('cancelled') ? (
           confirmCancel ? (
             <View style={styles.confirm}>
