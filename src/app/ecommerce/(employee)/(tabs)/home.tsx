@@ -1,2 +1,2 @@
-// NexGain E-commerce uses the shared System 1 screen (links stay under /ecommerce, see src/lib/nav.ts).
-export { default } from '@/app/(employee)/(tabs)/home';
+// NexGain E-commerce: the team member's Home.
+export { StaffHomeScreen as default } from '@/systems/ecommerce/screens/staff-screens';

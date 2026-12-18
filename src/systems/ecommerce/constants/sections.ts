@@ -1,8 +1,7 @@
 // =============================================================================
-//  NexGain E-commerce: the sections that later prompts fill in. Each one has
-//  its own page now (so the navigation is complete) showing what it will do.
-//  When a section is built, its route file switches to the real screen and
-//  its entry here can be removed.
+//  NexGain E-commerce: the More menu's sections (title, icon, one line about
+//  each). Every section has its own real page (src/app/ecommerce/(owner)).
+//  "coming" is a short description of what the page does.
 // =============================================================================
 import type { IconName } from '@/components/owner/ui';
 

@@ -94,6 +94,7 @@ export function EcommerceMoreScreen() {
             onPress={() => expoRouter.push(myMessagesHref())}
           />
           {staff ? <ActionRow icon={icon('person.2.fill', 'group')} label="Employees" onPress={go('/employees')} showDivider /> : null}
+          {staff ? <ActionRow icon={icon('person.badge.key.fill', 'admin_panel_settings')} label="Team access & performance" onPress={go('/ecommerce/team')} showDivider /> : null}
           {contractors ? (
             <ActionRow
               icon={icon('person.text.rectangle.fill', 'badge')}

@@ -26,6 +26,17 @@ import {
   type ChannelRow,
 } from '../_shared/ecommerce/shopify.ts';
 
+/** The business of a signed-in team member allowed to pack orders, or null. */
+async function packerBusinessId(req: Request, db: ReturnType<typeof adminDb>) {
+  const jwt = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+  const { data: auth } = await db.auth.getUser(jwt);
+  if (!auth?.user) return null;
+  const { data: emp } = await db.from('employees').select('id, business_id, status').eq('user_id', auth.user.id).is('deleted_at', null).maybeSingle();
+  if (!emp || emp.status === 'inactive') return null;
+  const { data: perm } = await db.from('ec_staff_permissions').select('pack_orders').eq('employee_id', emp.id).maybeSingle();
+  return perm?.pack_orders === false ? null : (emp.business_id as string);
+}
+
 const callbackUrl = () => `${env('SUPABASE_URL')}/functions/v1/ec-shopify-callback`;
 
 Deno.serve(async (req) => {
@@ -33,9 +44,10 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'Method not allowed.' });
   const db = adminDb();
   try {
-    const businessId = await ownerBusinessId(req, db);
-    if (!businessId) return reply(403, { error: 'Only the business owner can do this.' });
     const body = await req.json().catch(() => ({}));
+    // Team members who pack may send tracking (when they mark an order shipped); everything else is the owner's.
+    const businessId = (await ownerBusinessId(req, db)) ?? (body.action === 'tracking' ? await packerBusinessId(req, db) : null);
+    if (!businessId) return reply(403, { error: 'Only the business owner can do this.' });
     const status = serviceStatus();
 
     if (body.action === 'services') return reply(200, { services: status });

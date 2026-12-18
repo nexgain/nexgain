@@ -113,9 +113,15 @@ describe('dashboard', () => {
 });
 
 describe('navigation is complete', () => {
-  it('has a page for every More item later prompts fill in', () => {
+  it('has a real page (not a placeholder) for every More item', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('fs') as typeof import('fs');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('path') as typeof import('path');
     for (const id of ['customers', 'suppliers', 'shipping', 'marketing', 'ads', 'customer-inbox', 'reviews', 'content', 'analytics', 'profit', 'payouts', 'cash-flow', 'calendar', 'tasks', 'events', 'wholesale', 'subscriptions', 'documents']) {
-      expect(EC_SECTIONS[id as keyof typeof EC_SECTIONS]?.coming.length).toBeGreaterThan(0);
+      expect(EC_SECTIONS[id as keyof typeof EC_SECTIONS]?.title).toBeTruthy();
+      const route = fs.readFileSync(path.join(__dirname, '../../../app/ecommerce/(owner)', `${id}.tsx`), 'utf8');
+      expect(route).not.toMatch(/EcSectionScreen/);
     }
   });
 });
