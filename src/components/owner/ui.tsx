@@ -11,7 +11,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { type Href } from 'expo-router';
+import { usePathname, type Href } from 'expo-router';
 import { KeyboardAwareScrollView } from '@/components/keyboard/keyboard-aware';
 import { router } from '@/lib/nav';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
@@ -20,6 +20,11 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors as C, Desktop, FontSize, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useIsDesktopMenuPage } from '@/components/layout/top-level-pages';
 import { useDesktopSheetStyle, useIsDesktop } from '@/hooks/use-desktop';
+import { useBusiness } from '@/data/business';
+import { systemOf } from '@/data/systems';
+
+/** NexGain E-commerce: the home pages (owner and staff), the only pages with no back arrow. */
+const ECOMMERCE_HOMES = new Set(['/ecommerce/dashboard', '/ecommerce/home', '/ecommerce']);
 
 export type IconName = SymbolViewProps['name'];
 
@@ -133,6 +138,11 @@ export function PageHeader({
 }) {
   // On a computer, pages in the side menu are main pages: no back arrow.
   const menuPage = useIsDesktopMenuPage();
+  // NexGain E-commerce: every page except Home gets a back arrow (to the page they were
+  // just on), including the shared pages that are main tabs in other systems.
+  const pathname = usePathname();
+  const ecommerce = systemOf(useBusiness()) === 'ecommerce';
+  if (!onBack && ecommerce && !ECOMMERCE_HOMES.has(pathname)) onBack = () => goBack('/ecommerce/dashboard' as Href);
   return (
     <View style={styles.pageHeader}>
       <View style={styles.pageHeaderText}>
