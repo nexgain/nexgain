@@ -136,7 +136,7 @@ language sql stable security definer set search_path = '' as $$
     limit 1
   ),
   vip as (
-    select greatest(coalesce(percentile_cont(0.9) within group (order by k.total_spent), 0), 200) as spent
+    select greatest(coalesce(percentile_cont(0.9) within group (order by k.total_spent), 0), 200)::numeric as spent
     from public.pos_customers k join biz on k.business_id = biz.id where k.orders_count > 0
   ),
   cl as (
