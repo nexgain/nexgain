@@ -22,7 +22,7 @@ import type { adminDb } from '../connections.ts';
 
 type Db = ReturnType<typeof adminDb>;
 
-export const SALE_SOURCES = ['square', 'stripe', 'shopify', 'woocommerce', 'csv', 'tyro', 'lightspeed', 'zeller'] as const;
+export const SALE_SOURCES = ['square', 'stripe', 'shopify', 'woocommerce', 'csv', 'tyro', 'lightspeed', 'zeller', 'nexgain', 'fpos', 'linkly', 'windcave', 'smartpay', 'quest'] as const;
 export type SaleSource = (typeof SALE_SOURCES)[number];
 
 export type Channel = 'in_person' | 'online' | 'qr_table' | 'pickup_delivery';

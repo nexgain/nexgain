@@ -161,3 +161,11 @@ verify_jwt = false
 # NexGain E-commerce: phone notifications for the team (called by the database).
 [functions.ec-team-push]
 verify_jwt = false
+
+# NexGain card readers: till payments (the timer calls it too; signed-in calls are checked inside).
+[functions.card-reader-pay]
+verify_jwt = false
+
+# NexGain card readers: results Linkly Cloud sends back.
+[functions.card-reader-notify]
+verify_jwt = false

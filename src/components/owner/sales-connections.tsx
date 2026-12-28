@@ -24,6 +24,7 @@ import {
   type SalesSource,
   type StripeWay,
 } from '@/data/sales-connections';
+import { readerHref, READER_SYSTEMS } from '@/components/card-readers/card-readers-screen';
 import { disconnectStripe } from '@/data/stripe';
 import { useTyro } from '@/data/tyro';
 import { useEcSettings } from '@/systems/ecommerce/data/ecommerce';
@@ -208,6 +209,17 @@ export function SalesConnections() {
           <Text style={styles.chevron}>›</Text>
         </Pressable>
       )}
+      {(READER_SYSTEMS as readonly string[]).includes(system) && (
+        <Pressable onPress={() => router.push(readerHref(system, 'card-readers'))} accessibilityRole="button" style={styles.readersRow}>
+          <View style={styles.flex}>
+            <Text style={styles.matchTitle}>Card readers & tills</Text>
+            <Text style={styles.sub}>
+              Zeller, bank EFTPOS machines (CommBank, NAB, Westpac, ANZ via Linkly), Windcave, Shift4 Smartpay, Quest, Tyro and FPOS. Every payment linked to the order it paid for.
+            </Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable>
+      )}
       {note && <Text style={[styles.note, note.tone === 'error' ? styles.errorText : styles.okText]}>{note.text}</Text>}
       <Text style={styles.hint}>
         NexGain reads your sales and fees; it never moves your money (except refunding booking deposits you took through NexGain). Shopify, WooCommerce and file
@@ -273,6 +285,16 @@ const styles = StyleSheet.create({
     borderColor: C.warning,
   },
   matchTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
+  readersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderRadius: Radius.medium,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.accent,
+  },
   chevron: { color: C.textSecondary, fontSize: 24 },
   note: { fontSize: 14, lineHeight: 20 },
   hint: { color: C.textSecondary, fontSize: 13, lineHeight: 18 },
